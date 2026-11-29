@@ -3,6 +3,7 @@ mod dictation;
 mod hotkey;
 mod i18n;
 mod insert;
+mod log;
 mod pill;
 mod secrets;
 mod settings;
@@ -153,6 +154,9 @@ fn show_main(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Tauri registers for raw keyboard input by default, and Windows then
+        // never calls this process's low-level keyboard hook (push-to-talk).
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // One instance at a time: launching again opens the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
@@ -164,6 +168,8 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&dir)?;
+            log::init(&dir);
+            crate::log!("Speaking To Me {} started", app.package_info().version);
             let settings = Settings::load(&dir.join("settings.json"));
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;

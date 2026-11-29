@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SetWindowsHookExW, WH_KEYBOARD_LL,
+    CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, WH_KEYBOARD_LL,
     WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
     WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
 };
@@ -26,6 +26,11 @@ pub enum HotkeyEvent {
     /// Trigger released. `clean` is false if it was part of a shortcut.
     Released { clean: bool },
 }
+
+/// Put in `dwExtraInfo` of the keys we send ourselves (Ctrl+V), so the hook
+/// skips them. Input injected by keyboard software (iCUE, Synapse, Logi
+/// Options+) must still count, so the INJECTED flag alone is not used.
+pub const OWN_INPUT_MARK: usize = 0x5354_4D45;
 
 const VK_LCONTROL: u32 = 0xA2;
 const VK_RCONTROL: u32 = 0xA3;
@@ -85,9 +90,12 @@ fn on_key(vk: u32, scan: u32, down: bool) {
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        // Our own Ctrl+V (and other synthetic input) must not count.
-        if k.flags.0 & LLKHF_INJECTED.0 == 0 {
+        // Our own Ctrl+V must not count.
+        if k.dwExtraInfo != OWN_INPUT_MARK {
             let msg = wparam.0 as u32;
+            if k.vkCode == TRIGGER.load(Ordering::Relaxed) && !matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN if HELD.load(Ordering::Relaxed)) {
+                crate::log!("trigger key {} (flags {:#x}, scan {:#x})", if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) { "down" } else { "up" }, k.flags.0, k.scanCode);
+            }
             match msg {
                 WM_KEYDOWN | WM_SYSKEYDOWN => on_key(k.vkCode, k.scanCode, true),
                 WM_KEYUP | WM_SYSKEYUP => on_key(k.vkCode, k.scanCode, false),
@@ -120,11 +128,15 @@ pub fn start(trigger: &str, tx: Sender<HotkeyEvent>) {
             let module = GetModuleHandleW(None).ok().map(|m| m.into());
             let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
             let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
-            if kb.is_err() || mouse.is_err() {
-                eprintln!("keyboard hook failed: {kb:?} {mouse:?}");
-            }
+            crate::log!("hooks installed: keyboard {}, mouse {}", kb.is_ok(), mouse.is_ok());
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            loop {
+                let r = GetMessageW(&mut msg, None, 0, 0);
+                if r.0 == 0 || r.0 == -1 {
+                    crate::log!("hook message loop ended ({})", r.0);
+                    break;
+                }
+            }
         })
         .expect("hotkey thread");
 }

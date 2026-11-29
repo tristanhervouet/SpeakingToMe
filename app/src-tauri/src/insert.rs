@@ -27,7 +27,7 @@ fn send_ctrl_v() {
                     wScan: 0,
                     dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: crate::hotkey::OWN_INPUT_MARK,
                 },
             },
         }

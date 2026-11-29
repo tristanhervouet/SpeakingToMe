@@ -151,6 +151,7 @@ fn emit_state(app: &AppHandle, state: &'static str, message: impl Into<String>) 
 
 /// Shows an error in the pill for a moment, unless a new dictation starts.
 fn show_error(app: &AppHandle, message: String) {
+    crate::log!("error shown: {message}");
     let st = app.state::<Arc<AppState>>();
     let id = st.engine.session.load(Ordering::Relaxed);
     emit_state(app, "error", message);
@@ -174,11 +175,16 @@ fn go_idle(app: &AppHandle, engine: &Engine) {
 
 fn on_pressed(app: &AppHandle, st: &AppState) {
     let engine = &st.engine;
-    if *engine.phase.lock().unwrap() != Phase::Idle {
+    let phase = engine.phase.lock().unwrap().clone();
+    if phase != Phase::Idle {
+        crate::log!("pressed ignored, busy: {phase:?}");
         return;
     }
     let microphone = st.settings.lock().unwrap().microphone.clone();
-    let error = engine.recorder.start(&microphone).err();
+    let started = Instant::now();
+    let opened = engine.recorder.start(&microphone);
+    crate::log!("recording started in {} ms: {opened:?}", started.elapsed().as_millis());
+    let error = opened.err();
     let id = engine.session.fetch_add(1, Ordering::Relaxed) + 1;
     *engine.phase.lock().unwrap() = Phase::Recording { id, started: Instant::now(), error };
 
@@ -202,6 +208,7 @@ fn on_pressed(app: &AppHandle, st: &AppState) {
 }
 
 fn on_cancelled(app: &AppHandle, st: &AppState) {
+    crate::log!("cancelled (another key or a click)");
     let recording = matches!(*st.engine.phase.lock().unwrap(), Phase::Recording { .. });
     if recording {
         st.engine.recorder.stop();
@@ -215,6 +222,11 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
         return;
     };
     let captured = engine.recorder.stop();
+    crate::log!(
+        "released clean={clean} after {} ms, captured {:?}",
+        started.elapsed().as_millis(),
+        captured.as_ref().map(|c| (c.samples.len(), c.channels, c.rate, audio::peak(&c.samples)))
+    );
     if !clean || started.elapsed() < MIN_HOLD {
         go_idle(app, engine);
         return;
@@ -260,11 +272,12 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
         for p in pipelines.iter() {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
+                    crate::log!("{} ok: stt {} ms, rewrite {} ms, {} chars", p.name(), r.stt_ms, r.rewrite_ms, r.final_text.chars().count());
                     outcome = Some((r, p.name()));
                     break;
                 }
                 Err(e) => {
-                    eprintln!("{} failed: {e}", p.name());
+                    crate::log!("{} failed: {e}", p.name());
                     last_error = e.to_string();
                 }
             }
@@ -291,6 +304,7 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
                         pipeline,
                     },
                 );
+                crate::log!("paste: {pasted:?}");
                 match pasted {
                     Ok(()) => go_idle(&app, &st.engine),
                     Err(e) => {
