@@ -1,0 +1,238 @@
+mod audio;
+mod dictation;
+mod hotkey;
+mod i18n;
+mod insert;
+mod pill;
+mod secrets;
+mod settings;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use settings::Settings;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
+use tauri_plugin_autostart::ManagerExt as _;
+
+pub struct AppState {
+    pub dir: PathBuf,
+    pub settings: Mutex<Settings>,
+    pub keys: Mutex<secrets::Keys>,
+    pub engine: dictation::Engine,
+}
+
+impl AppState {
+    fn settings_path(&self) -> PathBuf {
+        self.dir.join("settings.json")
+    }
+}
+
+struct TrayItems {
+    show: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+type St<'a> = State<'a, Arc<AppState>>;
+
+#[tauri::command]
+fn get_settings(state: St) -> Settings {
+    state.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<Settings, String> {
+    let new = settings.sanitize();
+    let old = state.settings.lock().unwrap().clone();
+    if new.autostart != old.autostart {
+        let al = app.autolaunch();
+        let r = if new.autostart { al.enable() } else { al.disable() };
+        r.map_err(|_| "E:autostart".to_string())?;
+    }
+    if new.trigger != old.trigger {
+        hotkey::set_trigger(&new.trigger);
+    }
+    new.save(&state.settings_path()).map_err(|e| e.to_string())?;
+    *state.settings.lock().unwrap() = new.clone();
+    if new.language != old.language {
+        apply_tray_language(&app);
+    }
+    Ok(new)
+}
+
+#[derive(Serialize)]
+struct KeyStatus {
+    mistral: bool,
+    gemini: bool,
+}
+
+#[tauri::command]
+fn key_status(state: St) -> KeyStatus {
+    let k = state.keys.lock().unwrap();
+    KeyStatus { mistral: !k.mistral.is_empty(), gemini: !k.gemini.is_empty() }
+}
+
+/// Checks the key with the provider, then stores it encrypted.
+#[tauri::command]
+async fn set_api_key(state: St<'_>, provider: String, key: String) -> Result<(), String> {
+    let key = secrets::clean_key(&key);
+    if key.is_empty() {
+        return Err("E:empty".into());
+    }
+    secrets::verify(&provider, &key).await?;
+    let mut keys = state.keys.lock().unwrap().clone();
+    keys.set(&provider, key)?;
+    secrets::save(&state.dir, &keys)?;
+    *state.keys.lock().unwrap() = keys;
+    state.engine.reset_pipelines();
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_api_key(state: St, provider: String) -> Result<(), String> {
+    let mut keys = state.keys.lock().unwrap().clone();
+    keys.set(&provider, String::new())?;
+    secrets::save(&state.dir, &keys)?;
+    *state.keys.lock().unwrap() = keys;
+    state.engine.reset_pipelines();
+    Ok(())
+}
+
+#[tauri::command]
+fn list_microphones() -> audio::Microphones {
+    audio::list()
+}
+
+#[tauri::command]
+fn mic_test_start(app: AppHandle, state: St, microphone: String) -> Result<String, String> {
+    state.engine.mic_test_start(&app, &microphone)
+}
+
+#[tauri::command]
+fn mic_test_stop(state: St) {
+    state.engine.mic_test_stop();
+}
+
+#[derive(Serialize)]
+struct AppInfo {
+    version: String,
+    stt_model: &'static str,
+    chat_model: &'static str,
+    fallback_model: &'static str,
+}
+
+#[tauri::command]
+fn app_info(app: AppHandle) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        stt_model: dictation::MISTRAL_STT_MODEL,
+        chat_model: dictation::MISTRAL_CHAT_MODEL,
+        fallback_model: dictation::GEMINI_MODEL,
+    }
+}
+
+fn apply_tray_language(app: &AppHandle) {
+    let lang = i18n::resolve(&app.state::<Arc<AppState>>().settings.lock().unwrap().language);
+    let t = i18n::tray(lang);
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let _ = items.show.set_text(t.show);
+        let _ = items.quit.set_text(t.quit);
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // One instance at a time: launching again opens the existing window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .setup(|app| {
+            // STM_DATA_DIR: separate data (tests, demos).
+            let dir = match std::env::var_os("STM_DATA_DIR") {
+                Some(d) => PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
+            std::fs::create_dir_all(&dir)?;
+            let settings = Settings::load(&dir.join("settings.json"));
+            let keys = secrets::load(&dir);
+            let first_run = !settings.onboarded;
+            let trigger = settings.trigger.clone();
+            let lang = i18n::resolve(&settings.language);
+            let state = Arc::new(AppState {
+                dir,
+                settings: Mutex::new(settings),
+                keys: Mutex::new(keys),
+                engine: dictation::Engine::new(),
+            });
+            app.manage(state);
+
+            pill::setup(app.handle());
+            let (tx, rx) = std::sync::mpsc::channel();
+            hotkey::start(&trigger, tx);
+            dictation::run_loop(app.handle().clone(), rx);
+
+            let t = i18n::tray(lang);
+            let show = MenuItem::with_id(app, "show", t.show, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &quit])?;
+            app.manage(TrayItems { show, quit });
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Speaking To Me")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } =
+                        event
+                    {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            if let Some(w) = app.get_webview_window("main") {
+                let win = w.clone();
+                // Closing the window keeps dictation running in the tray.
+                w.on_window_event(move |e| {
+                    if let WindowEvent::CloseRequested { api, .. } = e {
+                        api.prevent_close();
+                        let _ = win.hide();
+                    }
+                });
+            }
+            // First run, or launched by the installer: show the window.
+            if first_run || std::env::args().any(|a| a == "--show") {
+                show_main(app.handle());
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            set_settings,
+            key_status,
+            set_api_key,
+            remove_api_key,
+            list_microphones,
+            mic_test_start,
+            mic_test_stop,
+            app_info
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Speaking To Me");
+}

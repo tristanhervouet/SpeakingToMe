@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window and recording pill",
+  "windows": ["main", "pill"],
+  "permissions": ["core:default", "opener:default"]
+}

@@ -2,13 +2,32 @@
 
 Voice dictation for Windows (Android later): speak anywhere, get clean text typed into the app you are using.
 
-Status: **phase 0** — a command-line bench to choose the speech-to-text and rewrite providers before building the app.
+Status: **phase 1** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is.
+
+## App (phase 1)
+
+```powershell
+cd app
+npm install
+npm run tauri dev      # development (set STM_DATA_DIR to use a separate data folder)
+npm run tauri build    # installer in target/release/bundle/nsis
+```
+
+- First run: API keys (checked with the provider, then encrypted with Windows DPAPI in `keys.bin`), microphone with a level meter, a try box.
+- Push-to-talk on Left Ctrl (or Right Ctrl, Right Alt): low-level keyboard hook; a dictation starts only if the key is held alone for 0.3 s. Other keys or mouse clicks while it is held cancel it, so Ctrl+C and Ctrl+click keep working. AltGr's fake Ctrl is ignored.
+- Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback.
+- Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard text is restored.
+- The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
+- No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
+
+Not yet: auto-update (needs a signing key and GitHub releases), dictionary and styles pages, history and statistics, toggle mode, floating button, restoring non-text clipboard content.
 
 ## Layout
 
 | Path | Role |
 |---|---|
 | `crates/voice-core` | Shared Rust core (no UI): audio encoding, providers, prompts, dictionary, metrics, pipeline. Will be used by the Tauri app and, through UniFFI, by the Android keyboard. |
+| `app` | Windows app: Tauri 2 + React 19 (`src-tauri` is a workspace member). |
 | `tools/bench` | Phase 0 CLI: record samples, list models, compare pipelines. |
 | `bench/samples` | Your recordings (`name.wav`) and expected texts (`name.txt`). Ignored by git. |
 | `bench/dictionary.txt` | Test dictionary: terms, and `source -> target` replacements. |

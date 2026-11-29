@@ -1,0 +1,66 @@
+/* Aurora : verre dépoli sur halos pêche, menthe et ciel. Accent vert canard. */
+:root {
+  --font: "Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", Consolas, monospace;
+  --fg: #1a2230;
+  --muted: #5c6676;
+  --accent: #0f766e;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(15, 118, 110, 0.12);
+  --glass: rgba(255, 255, 255, 0.52);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --glass-line: rgba(255, 255, 255, 0.8);
+  --field: rgba(255, 255, 255, 0.7);
+  --row-on: rgba(255, 255, 255, 0.92);
+  --warn: #b45309;
+  --warn-soft: rgba(245, 158, 11, 0.18);
+  --halo-1: #ffb59e;
+  --halo-2: #9be7d4;
+  --halo-3: #a8d4ff;
+  --base: #f3f1f7;
+  --card: rgba(255, 255, 255, 0.62);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --fg: #e8edf6;
+    --muted: #9aa5b8;
+    --accent: #3fd0bd;
+    --accent-fg: #06201d;
+    --accent-soft: rgba(63, 208, 189, 0.16);
+    --glass: rgba(26, 32, 46, 0.55);
+    --glass-strong: rgba(30, 38, 54, 0.88);
+    --glass-line: rgba(255, 255, 255, 0.12);
+    --field: rgba(255, 255, 255, 0.08);
+    --row-on: rgba(255, 255, 255, 0.12);
+    --card: rgba(255, 255, 255, 0.07);
+    --warn: #f2b35e;
+    --warn-soft: rgba(242, 179, 94, 0.18);
+    --halo-1: #7a3b3a;
+    --halo-2: #1d5c58;
+    --halo-3: #2a4f86;
+    --base: #0e121b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --fg: #e8edf6;
+  --muted: #9aa5b8;
+  --accent: #3fd0bd;
+  --accent-fg: #06201d;
+  --accent-soft: rgba(63, 208, 189, 0.16);
+  --glass: rgba(26, 32, 46, 0.55);
+  --glass-strong: rgba(30, 38, 54, 0.88);
+  --glass-line: rgba(255, 255, 255, 0.12);
+  --field: rgba(255, 255, 255, 0.08);
+  --row-on: rgba(255, 255, 255, 0.12);
+  --card: rgba(255, 255, 255, 0.07);
+  --warn: #f2b35e;
+  --warn-soft: rgba(242, 179, 94, 0.18);
+  --halo-1: #7a3b3a;
+  --halo-2: #1d5c58;
+  --halo-3: #2a4f86;
+  --base: #0e121b;
+  color-scheme: dark;
+}
+
