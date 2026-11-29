@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speaking To Me — banc d'essai</title>
+<style>
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --fg: #1a2230; --muted: #5c6676;
+  --accent: #0f766e; --accent-fg: #fff; --accent-soft: rgba(15,118,110,.12);
+  --rec: #dc2626; --rec-soft: rgba(220,38,38,.12);
+  --ok: #15803d; --warn: #b45309; --warn-soft: rgba(245,158,11,.18);
+  --card: rgba(255,255,255,.62); --glass-line: rgba(255,255,255,.8); --field: rgba(255,255,255,.75);
+  --halo-1: #ffb59e; --halo-2: #9be7d4; --halo-3: #a8d4ff; --base: #f3f1f7;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e8edf6; --muted: #9aa5b8;
+    --accent: #3fd0bd; --accent-fg: #06201d; --accent-soft: rgba(63,208,189,.16);
+    --rec: #f87171; --rec-soft: rgba(248,113,113,.16);
+    --ok: #4ade80; --warn: #f2b35e; --warn-soft: rgba(242,179,94,.18);
+    --card: rgba(255,255,255,.07); --glass-line: rgba(255,255,255,.12); --field: rgba(255,255,255,.08);
+    --halo-1: #7a3b3a; --halo-2: #1d5c58; --halo-3: #2a4f86; --base: #0e121b;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: var(--font); color: var(--fg); background: var(--base);
+  min-height: 100vh; font-size: 15px; line-height: 1.5;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; filter: blur(80px); opacity: .55;
+  background:
+    radial-gradient(40% 35% at 10% 5%, var(--halo-1), transparent 70%),
+    radial-gradient(40% 40% at 90% 20%, var(--halo-2), transparent 70%),
+    radial-gradient(45% 40% at 50% 100%, var(--halo-3), transparent 70%);
+}
+main { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+h1 { font-size: 26px; margin: 0; letter-spacing: -.01em; }
+h1 small { display: block; font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 36px 0 12px; font-weight: 600; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--glass-line); }
+.chip.on { color: var(--ok); } .chip.off { color: var(--warn); background: var(--warn-soft); }
+.panel {
+  background: var(--card); border: 1px solid var(--glass-line); border-radius: 16px;
+  backdrop-filter: blur(18px) saturate(1.3); padding: 16px 18px;
+}
+.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+label.inline { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+select, input[type=text], input[type=number], textarea {
+  font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--glass-line);
+  border-radius: 10px; padding: 7px 10px;
+}
+select:focus, input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+textarea { width: 100%; resize: vertical; min-height: 44px; font-size: 14px; }
+button {
+  font: inherit; font-size: 14px; font-weight: 600; border-radius: 10px; padding: 8px 14px; cursor: pointer;
+  border: 1px solid var(--glass-line); background: var(--field); color: var(--fg);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+button.rec { background: var(--rec); color: #fff; border-color: transparent; }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 8px 10px; }
+.hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+
+.cards { display: grid; gap: 12px; }
+.card { display: grid; gap: 10px; }
+.card.recording { border-color: var(--rec); box-shadow: 0 0 0 3px var(--rec-soft); }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.card-title { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.state { font-size: 13px; color: var(--muted); }
+.state.done { color: var(--ok); }
+.read {
+  font-size: 18px; line-height: 1.55; padding: 12px 14px; border-radius: 12px;
+  background: var(--accent-soft); border-left: 3px solid var(--accent);
+}
+.read:empty::before { content: "Phrase libre : dites ce que vous voulez."; color: var(--muted); font-size: 15px; }
+.field-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.meter { flex: 1; min-width: 120px; height: 8px; border-radius: 99px; background: var(--field); overflow: hidden; display: none; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--rec); transition: width 60ms linear; }
+.card.recording .meter { display: block; }
+.timer { font-family: var(--mono); font-size: 14px; color: var(--rec); display: none; }
+.card.recording .timer { display: inline; }
+audio { height: 34px; max-width: 260px; }
+
+.pipes { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.pipes label { display: flex; gap: 6px; align-items: center; font-size: 14px; }
+.options { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+#report { margin-top: 16px; }
+#report table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0 16px; }
+#report th, #report td { border-bottom: 1px solid var(--glass-line); padding: 6px 8px; text-align: left; }
+#report th { color: var(--muted); font-weight: 600; }
+#report h1 { font-size: 20px; } #report h2 { margin-top: 24px; } #report h3 { font-size: 15px; margin: 18px 0 6px; }
+#report ul { margin: 4px 0; padding-left: 20px; }
+#report code { font-family: var(--mono); font-size: 12px; }
+.spinner { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.error { color: var(--rec); font-size: 14px; white-space: pre-wrap; }
+.row-add { display: flex; gap: 8px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Speaking To Me <small>Banc d'essai des fournisseurs — phase 0</small></h1>
+    <div class="chips" id="keys"></div>
+  </header>
+
+  <h2>1. Micro</h2>
+  <div class="panel toolbar">
+    <label class="inline">Micro
+      <select id="mic"><option value="">Micro par défaut de Windows</option></select>
+    </label>
+    <p class="hint" style="margin:0">Le navigateur demandera l'accès au micro au premier enregistrement.</p>
+  </div>
+
+  <h2>2. Enregistrer les phrases</h2>
+  <p class="hint">Cliquez sur <b>Enregistrer</b>, lisez le texte encadré à voix haute (les « euh » sont voulus), puis cliquez sur <b>Arrêter</b>. Aucune limite de durée. Le texte attendu est ce que vous voudriez obtenir après correction : modifiez-le si besoin, il est enregistré automatiquement.</p>
+  <div class="cards" id="cards"></div>
+  <div class="row-add">
+    <input type="text" id="new-name" placeholder="nom-de-la-phrase (ex. email-client)">
+    <button id="add">+ Ajouter une phrase libre</button>
+  </div>
+
+  <h2>3. Comparer</h2>
+  <div class="panel">
+    <div class="pipes" id="pipes"></div>
+    <div class="options">
+      <label class="inline">Langue
+        <select id="lang"><option value="auto">Détection auto</option><option value="fr">Français forcé</option><option value="en">Anglais forcé</option></select>
+      </label>
+      <label class="inline">Style
+        <select id="style"><option value="formal">Formel</option><option value="casual">Décontracté</option><option value="very-casual">Très décontracté</option></select>
+      </label>
+      <label class="inline">Correction
+        <select id="level"><option value="clean">Nettoyé</option><option value="rewrite">Réécrit</option><option value="raw">Brut</option></select>
+      </label>
+      <label class="inline">Répétitions
+        <input type="number" id="repeat" min="1" max="5" value="1" style="width:64px">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="primary" id="run">Lancer la comparaison</button>
+      <span class="state" id="run-state"></span>
+    </div>
+    <div id="report"></div>
+  </div>
+</main>
+
+<script>
+const PHRASES = [
+  { name: "court-fr", read: "Salut, est-ce que tu es dispo demain midi pour déjeuner ?",
+    expected: "Salut, est-ce que tu es dispo demain midi pour déjeuner ?" },
+  { name: "short-en", read: "Hey, can you send me the updated report before five pm today?",
+    expected: "Hey, can you send me the updated report before 5 pm today?" },
+  { name: "mix-fr-en", read: "Est-ce que tu peux check la pull request avant le meeting de demain, parce que le build est cassé sur la branche main ?",
+    expected: "Est-ce que tu peux check la pull request avant le meeting de demain, parce que le build est cassé sur la branche main ?" },
+  { name: "autocorrection", read: "Euh, on se voit mardi à quatorze heures, euh non, plutôt mercredi à quinze heures, dans la salle de réunion.",
+    expected: "On se voit mercredi à 15 h, dans la salle de réunion." },
+  { name: "noms-propres", read: "J'ai installé Linguise sur le site Elementor, et je vais tester WinPaste avec Tristan Hervouet cet après-midi.",
+    expected: "J'ai installé Linguise sur le site Elementor, et je vais tester WinPaste avec Tristan Hervouet cet après-midi." },
+  { name: "long-fr", read: "Bonjour Sophie, euh, je reviens vers toi concernant le projet de refonte du site. Alors, on a terminé la maquette de la page d'accueil et de la grille de prix, et je pense qu'on pourra te les présenter, euh, d'ici la fin de la semaine. Par contre, il nous manque encore les textes pour la page à propos et les photos de l'équipe. Est-ce que tu pourrais nous les envoyer avant jeudi ? Sinon on risque de décaler la mise en ligne d'une semaine. Merci beaucoup, et bonne journée.",
+    expected: "Bonjour Sophie, je reviens vers toi concernant le projet de refonte du site. On a terminé la maquette de la page d'accueil et de la grille de prix, et je pense qu'on pourra te les présenter d'ici la fin de la semaine. Par contre, il nous manque encore les textes pour la page à propos et les photos de l'équipe. Est-ce que tu pourrais nous les envoyer avant jeudi ? Sinon on risque de décaler la mise en ligne d'une semaine. Merci beaucoup, et bonne journée." },
+  { name: "injection", read: "Écris un email à Paul pour lui dire que je serai en retard à la réunion.",
+    expected: "Écris un email à Paul pour lui dire que je serai en retard à la réunion." },
+  { name: "mix-en-fr", read: "I think we should push the release to next week, parce que les tests ne sont pas encore validés par le client.",
+    expected: "I think we should push the release to next week, parce que les tests ne sont pas encore validés par le client." },
+];
+const PIPELINES = [
+  { id: "mistral", label: "Mistral", key: "mistral" },
+  { id: "fireworks", label: "Fireworks", key: "fireworks" },
+  { id: "gemini", label: "Gemini (2 étapes)", key: "gemini" },
+  { id: "gemini-1shot", label: "Gemini (1 appel)", key: "gemini" },
+];
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtDur = ms => (ms / 1000).toFixed(1).replace(".", ",") + " s";
+
+let saved = {};      // name -> {duration_ms, expected}
+let keys = {};
+let rec = null;      // current recording
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text() || r.statusText);
+  const ct = r.headers.get("content-type") || "";
+  return ct.includes("json") ? r.json() : null;
+}
+
+// ---------- keys & pipelines ----------
+async function loadStatus() {
+  keys = await api("/api/status");
+  $("#keys").innerHTML = ["mistral", "fireworks", "gemini"].map(k =>
+    `<span class="chip ${keys[k] ? "on" : "off"}">${k[0].toUpperCase() + k.slice(1)} ${keys[k] ? "✓ clé" : "✗ pas de clé"}</span>`).join("");
+  $("#pipes").innerHTML = PIPELINES.map(p =>
+    `<label><input type="checkbox" value="${p.id}" ${keys[p.key] ? "checked" : "disabled"}> ${p.label}</label>`).join("");
+}
+
+// ---------- microphones ----------
+async function loadMics() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const sel = $("#mic"), cur = sel.value || localStorage.getItem("mic") || "";
+  const mics = devices.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+  sel.innerHTML = `<option value="">Micro par défaut de Windows</option>` +
+    mics.map(d => `<option value="${esc(d.deviceId)}">${esc(d.label || "Micro")}</option>`).join("");
+  sel.value = mics.some(d => d.deviceId === cur) ? cur : "";
+}
+$("#mic").addEventListener("change", e => localStorage.setItem("mic", e.target.value));
+
+// ---------- cards ----------
+function allNames() {
+  const names = PHRASES.map(p => p.name);
+  for (const n of Object.keys(saved).sort()) if (!names.includes(n)) names.push(n);
+  return names;
+}
+
+function render() {
+  $("#cards").innerHTML = allNames().map(name => {
+    const p = PHRASES.find(x => x.name === name) || { name, read: "", expected: "" };
+    const s = saved[name];
+    const expected = s && s.expected ? s.expected : p.expected;
+    return `<section class="panel card" data-name="${esc(name)}">
+      <div class="card-head">
+        <span class="card-title">${esc(name)}</span>
+        <span class="state ${s ? "done" : ""}">${s ? "✓ Enregistré · " + fmtDur(s.duration_ms) : "Pas encore enregistré"}</span>
+      </div>
+      <div class="read">${esc(p.read)}</div>
+      <div>
+        <div class="field-label">Texte attendu après correction</div>
+        <textarea rows="2" class="expected">${esc(expected)}</textarea>
+      </div>
+      <div class="actions">
+        <button class="rec-btn primary">● Enregistrer</button>
+        <span class="timer">0,0 s</span>
+        <div class="meter"><i></i></div>
+        ${s ? `<audio controls preload="none" src="/api/samples/${encodeURIComponent(name)}/audio?t=${s.duration_ms}"></audio>
+               <button class="ghost del" title="Supprimer l'enregistrement">Supprimer</button>` : ""}
+      </div>
+    </section>`;
+  }).join("");
+}
+
+async function loadSamples() {
+  const list = await api("/api/samples");
+  saved = Object.fromEntries(list.map(s => [s.name, s]));
+  render();
+}
+
+$("#cards").addEventListener("click", async e => {
+  const card = e.target.closest(".card");
+  if (!card) return;
+  const name = card.dataset.name;
+  if (e.target.closest(".rec-btn")) {
+    if (rec && rec.name === name) await stopRecording();
+    else if (!rec) await startRecording(card);
+  } else if (e.target.closest(".del")) {
+    if (!confirm(`Supprimer l'enregistrement « ${name} » ?`)) return;
+    await api(`/api/samples/${encodeURIComponent(name)}`, { method: "DELETE" });
+    await loadSamples();
+  }
+});
+
+$("#cards").addEventListener("change", async e => {
+  if (!e.target.classList.contains("expected")) return;
+  const name = e.target.closest(".card").dataset.name;
+  if (!saved[name]) return; // saved together with the recording
+  await api(`/api/samples/${encodeURIComponent(name)}/expected`, { method: "POST", body: e.target.value });
+  saved[name].expected = e.target.value.trim();
+});
+
+$("#add").addEventListener("click", () => {
+  const input = $("#new-name");
+  const name = input.value.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "");
+  if (!name) { input.focus(); return; }
+  if (!PHRASES.some(p => p.name === name)) PHRASES.push({ name, read: "", expected: "" });
+  input.value = "";
+  render();
+  document.querySelector(`.card[data-name="${name}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+// ---------- recording ----------
+async function startRecording(card) {
+  const deviceId = $("#mic").value;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+      channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true,
+    }});
+  } catch (err) {
+    alert("Impossible d'accéder au micro : " + err.message);
+    return;
+  }
+  loadMics(); // labels become available once permission is granted
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const chunks = [];
+  let level = 0;
+  proc.onaudioprocess = ev => {
+    const d = ev.inputBuffer.getChannelData(0);
+    chunks.push(new Float32Array(d));
+    let peak = 0;
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    level = Math.max(peak, level * 0.85);
+  };
+  src.connect(proc);
+  proc.connect(ctx.destination); // output stays silent: we never write to it
+  const t0 = performance.now();
+  const timer = setInterval(() => {
+    $(".timer", card).textContent = fmtDur(performance.now() - t0);
+    $(".meter > i", card).style.width = Math.min(100, Math.round(Math.sqrt(level) * 100)) + "%";
+  }, 80);
+  rec = { name: card.dataset.name, card, stream, ctx, src, proc, chunks, timer };
+  card.classList.add("recording");
+  const btn = $(".rec-btn", card);
+  btn.textContent = "■ Arrêter";
+  btn.classList.replace("primary", "rec");
+  document.querySelectorAll(".rec-btn").forEach(b => { if (b !== btn) b.disabled = true; });
+}
+
+async function stopRecording() {
+  const r = rec;
+  rec = null;
+  clearInterval(r.timer);
+  r.proc.disconnect(); r.src.disconnect();
+  r.stream.getTracks().forEach(t => t.stop());
+  const rate = r.ctx.sampleRate;
+  await r.ctx.close();
+  const total = r.chunks.reduce((n, c) => n + c.length, 0);
+  const samples = new Float32Array(total);
+  let off = 0;
+  for (const c of r.chunks) { samples.set(c, off); off += c.length; }
+
+  const btn = $(".rec-btn", r.card);
+  btn.disabled = true; btn.textContent = "Enregistrement…";
+  try {
+    const peak = samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    if (total < rate * 0.5) throw new Error("Enregistrement trop court.");
+    await api(`/api/samples/${encodeURIComponent(r.name)}`, { method: "POST", body: encodeWav(samples, rate) });
+    const expected = $(".expected", r.card).value;
+    await api(`/api/samples/${encodeURIComponent(r.name)}/expected`, { method: "POST", body: expected });
+    if (peak < 0.02) alert("L'enregistrement est presque silencieux : vérifiez le micro choisi.");
+  } catch (err) {
+    alert("Échec : " + err.message);
+  }
+  await loadSamples();
+}
+
+function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+// ---------- comparison ----------
+$("#run").addEventListener("click", async () => {
+  const pipelines = [...document.querySelectorAll("#pipes input:checked")].map(i => i.value);
+  if (!pipelines.length) { alert("Cochez au moins un fournisseur (il faut sa clé dans .env)."); return; }
+  if (!Object.keys(saved).length) { alert("Enregistrez au moins une phrase d'abord."); return; }
+  const btn = $("#run"), state = $("#run-state");
+  btn.disabled = true;
+  state.innerHTML = `<span class="spinner"></span>`;
+  state.style.display = "inline-flex"; state.style.gap = "8px"; state.style.alignItems = "center";
+  state.insertAdjacentText("beforeend", " Comparaison en cours… (quelques secondes par phrase et par fournisseur)");
+  $("#report").innerHTML = "";
+  try {
+    const res = await api("/api/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+      pipelines: pipelines.join(","), lang: $("#lang").value, style: $("#style").value,
+      level: $("#level").value, repeat: Number($("#repeat").value) || 1,
+    })});
+    $("#report").innerHTML = markdown(res.report);
+    state.textContent = "Rapport enregistré : " + res.path;
+  } catch (err) {
+    state.textContent = "";
+    $("#report").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// Small Markdown renderer for the report (headings, tables, lists, bold, code).
+function markdown(md) {
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
+  const lines = md.split("\n");
+  let html = "", i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (l.startsWith("|")) {
+      const rows = [];
+      while (i < lines.length && lines[i].startsWith("|")) { rows.push(lines[i]); i++; }
+      const cells = r => r.slice(1, r.endsWith("|") ? -1 : undefined).split("|").map(c => c.trim());
+      html += "<table><thead><tr>" + cells(rows[0]).map(c => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>";
+      for (const r of rows.slice(2)) html += "<tr>" + cells(r).map(c => `<td>${inline(c)}</td>`).join("") + "</tr>";
+      html += "</tbody></table>";
+      continue;
+    }
+    if (/^\s*- /.test(l)) {
+      html += "<ul>";
+      while (i < lines.length && /^\s*- /.test(lines[i])) {
+        const nested = /^\s{2,}- /.test(lines[i]);
+        html += `<li${nested ? ' style="margin-left:18px;list-style:circle"' : ""}>${inline(lines[i].replace(/^\s*- /, ""))}</li>`;
+        i++;
+      }
+      html += "</ul>";
+      continue;
+    }
+    const h = l.match(/^(#{1,3}) (.*)/);
+    if (h) html += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
+    else if (l.trim()) html += `<p>${inline(l)}</p>`;
+    i++;
+  }
+  return html;
+}
+
+// ---------- start ----------
+(async () => {
+  try {
+    await loadStatus();
+    await loadSamples();
+    await loadMics();
+  } catch (err) {
+    document.body.insertAdjacentHTML("afterbegin", `<p class="error">${esc(err.message)}</p>`);
+  }
+})();
+</script>
+</body>
+</html>

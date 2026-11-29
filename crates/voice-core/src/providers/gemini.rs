@@ -1,0 +1,154 @@
+//! Google Gemini (AI Studio key), through `generateContent`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use base64::Engine;
+use serde_json::{Value, json};
+
+use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, check, http_client};
+use crate::audio::AudioClip;
+use crate::prompt;
+use crate::{Error, Result};
+
+const PROVIDER: &str = "Gemini";
+
+pub struct Gemini {
+    pub api_key: String,
+    pub model: String,
+    /// Sent as `thinkingConfig.thinkingLevel` to keep latency low. Dropped
+    /// automatically if the model rejects it.
+    pub thinking_level: Option<String>,
+    thinking_rejected: AtomicBool,
+    http: reqwest::Client,
+}
+
+impl Gemini {
+    pub fn new(api_key: impl Into<String>, model: impl Into<String>, thinking_level: Option<String>) -> Self {
+        Self {
+            api_key: api_key.into(),
+            model: model.into(),
+            thinking_level,
+            thinking_rejected: AtomicBool::new(false),
+            http: http_client(),
+        }
+    }
+
+    fn audio_part(clip: &AudioClip) -> Value {
+        json!({"inline_data": {
+            "mime_type": "audio/wav",
+            "data": base64::engine::general_purpose::STANDARD.encode(&clip.wav),
+        }})
+    }
+
+    /// One `generateContent` call; returns the text of the first candidate.
+    pub async fn generate(&self, system: &str, parts: Vec<Value>) -> Result<String> {
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+            self.model
+        );
+        let mut req = json!({
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"temperature": 0.2},
+        });
+        // Dedicated transcription models refuse a system instruction.
+        if !system.is_empty() {
+            req["system_instruction"] = json!({"parts": [{"text": system}]});
+        }
+        let use_thinking = self.thinking_level.is_some() && !self.thinking_rejected.load(Ordering::Relaxed);
+        if use_thinking {
+            req["generationConfig"]["thinkingConfig"] =
+                json!({"thinkingLevel": self.thinking_level.as_deref().unwrap_or("minimal")});
+        }
+
+        let resp = self
+            .http
+            .post(&url)
+            .header("x-goog-api-key", &self.api_key)
+            .json(&req)
+            .send()
+            .await?;
+        let resp = match check(PROVIDER, resp).await {
+            Err(Error::Api { status: 400, body, .. }) if use_thinking && body.contains("hinking") => {
+                // This model does not accept the thinking level: retry once without it.
+                self.thinking_rejected.store(true, Ordering::Relaxed);
+                req["generationConfig"]
+                    .as_object_mut()
+                    .map(|c| c.remove("thinkingConfig"));
+                let resp = self
+                    .http
+                    .post(&url)
+                    .header("x-goog-api-key", &self.api_key)
+                    .json(&req)
+                    .send()
+                    .await?;
+                check(PROVIDER, resp).await?
+            }
+            other => other?,
+        };
+
+        let body: Value = resp.json().await?;
+        let Some(parts) = body["candidates"][0]["content"]["parts"].as_array() else {
+            // No candidate: blocked prompt, or empty answer for silence.
+            if body["candidates"][0]["finishReason"].as_str() == Some("STOP") {
+                return Ok(String::new());
+            }
+            return Err(Error::BadResponse(PROVIDER, body.to_string()));
+        };
+        Ok(parts
+            .iter()
+            .filter(|p| !p["thought"].as_bool().unwrap_or(false))
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join(""))
+    }
+
+    /// Audio straight to final text, in one call.
+    pub async fn dictate(&self, clip: &AudioClip, spec: &prompt::RewriteSpec) -> Result<String> {
+        self.generate(
+            &prompt::one_shot_system(spec),
+            vec![Self::audio_part(clip), json!({"text": "Write the dictated text."})],
+        )
+        .await
+    }
+}
+
+#[async_trait]
+impl Transcriber for Gemini {
+    fn name(&self) -> String {
+        format!("{PROVIDER} {}", self.model)
+    }
+
+    async fn transcribe(&self, clip: &AudioClip, opts: &TranscribeOptions) -> Result<Transcript> {
+        if self.model.contains("transcribe") {
+            // Dedicated model: audio only, plus the vocabulary as a hint.
+            let mut parts = vec![Self::audio_part(clip)];
+            if !opts.vocabulary.is_empty() {
+                parts.push(json!({"text": format!("Vocabulary: {}", opts.vocabulary.join(", "))}));
+            }
+            let text = self.generate("", parts).await?;
+            return Ok(Transcript { text: text.trim().to_string(), language: None });
+        }
+        let text = self
+            .generate(
+                &prompt::transcribe_system(opts.language.as_deref(), &opts.vocabulary),
+                vec![Self::audio_part(clip), json!({"text": "Transcribe this audio."})],
+            )
+            .await?;
+        Ok(Transcript {
+            text: text.trim().to_string(),
+            language: None,
+        })
+    }
+}
+
+#[async_trait]
+impl ChatModel for Gemini {
+    fn name(&self) -> String {
+        format!("{PROVIDER} {}", self.model)
+    }
+
+    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+        self.generate(system, vec![json!({"text": user})]).await
+    }
+}

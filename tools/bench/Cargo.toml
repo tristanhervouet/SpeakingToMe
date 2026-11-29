@@ -1,0 +1,19 @@
+[package]
+name = "bench"
+description = "Phase 0: record samples and compare speech-to-text providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+voice-core.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+anyhow = "1"
+axum = "0.8"
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+cpal = "0.16"
+dotenvy = "0.15"
+reqwest = { version = "0.13", features = ["json"] }

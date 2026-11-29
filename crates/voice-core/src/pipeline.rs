@@ -1,0 +1,124 @@
+//! From an audio clip to the final text.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use crate::audio::AudioClip;
+use crate::dictionary::Dictionary;
+use crate::prompt::{self, Level, RewriteSpec, Style};
+use crate::providers::gemini::Gemini;
+use crate::providers::{ChatModel, TranscribeOptions, Transcriber};
+use crate::Result;
+
+#[derive(Debug, Clone)]
+pub struct DictationSettings {
+    pub style: Style,
+    pub level: Level,
+    /// `None` = automatic detection.
+    pub language: Option<String>,
+    pub dictionary: Dictionary,
+}
+
+impl DictationSettings {
+    fn spec(&self) -> RewriteSpec {
+        RewriteSpec {
+            style: self.style,
+            level: self.level,
+            language: self.language.clone(),
+            vocabulary: self.dictionary.vocabulary(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DictationResult {
+    /// Transcript before rewriting (equal to `final_text` for one-shot pipelines).
+    pub raw: String,
+    pub final_text: String,
+    pub language: Option<String>,
+    pub stt_ms: u64,
+    pub rewrite_ms: u64,
+    /// Replacements made by the dictionary after the rewrite.
+    pub dictionary_fixes: usize,
+}
+
+impl DictationResult {
+    pub fn total_ms(&self) -> u64 {
+        self.stt_ms + self.rewrite_ms
+    }
+}
+
+pub enum Pipeline {
+    /// Speech-to-text engine, then a chat model for the rewrite.
+    TwoStep {
+        transcriber: Arc<dyn Transcriber>,
+        rewriter: Arc<dyn ChatModel>,
+    },
+    /// Gemini hears the audio and writes the final text in one call.
+    GeminiOneShot(Arc<Gemini>),
+}
+
+impl Pipeline {
+    pub fn name(&self) -> String {
+        match self {
+            Self::TwoStep { transcriber, rewriter } => {
+                format!("{} → {}", transcriber.name(), rewriter.name())
+            }
+            Self::GeminiOneShot(g) => format!("{} (one call)", ChatModel::name(g.as_ref())),
+        }
+    }
+
+    pub async fn run(&self, clip: &AudioClip, settings: &DictationSettings) -> Result<DictationResult> {
+        let spec = settings.spec();
+        match self {
+            Self::TwoStep { transcriber, rewriter } => {
+                let start = Instant::now();
+                let transcript = transcriber
+                    .transcribe(
+                        clip,
+                        &TranscribeOptions {
+                            language: settings.language.clone(),
+                            vocabulary: spec.vocabulary.clone(),
+                        },
+                    )
+                    .await?;
+                let stt_ms = start.elapsed().as_millis() as u64;
+
+                let start = Instant::now();
+                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() {
+                    transcript.text.clone()
+                } else {
+                    let out = rewriter
+                        .complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&transcript.text))
+                        .await?;
+                    prompt::clean_model_output(&out)
+                };
+                let rewrite_ms = start.elapsed().as_millis() as u64;
+
+                let (final_text, dictionary_fixes) = settings.dictionary.apply(&rewritten);
+                Ok(DictationResult {
+                    raw: transcript.text,
+                    final_text,
+                    language: transcript.language,
+                    stt_ms,
+                    rewrite_ms,
+                    dictionary_fixes,
+                })
+            }
+            Self::GeminiOneShot(gemini) => {
+                let start = Instant::now();
+                let out = prompt::clean_model_output(&gemini.dictate(clip, &spec).await?);
+                let stt_ms = start.elapsed().as_millis() as u64;
+                let (final_text, dictionary_fixes) = settings.dictionary.apply(&out);
+                Ok(DictationResult {
+                    raw: out,
+                    final_text,
+                    language: None,
+                    stt_ms,
+                    rewrite_ms: 0,
+                    dictionary_fixes,
+                })
+            }
+        }
+    }
+}

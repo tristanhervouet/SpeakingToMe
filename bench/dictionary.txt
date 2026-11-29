@@ -1,0 +1,9 @@
+# One entry per line.
+#   Term              -> spelling the model must respect
+#   source -> target  -> deterministic replacement after the rewrite
+Speaking To Me
+WinPaste
+Tristan Hervouet
+Linguise
+Elementor
+btw -> by the way
