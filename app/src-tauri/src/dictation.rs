@@ -336,11 +336,12 @@ fn finish(app: &AppHandle, st: &AppState) {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
                     crate::log!(
-                        "{} ok: stt {} ms, rewrite {} ms, {} chars",
+                        "{} ok: stt {} ms, rewrite {} ms, {} chars, usage {:?}",
                         p.name(),
                         r.stt_ms,
                         r.rewrite_ms,
-                        r.final_text.chars().count()
+                        r.final_text.chars().count(),
+                        r.usage
                     );
                     outcome = Some((r, p.name()));
                     break;
@@ -383,6 +384,7 @@ fn finish(app: &AppHandle, st: &AppState) {
                     text: &r.final_text,
                     audio_ms: clip.duration_ms,
                     total_ms,
+                    usage: crate::history::Usage::of(r.provider, r.usage),
                 },
                 keep,
             )

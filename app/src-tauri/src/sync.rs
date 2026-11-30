@@ -86,6 +86,8 @@ struct SDictation {
     total_ms: i64,
     updated_at: i64,
     deleted: bool,
+    #[serde(flatten)]
+    usage: crate::history::Usage,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -96,6 +98,8 @@ struct SStat {
     words: i64,
     audio_ms: i64,
     corrections: i64,
+    #[serde(flatten)]
+    usage: crate::history::Usage,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -246,10 +250,11 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(e)?;
     let mut st = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT id, created_at, app, category, language, raw_text, final_text, audio_ms, words, corrections,
-                    total_ms, updated_at, deleted FROM dictation ORDER BY created_at",
-        )
+                    total_ms, updated_at, deleted, {} FROM dictation ORDER BY created_at",
+            crate::history::usage_cols()
+        ))
         .map_err(e)?;
     let dictations = st
         .query_map([], |r| {
@@ -267,13 +272,17 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
                 total_ms: r.get(10)?,
                 updated_at: r.get(11)?,
                 deleted: r.get(12)?,
+                usage: crate::history::Usage::from_row(r, 13)?,
             })
         })
         .map_err(e)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(e)?;
     let mut st = conn
-        .prepare("SELECT day, category, dictations, words, audio_ms, corrections FROM daily_stats ORDER BY day, category")
+        .prepare(&format!(
+            "SELECT day, category, dictations, words, audio_ms, corrections, {} FROM daily_stats ORDER BY day, category",
+            crate::history::usage_cols()
+        ))
         .map_err(e)?;
     let stats = st
         .query_map([], |r| {
@@ -284,6 +293,7 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
                 words: r.get(3)?,
                 audio_ms: r.get(4)?,
                 corrections: r.get(5)?,
+                usage: crate::history::Usage::from_row(r, 6)?,
             })
         })
         .map_err(e)?
@@ -390,10 +400,14 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
                 // History off here, or older than what this PC keeps: not imported.
                 None if !keep_history || d.created_at < cutoff || d.deleted => {}
                 None => {
+                    let u = &d.usage;
                     tx.execute(
-                        "INSERT INTO dictation (id, created_at, app, category, language, raw_text, final_text, audio_ms,
-                             words, corrections, total_ms, updated_at, deleted)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)",
+                        &format!(
+                            "INSERT INTO dictation (id, created_at, app, category, language, raw_text, final_text, audio_ms,
+                                 words, corrections, total_ms, updated_at, deleted, {})
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?14, ?15, ?16, ?17, ?18)",
+                            crate::history::usage_cols()
+                        ),
                         params![
                             d.id,
                             d.created_at,
@@ -406,7 +420,13 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
                             d.words,
                             d.corrections,
                             d.total_ms,
-                            d.updated_at
+                            d.updated_at,
+                            u.priced,
+                            u.mistral_audio_ms,
+                            u.mistral_in,
+                            u.mistral_out,
+                            u.gemini_in,
+                            u.gemini_out
                         ],
                     )
                     .map_err(e)?;
@@ -423,13 +443,31 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
         tx.execute("DELETE FROM remote_stats WHERE device = ?1", [&r.device]).map_err(e)?;
         let mut after = 0;
         for s in &r.stats {
+            let u = &s.usage;
             tx.execute(
-                "INSERT INTO remote_stats (device, day, category, dictations, words, audio_ms, corrections)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![r.device, s.day, s.category, s.dictations, s.words, s.audio_ms, s.corrections],
+                &format!(
+                    "INSERT INTO remote_stats (device, day, category, dictations, words, audio_ms, corrections, {})
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    crate::history::usage_cols()
+                ),
+                params![
+                    r.device,
+                    s.day,
+                    s.category,
+                    s.dictations,
+                    s.words,
+                    s.audio_ms,
+                    s.corrections,
+                    u.priced,
+                    u.mistral_audio_ms,
+                    u.mistral_in,
+                    u.mistral_out,
+                    u.gemini_in,
+                    u.gemini_out
+                ],
             )
             .map_err(e)?;
-            after += s.words + s.dictations;
+            after += s.words + s.dictations + u.mistral_in + u.gemini_in;
         }
         changed |= before != after;
     }
@@ -736,6 +774,7 @@ mod tests {
             text,
             audio_ms: 2000,
             total_ms: 900,
+            usage: history::Usage::of("gemini", voice_core::providers::Usage { audio_ms: 0, input_tokens: 300, output_tokens: 10 }),
         };
         history::record(&st.db.lock().unwrap(), &d, true).unwrap().unwrap()
     }
@@ -763,6 +802,7 @@ mod tests {
         sync_cycle(&a, &ka).unwrap();
         assert_eq!(history::stats(&a.db.lock().unwrap()).unwrap().dictations, 2);
         assert_eq!(history::stats(&b.db.lock().unwrap()).unwrap().dictations, 2);
+        assert_eq!(history::stats(&a.db.lock().unwrap()).unwrap().usage_total.gemini_in, 600);
 
         // B edits the text, A gets it; A erases the history, B follows.
         std::thread::sleep(Duration::from_millis(5));

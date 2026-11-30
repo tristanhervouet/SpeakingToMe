@@ -143,6 +143,14 @@ h2.sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--glass-
 .confirm-row { flex-wrap: wrap; }
 button.danger-fill { background: var(--danger); }
 
+/* Cost */
+.prices { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.prices p { margin: 0 0 4px; }
+.price-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.price-input { display: inline-flex; align-items: center; gap: 6px; }
+.price-input input { width: 90px; text-align: right; }
+.price-input small { width: 130px; }
+
 /* Sync */
 .sync { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .sync .field { width: 100%; }

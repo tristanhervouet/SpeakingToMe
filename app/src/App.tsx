@@ -4,6 +4,7 @@ import {
   applyTheme,
   type AppInfo,
   type KeyStatus,
+  type Prices,
   type Settings,
 } from "./api";
 import { KeyField, MicPicker, TryBox } from "./components";
@@ -96,12 +97,13 @@ export default function App() {
           <Home
             keys={keys}
             historyOn={settings.history !== "off"}
+            prices={settings.prices}
             triggerLabel={triggerLabel}
             handsFree={settings.hands_free}
             openSettings={() => setPage("settings")}
           />
         )}
-        {page === "insights" && <Insights />}
+        {page === "insights" && <Insights settings={settings} save={save} />}
         {page === "dictionary" && <DictionaryPage />}
         {page === "styles" && <StylesPage settings={settings} save={save} />}
         {page === "settings" && (
@@ -115,12 +117,14 @@ export default function App() {
 function Home({
   keys,
   historyOn,
+  prices,
   triggerLabel,
   handsFree,
   openSettings,
 }: {
   keys: KeyStatus;
   historyOn: boolean;
+  prices: Prices;
   triggerLabel: string;
   handsFree: boolean;
   openSettings: () => void;
@@ -158,7 +162,7 @@ function Home({
         <TryBox triggerLabel={triggerLabel} />
       </details>
 
-      <History historyOn={historyOn} />
+      <History historyOn={historyOn} prices={prices} />
     </div>
   );
 }

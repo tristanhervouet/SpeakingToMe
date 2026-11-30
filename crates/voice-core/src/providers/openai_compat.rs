@@ -4,7 +4,10 @@ use async_trait::async_trait;
 use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 
-use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, audio_timeout, check, http_client, warm_host};
+use super::{
+    ChatModel, Completion, TranscribeOptions, Transcriber, Transcript, Usage, audio_timeout, check, http_client,
+    token_usage, warm_host,
+};
 use crate::audio::AudioClip;
 use crate::{Error, Result};
 
@@ -115,7 +118,13 @@ impl Transcriber for OpenAiTranscriber {
             .trim()
             .to_string();
         let language = body["language"].as_str().map(str::to_string);
-        Ok(Transcript { text, language })
+        // Voxtral is billed per minute of audio; it reports the seconds counted.
+        let seconds = body["usage"]["prompt_audio_seconds"].as_f64();
+        let usage = Usage {
+            audio_ms: seconds.map_or(clip.duration_ms, |s| (s * 1000.0) as u64),
+            ..token_usage(&body["usage"])
+        };
+        Ok(Transcript { text, language, usage })
     }
 
     async fn warm(&self) {
@@ -214,7 +223,7 @@ impl ChatModel for OpenAiChat {
         format!("{} {}", self.provider, self.model)
     }
 
-    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+    async fn complete(&self, system: &str, user: &str) -> Result<Completion> {
         let mut req = json!({
             "model": self.model,
             "temperature": 0.2,
@@ -244,7 +253,7 @@ impl ChatModel for OpenAiChat {
             Some(i) => text[i + "</think>".len()..].to_string(),
             None => text,
         };
-        Ok(text)
+        Ok(Completion { text, usage: token_usage(&body["usage"]) })
     }
 
     async fn warm(&self) {

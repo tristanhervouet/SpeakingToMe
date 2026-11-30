@@ -6,7 +6,10 @@ use async_trait::async_trait;
 use base64::Engine;
 use serde_json::{Value, json};
 
-use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, audio_timeout, check, http_client, warm_host};
+use super::{
+    ChatModel, Completion, TranscribeOptions, Transcriber, Transcript, Usage, audio_timeout, check, http_client,
+    warm_host,
+};
 use crate::audio::AudioClip;
 use crate::prompt;
 use crate::{Error, Result};
@@ -43,11 +46,16 @@ impl Gemini {
     }
 
     /// One `generateContent` call; returns the text of the first candidate.
-    pub async fn generate(&self, system: &str, parts: Vec<Value>) -> Result<String> {
+    pub async fn generate(&self, system: &str, parts: Vec<Value>) -> Result<Completion> {
         self.generate_within(system, parts, std::time::Duration::from_secs(25)).await
     }
 
-    async fn generate_within(&self, system: &str, parts: Vec<Value>, timeout: std::time::Duration) -> Result<String> {
+    async fn generate_within(
+        &self,
+        system: &str,
+        parts: Vec<Value>,
+        timeout: std::time::Duration,
+    ) -> Result<Completion> {
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
             self.model
@@ -94,23 +102,31 @@ impl Gemini {
         };
 
         let body: Value = resp.json().await?;
+        let m = &body["usageMetadata"];
+        let count = |k: &str| m[k].as_u64().unwrap_or(0);
+        let usage = Usage {
+            audio_ms: 0,
+            input_tokens: count("promptTokenCount"),
+            output_tokens: count("candidatesTokenCount") + count("thoughtsTokenCount"),
+        };
         let Some(parts) = body["candidates"][0]["content"]["parts"].as_array() else {
             // No candidate: blocked prompt, or empty answer for silence.
             if body["candidates"][0]["finishReason"].as_str() == Some("STOP") {
-                return Ok(String::new());
+                return Ok(Completion { text: String::new(), usage });
             }
             return Err(Error::BadResponse(PROVIDER, body.to_string()));
         };
-        Ok(parts
+        let text = parts
             .iter()
             .filter(|p| !p["thought"].as_bool().unwrap_or(false))
             .filter_map(|p| p["text"].as_str())
             .collect::<Vec<_>>()
-            .join(""))
+            .join("");
+        Ok(Completion { text, usage })
     }
 
     /// Audio straight to final text, in one call.
-    pub async fn dictate(&self, clip: &AudioClip, spec: &prompt::RewriteSpec) -> Result<String> {
+    pub async fn dictate(&self, clip: &AudioClip, spec: &prompt::RewriteSpec) -> Result<Completion> {
         self.generate_within(
             &prompt::one_shot_system(spec),
             vec![Self::audio_part(clip), json!({"text": "Write the dictated text."})],
@@ -137,10 +153,10 @@ impl Transcriber for Gemini {
             if !opts.vocabulary.is_empty() {
                 parts.push(json!({"text": format!("Vocabulary: {}", opts.vocabulary.join(", "))}));
             }
-            let text = self.generate_within("", parts, audio_timeout(clip.duration_ms)).await?;
-            return Ok(Transcript { text: text.trim().to_string(), language: None });
+            let c = self.generate_within("", parts, audio_timeout(clip.duration_ms)).await?;
+            return Ok(Transcript { text: c.text.trim().to_string(), language: None, usage: c.usage });
         }
-        let text = self
+        let c = self
             .generate_within(
                 &prompt::transcribe_system(opts.language.as_deref(), &opts.vocabulary),
                 vec![Self::audio_part(clip), json!({"text": "Transcribe this audio."})],
@@ -148,8 +164,9 @@ impl Transcriber for Gemini {
             )
             .await?;
         Ok(Transcript {
-            text: text.trim().to_string(),
+            text: c.text.trim().to_string(),
             language: None,
+            usage: c.usage,
         })
     }
 
@@ -164,7 +181,7 @@ impl ChatModel for Gemini {
         format!("{PROVIDER} {}", self.model)
     }
 
-    async fn complete(&self, system: &str, user: &str) -> Result<String> {
+    async fn complete(&self, system: &str, user: &str) -> Result<Completion> {
         self.generate(system, vec![json!({"text": user})]).await
     }
 

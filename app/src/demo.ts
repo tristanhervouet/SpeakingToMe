@@ -38,7 +38,18 @@ const settings = {
   button_opacity: 50,
   button_position: null,
   history: "forever",
+  prices: { mistral_stt_per_min: 0.0035, mistral_in: 1.5, mistral_out: 7.5, gemini_in: 0.75, gemini_out: 3.75 },
 };
+
+/** Consumption of `n` dictations of about 10 s through Mistral. */
+const usage = (n: number, gemini = 0) => ({
+  priced: n + gemini,
+  mistral_audio_ms: n * 10_000,
+  mistral_in: n * 900,
+  mistral_out: n * 60,
+  gemini_in: gemini * 1200,
+  gemini_out: gemini * 70,
+});
 
 const fr = settings.language === "fr";
 const historyItems = (
@@ -65,6 +76,7 @@ const historyItems = (
   audio_ms: 6000,
   words: text.split(/\s+/).length,
   total_ms: 900,
+  usage: usage(1),
 }));
 
 // A year of activity, busier on weekdays.
@@ -96,6 +108,8 @@ const stats = {
     ["other", 2_112],
   ],
   days,
+  usage_total: usage(2150, 34),
+  usage_month: usage(212, 3),
 };
 
 const apps = [
@@ -120,7 +134,7 @@ const answers: Record<string, unknown> = {
   key_status: { mistral: true, gemini: true },
   list_microphones: { devices: ["Microphone (USB Audio)"], default: "Microphone (USB Audio)" },
   app_info: {
-    version: "1.1.1",
+    version: "1.2.0",
     stt_model: "voxtral-mini-transcribe-3",
     chat_model: "mistral-medium-latest",
     fallback_model: "gemini-flash-latest",

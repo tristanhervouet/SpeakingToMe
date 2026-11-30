@@ -23,7 +23,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MAPVK_VK_TO_V
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, SetWindowsHookExW, WH_KEYBOARD_LL,
     WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint, GetWindowThreadProcessId, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,7 +295,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         // Our own Ctrl+V must not count.
         if k.dwExtraInfo != OWN_INPUT_MARK {
             let swallow = match wparam.0 as u32 {
-                WM_KEYDOWN | WM_SYSKEYDOWN => on_key(k.vkCode, k.scanCode, true),
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
+                    // Typing (other than the shortcut) moves the cursor.
+                    if modifier_bit(k.vkCode) == 0 && k.vkCode != TRIGGER_VK.load(Ordering::Relaxed) {
+                        crate::insert::note_user_input();
+                    }
+                    on_key(k.vkCode, k.scanCode, true)
+                }
                 WM_KEYUP | WM_SYSKEYUP => on_key(k.vkCode, k.scanCode, false),
                 _ => false,
             };
@@ -316,7 +322,18 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             WM_XBUTTONUP => on_key(x_button, 0, false),
             WM_MBUTTONDOWN => on_key(VK_MBUTTON, 0, true),
             WM_MBUTTONUP => on_key(VK_MBUTTON, 0, false),
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                // A click elsewhere than on our floating button moves the cursor.
+                let h = unsafe { WindowFromPoint(m.pt) };
+                let mut pid = 0u32;
+                unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+                if pid != std::process::id() {
+                    crate::insert::note_user_input();
+                }
+                mark_other();
+                false
+            }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 mark_other();
                 false
             }

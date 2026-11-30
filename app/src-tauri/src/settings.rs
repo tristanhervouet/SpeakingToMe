@@ -17,6 +17,28 @@ pub struct CategoryStyle {
     pub level: String,
 }
 
+/// API prices used to estimate costs, in US dollars. The providers do not
+/// expose the bill to an API key, so costs are computed from what each
+/// request consumed; the user can correct a price when it changes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Prices {
+    /// Voxtral transcription, per minute of audio.
+    pub mistral_stt_per_min: f64,
+    /// Mistral chat model (rewrite), per million tokens.
+    pub mistral_in: f64,
+    pub mistral_out: f64,
+    /// Gemini, per million tokens (the audio counts as input).
+    pub gemini_in: f64,
+    pub gemini_out: f64,
+}
+
+impl Default for Prices {
+    fn default() -> Self {
+        Self { mistral_stt_per_min: 0.0035, mistral_in: 1.5, mistral_out: 7.5, gemini_in: 0.75, gemini_out: 3.75 }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -63,6 +85,7 @@ pub struct Settings {
     pub sync_dir: String,
     /// Last change of the settings shared between PCs (most recent wins).
     pub settings_updated_at: i64,
+    pub prices: Prices,
 }
 
 /// The settings that follow the user from one PC to another. The microphone,
@@ -107,6 +130,7 @@ impl Default for Settings {
             sync_enabled: false,
             sync_dir: String::new(),
             settings_updated_at: 0,
+            prices: Prices::default(),
         }
     }
 }
@@ -235,6 +259,18 @@ impl Settings {
             });
             keep(&mut entry.style, &["formal", "casual", "very-casual"], default_style);
             keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
+        }
+        let d = Prices::default();
+        for (v, default) in [
+            (&mut self.prices.mistral_stt_per_min, d.mistral_stt_per_min),
+            (&mut self.prices.mistral_in, d.mistral_in),
+            (&mut self.prices.mistral_out, d.mistral_out),
+            (&mut self.prices.gemini_in, d.gemini_in),
+            (&mut self.prices.gemini_out, d.gemini_out),
+        ] {
+            if !v.is_finite() || *v < 0.0 || *v > 1000.0 {
+                *v = default;
+            }
         }
         self.microphone = self.microphone.trim().to_string();
         if self.device_id.is_empty() {

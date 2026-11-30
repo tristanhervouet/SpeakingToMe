@@ -6,12 +6,79 @@
 
 use chrono::{Datelike, Duration as Days, Local, NaiveDate, TimeZone};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::db::now_ms;
 
 /// Typing speed used to estimate the time saved (words per minute).
 const TYPING_WPM: f64 = 40.0;
+
+/// What the voice services consumed, per provider, to estimate the cost.
+/// Kept per dictation and per day; the price is applied when displayed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Usage {
+    /// Dictations whose consumption is known (older ones are not).
+    pub priced: i64,
+    pub mistral_audio_ms: i64,
+    pub mistral_in: i64,
+    pub mistral_out: i64,
+    pub gemini_in: i64,
+    pub gemini_out: i64,
+}
+
+/// The `Usage` columns, in the order of the struct.
+const USAGE_COLS: [&str; 6] = ["priced", "mistral_audio_ms", "mistral_in", "mistral_out", "gemini_in", "gemini_out"];
+
+impl Usage {
+    pub fn of(provider: &str, u: voice_core::providers::Usage) -> Self {
+        let (a, i, o) = (u.audio_ms as i64, u.input_tokens as i64, u.output_tokens as i64);
+        match provider {
+            "mistral" => Self { priced: 1, mistral_audio_ms: a, mistral_in: i, mistral_out: o, ..Self::default() },
+            "gemini" => Self { priced: 1, gemini_in: i, gemini_out: o, ..Self::default() },
+            _ => Self::default(),
+        }
+    }
+
+    fn values(&self) -> [i64; 6] {
+        [self.priced, self.mistral_audio_ms, self.mistral_in, self.mistral_out, self.gemini_in, self.gemini_out]
+    }
+
+    /// Reads the six columns starting at `first`.
+    pub(crate) fn from_row(r: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
+        Ok(Self {
+            priced: r.get(first)?,
+            mistral_audio_ms: r.get(first + 1)?,
+            mistral_in: r.get(first + 2)?,
+            mistral_out: r.get(first + 3)?,
+            gemini_in: r.get(first + 4)?,
+            gemini_out: r.get(first + 5)?,
+        })
+    }
+}
+
+/// "priced, mistral_audio_ms, ..." for SQL.
+pub(crate) fn usage_cols() -> String {
+    USAGE_COLS.join(", ")
+}
+
+fn usage_sums() -> String {
+    USAGE_COLS.iter().map(|c| format!("COALESCE(SUM({c}), 0)")).collect::<Vec<_>>().join(", ")
+}
+
+/// Adds the usage columns to databases made by older versions.
+fn add_usage_columns(conn: &Connection) -> rusqlite::Result<()> {
+    for table in ["dictation", "daily_stats", "remote_stats"] {
+        let mut st = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let have: Vec<String> = st.query_map([], |r| r.get(1))?.collect::<Result<_, _>>()?;
+        for c in USAGE_COLS {
+            if !have.iter().any(|h| h == c) {
+                conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {c} INTEGER NOT NULL DEFAULT 0"), [])?;
+            }
+        }
+    }
+    Ok(())
+}
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -51,7 +118,8 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              corrections INTEGER NOT NULL DEFAULT 0,
              PRIMARY KEY (day, category)
          );",
-    )
+    )?;
+    add_usage_columns(conn)
 }
 
 fn local_day(ms: i64) -> String {
@@ -70,6 +138,7 @@ pub struct NewDictation<'a> {
     pub text: &'a str,
     pub audio_ms: u64,
     pub total_ms: u64,
+    pub usage: Usage,
 }
 
 /// Counts the dictation in the statistics, and stores its text if the
@@ -83,6 +152,12 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
          ON CONFLICT(day, category) DO UPDATE SET dictations = dictations + 1, words = words + ?3,
              audio_ms = audio_ms + ?4, corrections = corrections + ?5",
         params![local_day(now), d.category, words, d.audio_ms as i64, corrections],
+    )?;
+    let add = USAGE_COLS.iter().enumerate().map(|(i, c)| format!("{c} = {c} + ?{}", i + 3)).collect::<Vec<_>>();
+    let u = d.usage.values();
+    conn.execute(
+        &format!("UPDATE daily_stats SET {} WHERE day = ?1 AND category = ?2", add.join(", ")),
+        params![local_day(now), d.category, u[0], u[1], u[2], u[3], u[4], u[5]],
     )?;
     if !keep_history {
         return Ok(None);
@@ -105,6 +180,11 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
             d.total_ms as i64
         ],
     )?;
+    let set = USAGE_COLS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 2)).collect::<Vec<_>>();
+    conn.execute(
+        &format!("UPDATE dictation SET {} WHERE id = ?1", set.join(", ")),
+        params![id, u[0], u[1], u[2], u[3], u[4], u[5]],
+    )?;
     Ok(Some(id))
 }
 
@@ -119,16 +199,18 @@ pub struct Item {
     pub audio_ms: i64,
     pub words: i64,
     pub total_ms: i64,
+    pub usage: Usage,
 }
 
 /// Newest first; `before` (a created_at) pages through older entries.
 pub fn list(conn: &Connection, query: &str, before: Option<i64>, limit: u32) -> rusqlite::Result<Vec<Item>> {
     let pattern = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let mut st = conn.prepare(
-        "SELECT id, created_at, app, category, language, final_text, audio_ms, words, total_ms FROM dictation
+    let mut st = conn.prepare(&format!(
+        "SELECT id, created_at, app, category, language, final_text, audio_ms, words, total_ms, {} FROM dictation
          WHERE deleted = 0 AND created_at < ?1 AND (?2 = '%%' OR final_text LIKE ?2 ESCAPE '\\')
          ORDER BY created_at DESC LIMIT ?3",
-    )?;
+        usage_cols()
+    ))?;
     let rows = st.query_map(params![before.unwrap_or(i64::MAX), pattern, limit.min(500)], |r| {
         Ok(Item {
             id: r.get(0)?,
@@ -140,6 +222,7 @@ pub fn list(conn: &Connection, query: &str, before: Option<i64>, limit: u32) -> 
             audio_ms: r.get(6)?,
             words: r.get(7)?,
             total_ms: r.get(8)?,
+            usage: Usage::from_row(r, 9)?,
         })
     })?;
     rows.collect()
@@ -190,8 +273,10 @@ pub fn clear(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 /// This PC's statistics plus those of the other synced PCs.
-const ALL_STATS: &str = "(SELECT day, category, dictations, words, audio_ms, corrections FROM daily_stats
-    UNION ALL SELECT day, category, dictations, words, audio_ms, corrections FROM remote_stats)";
+fn all_stats() -> String {
+    let cols = format!("day, category, dictations, words, audio_ms, corrections, {}", usage_cols());
+    format!("(SELECT {cols} FROM daily_stats UNION ALL SELECT {cols} FROM remote_stats)")
+}
 
 /// Removes dictations older than `days` (0 = keep everything).
 pub fn purge(conn: &Connection, days: u32) -> rusqlite::Result<usize> {
@@ -219,14 +304,23 @@ pub struct Stats {
     pub by_category: Vec<(String, i64)>,
     /// Words per day over the last year: ("YYYY-MM-DD", words).
     pub days: Vec<(String, i64)>,
+    /// What the voice services consumed, since the start and this month.
+    pub usage_total: Usage,
+    pub usage_month: Usage,
 }
 
 pub fn stats(conn: &Connection) -> rusqlite::Result<Stats> {
     let mut s = Stats::default();
+    let all_stats = all_stats();
+    let month = Local::now().format("%Y-%m-01").to_string();
+    s.usage_total = conn.query_row(&format!("SELECT {} FROM {all_stats}", usage_sums()), [], |r| Usage::from_row(r, 0))?;
+    s.usage_month = conn.query_row(&format!("SELECT {} FROM {all_stats} WHERE day >= ?1", usage_sums()), [month], |r| {
+        Usage::from_row(r, 0)
+    })?;
     conn.query_row(
         &format!(
             "SELECT COALESCE(SUM(dictations), 0), COALESCE(SUM(words), 0), COALESCE(SUM(audio_ms), 0),
-                    COALESCE(SUM(corrections), 0) FROM {ALL_STATS}"
+                    COALESCE(SUM(corrections), 0) FROM {all_stats}"
         ),
         [],
         |r| {
@@ -243,12 +337,12 @@ pub fn stats(conn: &Connection) -> rusqlite::Result<Stats> {
     }
     s.minutes_saved = (s.words as f64 / TYPING_WPM - minutes).max(0.0);
 
-    let mut st = conn.prepare(&format!("SELECT category, SUM(words) FROM {ALL_STATS} GROUP BY category ORDER BY 2 DESC"))?;
+    let mut st = conn.prepare(&format!("SELECT category, SUM(words) FROM {all_stats} GROUP BY category ORDER BY 2 DESC"))?;
     s.by_category = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
 
     let today = Local::now().date_naive();
     let from = (today - Days::days(371)).format("%Y-%m-%d").to_string();
-    let mut st = conn.prepare(&format!("SELECT day, SUM(words) FROM {ALL_STATS} WHERE day >= ?1 GROUP BY day ORDER BY day"))?;
+    let mut st = conn.prepare(&format!("SELECT day, SUM(words) FROM {all_stats} WHERE day >= ?1 GROUP BY day ORDER BY day"))?;
     s.days = st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
 
     let week_start = today - Days::days(today.weekday().num_days_from_monday() as i64);
@@ -298,6 +392,7 @@ mod tests {
             text: "Bonjour Sophie,",
             audio_ms: 3000,
             total_ms: 1500,
+            usage: Usage::of("mistral", voice_core::providers::Usage { audio_ms: 3000, input_tokens: 500, output_tokens: 20 }),
         };
         let id = record(&c, &d, true).unwrap().unwrap();
         record(&c, &d, false).unwrap();
@@ -308,6 +403,9 @@ mod tests {
         assert_eq!((s.dictations, s.words, s.current_streak), (2, 4, 1));
         assert_eq!(s.by_category, vec![("email".to_string(), 4)]);
         assert!((s.wpm - 40.0).abs() < 0.01);
+        assert_eq!((s.usage_total.priced, s.usage_total.mistral_in), (2, 1000));
+        assert_eq!(s.usage_month, s.usage_total);
+        assert_eq!(list(&c, "", None, 50).unwrap()[0].usage.mistral_audio_ms, 3000);
         assert_eq!(update_text(&c, &id, "Bonjour Sophie Martin,").unwrap(), vec!["Martin"]);
         clear(&c).unwrap();
         assert!(list(&c, "", None, 50).unwrap().is_empty());

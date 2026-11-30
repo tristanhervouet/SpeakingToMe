@@ -21,6 +21,41 @@ pub struct Transcript {
     pub text: String,
     /// Language reported by the engine, when it reports one.
     pub language: Option<String>,
+    pub usage: Usage,
+}
+
+/// What a request consumed, as reported by the provider (to estimate costs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Audio billed by the minute (speech-to-text engines priced by duration).
+    pub audio_ms: u64,
+    pub input_tokens: u64,
+    /// Including the model's thinking tokens.
+    pub output_tokens: u64,
+}
+
+impl std::ops::AddAssign for Usage {
+    fn add_assign(&mut self, o: Self) {
+        self.audio_ms += o.audio_ms;
+        self.input_tokens += o.input_tokens;
+        self.output_tokens += o.output_tokens;
+    }
+}
+
+/// Answer of a chat model.
+#[derive(Debug, Clone)]
+pub struct Completion {
+    pub text: String,
+    pub usage: Usage,
+}
+
+/// Token counts of an OpenAI-style `usage` object.
+pub(crate) fn token_usage(u: &serde_json::Value) -> Usage {
+    Usage {
+        audio_ms: 0,
+        input_tokens: u["prompt_tokens"].as_u64().unwrap_or(0),
+        output_tokens: u["completion_tokens"].as_u64().unwrap_or(0),
+    }
 }
 
 #[async_trait]
@@ -34,7 +69,7 @@ pub trait Transcriber: Send + Sync {
 #[async_trait]
 pub trait ChatModel: Send + Sync {
     fn name(&self) -> String;
-    async fn complete(&self, system: &str, user: &str) -> Result<String>;
+    async fn complete(&self, system: &str, user: &str) -> Result<Completion>;
     async fn warm(&self) {}
 }
 

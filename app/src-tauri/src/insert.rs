@@ -1,8 +1,9 @@
 //! Types the final text into the active app: clipboard + Ctrl+V, then the
 //! previous clipboard content (text, images, files...) is put back.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -12,6 +13,36 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// Last active window of another app: where the text must go if one of our
 /// windows (the floating button) took the focus.
 static TARGET: AtomicIsize = AtomicIsize::new(0);
+
+/// The last text we pasted, while the cursor is presumably still right after
+/// it: same window, and the user has neither typed nor clicked since.
+struct LastPaste {
+    window: isize,
+    at: Instant,
+    ends_with_space: bool,
+}
+static LAST: Mutex<Option<LastPaste>> = Mutex::new(None);
+
+/// How long two dictations in a row count as one text.
+const JOIN_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// Called by the input hooks: a key or a click may have moved the cursor.
+pub fn note_user_input() {
+    if let Ok(mut last) = LAST.try_lock() {
+        last.take();
+    }
+}
+
+/// Adds a space when this dictation continues the previous one, so that
+/// "First sentence." and "Second one." do not end up glued together.
+fn join_with_previous(text: &str, window: isize) -> String {
+    let follows = LAST.lock().unwrap().as_ref().is_some_and(|l| {
+        l.window == window && l.at.elapsed() < JOIN_WINDOW && !l.ends_with_space
+    });
+    let first = text.chars().next();
+    let glue = first.is_some_and(|c| !c.is_whitespace() && !",.;:!?)]}%…".contains(c));
+    if follows && glue { format!(" {text}") } else { text.to_string() }
+}
 
 fn window_pid(h: HWND) -> u32 {
     let mut pid = 0u32;
@@ -192,13 +223,35 @@ pub fn paste(text: &str, ours: &[isize]) -> Result<(), String> {
         set_clipboard_text(text)?;
         return Err("E:elevated".into());
     }
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    let text = join_with_previous(text, window);
     let previous = snapshot();
-    set_clipboard_text(text)?;
+    set_clipboard_text(&text)?;
     send_ctrl_v();
     // The target app reads the clipboard asynchronously: wait before restoring.
     std::thread::sleep(Duration::from_millis(450));
     if let Some(prev) = previous {
         restore(&prev);
     }
+    *LAST.lock().unwrap() = Some(LastPaste {
+        window,
+        at: Instant::now(),
+        ends_with_space: text.ends_with(char::is_whitespace),
+    });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joins_consecutive_dictations() {
+        *LAST.lock().unwrap() = Some(LastPaste { window: 7, at: Instant::now(), ends_with_space: false });
+        assert_eq!(join_with_previous("Second.", 7), " Second.");
+        assert_eq!(join_with_previous(", and more", 7), ", and more");
+        assert_eq!(join_with_previous("Elsewhere.", 8), "Elsewhere.");
+        note_user_input();
+        assert_eq!(join_with_previous("After a click.", 7), "After a click.");
+    }
 }

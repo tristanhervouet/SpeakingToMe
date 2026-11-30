@@ -7,7 +7,7 @@ use crate::audio::AudioClip;
 use crate::dictionary::Dictionary;
 use crate::prompt::{self, Context, Level, RewriteSpec, Style};
 use crate::providers::gemini::Gemini;
-use crate::providers::{ChatModel, TranscribeOptions, Transcriber};
+use crate::providers::{ChatModel, TranscribeOptions, Transcriber, Usage};
 use crate::Result;
 
 #[derive(Debug, Clone)]
@@ -43,6 +43,15 @@ pub struct DictationResult {
     pub rewrite_ms: u64,
     /// Replacements made by the dictionary after the rewrite.
     pub dictionary_fixes: usize,
+    /// Provider that did the work ("mistral", "gemini"...) and what it consumed.
+    pub provider: &'static str,
+    pub usage: Usage,
+}
+
+/// Short lowercase key of a provider, from a model name such as "Mistral voxtral".
+fn provider_key(name: &str) -> &'static str {
+    let n = name.to_ascii_lowercase();
+    ["mistral", "gemini", "fireworks"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
 }
 
 impl DictationResult {
@@ -98,13 +107,15 @@ impl Pipeline {
                 let stt_ms = start.elapsed().as_millis() as u64;
 
                 let start = Instant::now();
+                let mut usage = transcript.usage;
                 let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() {
                     transcript.text.clone()
                 } else {
                     let out = rewriter
                         .complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&transcript.text))
                         .await?;
-                    prompt::clean_model_output(&out)
+                    usage += out.usage;
+                    prompt::clean_model_output(&out.text)
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 
@@ -116,11 +127,14 @@ impl Pipeline {
                     stt_ms,
                     rewrite_ms,
                     dictionary_fixes,
+                    provider: provider_key(&transcriber.name()),
+                    usage,
                 })
             }
             Self::GeminiOneShot(gemini) => {
                 let start = Instant::now();
-                let out = prompt::clean_model_output(&gemini.dictate(clip, &spec).await?);
+                let answer = gemini.dictate(clip, &spec).await?;
+                let out = prompt::clean_model_output(&answer.text);
                 let stt_ms = start.elapsed().as_millis() as u64;
                 let (final_text, dictionary_fixes) = settings.dictionary.apply(&out);
                 Ok(DictationResult {
@@ -130,6 +144,8 @@ impl Pipeline {
                     stt_ms,
                     rewrite_ms: 0,
                     dictionary_fixes,
+                    provider: "gemini",
+                    usage: answer.usage,
                 })
             }
         }

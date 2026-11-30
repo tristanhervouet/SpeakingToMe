@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type HistoryItem } from "./api";
+import { api, type HistoryItem, type Prices } from "./api";
+import { costOf, usd } from "./Cost";
 import { errorText, t, type Key } from "./i18n";
 
 const PAGE = 100;
@@ -16,7 +17,7 @@ function dayLabel(ms: number): string {
 }
 
 /** Past dictations grouped by day, with search and actions. */
-export default function History({ historyOn }: { historyOn: boolean }) {
+export default function History({ historyOn, prices }: { historyOn: boolean; prices: Prices }) {
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [query, setQuery] = useState("");
   const [more, setMore] = useState(false);
@@ -84,7 +85,7 @@ export default function History({ historyOn }: { historyOn: boolean }) {
             <div className="day-label">{g.label}</div>
             <ul className="entries">
               {g.items.map((it) => (
-                <HistoryRow key={it.id} item={it} onDeleted={remove} onEdited={replace} />
+                <HistoryRow key={it.id} item={it} prices={prices} onDeleted={remove} onEdited={replace} />
               ))}
             </ul>
           </div>
@@ -101,10 +102,12 @@ export default function History({ historyOn }: { historyOn: boolean }) {
 
 function HistoryRow({
   item,
+  prices,
   onDeleted,
   onEdited,
 }: {
   item: HistoryItem;
+  prices: Prices;
   onDeleted: (id: string) => void;
   onEdited: (id: string, text: string) => void;
 }) {
@@ -144,6 +147,7 @@ function HistoryRow({
         {item.app && <span>{item.app}</span>}
         <span>{t("words", { n: item.words })}</span>
         {item.language && <span>{item.language.toUpperCase()}</span>}
+        {item.usage.priced > 0 && <span title={t("cost_estimate")}>{usd(costOf(item.usage, prices).total)}</span>}
       </div>
       {editing ? (
         <div className="entry-edit">

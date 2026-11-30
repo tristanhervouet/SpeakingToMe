@@ -32,6 +32,24 @@ export interface Shortcut {
   key_name: string;
 }
 
+export interface Prices {
+  mistral_stt_per_min: number;
+  mistral_in: number;
+  mistral_out: number;
+  gemini_in: number;
+  gemini_out: number;
+}
+
+/** What the voice services consumed (see history.rs). */
+export interface Usage {
+  priced: number;
+  mistral_audio_ms: number;
+  mistral_in: number;
+  mistral_out: number;
+  gemini_in: number;
+  gemini_out: number;
+}
+
 export interface Settings {
   language: string;
   appearance: string;
@@ -52,6 +70,7 @@ export interface Settings {
   button_opacity: number;
   button_position: [number, number] | null;
   history: string;
+  prices: Prices;
 }
 
 export interface KeyStatus {
@@ -100,6 +119,7 @@ export interface HistoryItem {
   audio_ms: number;
   words: number;
   total_ms: number;
+  usage: Usage;
 }
 
 export interface Stats {
@@ -114,6 +134,8 @@ export interface Stats {
   best_streak: number;
   by_category: [string, number][];
   days: [string, number][];
+  usage_total: Usage;
+  usage_month: Usage;
 }
 
 export interface DictationResult {

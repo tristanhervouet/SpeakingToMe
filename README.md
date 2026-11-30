@@ -5,11 +5,12 @@ Voice dictation for Windows: hold a key, speak, release, and clean text is typed
 Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
 
 <p align="center">
-  <a href="https://github.com/tristanhervouet/SpeakingToMe/releases/latest/download/SpeakingToMe-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0f766e?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNWw5LjgtMS4zdjkuNEgwem0xMC45LTEuNUwyNCAwdjExLjVIMTAuOXpNMCAxMi42aDkuOHY5LjRMMCAyMC42em0xMC45IDBIMjRWMjRsLTEzLjEtMS44eiIvPjwvc3ZnPg==" alt="Download for Windows" height="44"></a>
+  <a href="../../releases/latest/download/SpeakingToMe-setup.exe">
+    <img src="docs/download-button.svg" alt="Download Speaking To Me for Windows" width="380">
+  </a>
   <br>
-  <a href="https://github.com/tristanhervouet/SpeakingToMe/releases/latest"><img src="https://img.shields.io/github/v/release/tristanhervouet/SpeakingToMe?label=latest%20version&color=0f766e" alt="Latest version"></a>
-  <br>
-  <sub>Windows 10/11 · 64-bit installer · no administrator rights needed</sub>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/tristanhervouet/SpeakingToMe?label=latest%20version&color=0a5fd6" alt="Latest version"></a>
+  <sub>· no administrator rights needed</sub>
 </p>
 
 <p align="center">
@@ -26,6 +27,7 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 - **Adapted to each app**: email, chat, AI prompts and code, documents. The text is laid out differently for each, and you choose the style per kind of app.
 - **Dictionary**: names and terms to spell your way, and automatic replacements (`btw → by the way`).
 - **History and statistics**: searchable history, paste again, edit; words per minute, time saved, activity calendar.
+- **Cost tracking**: an estimate of what the Mistral and Gemini APIs cost you, this month, in total and per dictation, computed from what each request consumed (the prices can be corrected in the app).
 - **Sync between your PCs** through OneDrive, Google Drive or Dropbox: dictionary, app styles, history, statistics and shared settings, end-to-end encrypted with your passphrase (API keys stay on each PC).
 - **Built-in updates** from GitHub Releases.
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type Stats } from "./api";
+import { api, type Settings, type Stats } from "./api";
+import { CostCard } from "./Cost";
 import { errorText, t, type Key } from "./i18n";
 
 const fmt = (n: number, digits = 0) =>
@@ -56,7 +57,7 @@ function Tile({ value, label, hint }: { value: string; label: string; hint?: str
 }
 
 /** Statistics page. */
-export default function Insights() {
+export default function Insights({ settings, save }: { settings: Settings; save: (s: Settings) => Promise<Settings> }) {
   const { stats, error } = useStats();
   if (error) return <div className="page"><div className="error">{error}</div></div>;
   if (!stats) return <div className="page" />;
@@ -107,6 +108,8 @@ export default function Insights() {
           ))}
         </ul>
       </section>
+
+      <CostCard stats={stats} settings={settings} save={save} />
     </div>
   );
 }
