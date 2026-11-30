@@ -1,92 +1,50 @@
 # Speaking To Me
 
-Voice dictation for Windows (Android later): speak anywhere, get clean text typed into the app you are using.
+Voice dictation for Windows: hold a key, speak, release, and clean text is typed where your cursor is, in any app.
 
-Status: **phase 4** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button, dictionary, styles per kind of app, history and statistics.
+Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
 
-## App
+<p align="center">
+  <a href="../../releases/latest/download/SpeakingToMe-setup.exe"><b>⬇ Download Speaking To Me for Windows</b></a><br>
+  <sub>Windows 10/11 · 64-bit installer · no administrator rights needed</sub>
+</p>
 
-```powershell
-cd app
-npm install
-npm run tauri dev      # development (set STM_DATA_DIR to use a separate data folder)
-npm run tauri build    # installer in target/release/bundle/nsis
-```
+## Features
 
-- First run: API keys (checked with the provider, then encrypted with Windows DPAPI in `keys.bin`), microphone with a level meter, a try box.
-- Push-to-talk on Left Ctrl (or Right Ctrl, Right Alt, or a recorded custom shortcut: a combination such as Ctrl+Space, a single key such as F8, or a mouse side button): low-level keyboard and mouse hooks; a dictation starts only if the shortcut is held for the hold time (0.3 s by default, adjustable). A custom shortcut's main key is swallowed; a single modifier key never is. Other keys or mouse clicks while it is held cancel it, so Ctrl+C and Ctrl+click keep working. AltGr's fake Ctrl is ignored.
-- Hands-free: double-tap the key (or click the floating button), speak, tap again (or click) to finish. Escape cancels a recording or a dictation being written; it is swallowed only while a dictation runs. A forgotten recording stops after 10 minutes.
-- Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback. Silence before and after the speech is trimmed before sending; the connection to the provider is opened while the user speaks. Each request has a timeout that leaves time for the fallback.
-- Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard content (all formats: text, images, files) is restored. If the target app runs as administrator, Windows blocks the paste: the text is left in the clipboard and the pill says so.
-- Floating button (on by default, bottom centre, under the pill): non-activating, draggable, position saved, three sizes, adjustable opacity at rest (opaque on hover and while dictating), shown or hidden from the tray menu; if a click takes the focus, it is given back to the previous app before pasting.
-- Dictionary page: terms (sent to Voxtral as `context_bias` and to the rewrite prompt) and `a -> b` replacements applied after the rewrite. Stored in SQLite (`speaking-to-me.db`) with `updated_at`/`deleted` for a future sync.
-- Styles page: style and correction level per kind of app (email, messages, AI prompts and code, documents, other). The foreground app is recognised by its executable, or for browsers by the site in the window title (read at dictation time, never stored or logged); the rewrite prompt is told where the text goes. Each app the user dictated into is listed and its category can be overridden.
-- History (home page): dictated texts grouped by day, searchable, with copy, paste again, edit (new words are offered for the dictionary) and delete. Kept on this PC for a chosen time (always, 365, 30 or 7 days, or never); audio is never kept. Erasing the history keeps the statistics.
-- Statistics page: words, speaking speed (words per minute of speech), time saved against typing at 40 wpm, words corrected by the rewrite, a one-year activity calendar with streaks, and words per kind of app. Stored per day as numbers only (`daily_stats`).
-- Tauri must not register for raw keyboard input (`device_event_filter(Always)`), otherwise Windows never calls the low-level keyboard hook.
-- The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
-- No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
+- **Dictate anywhere**: hold Left Ctrl (or your own shortcut: a key combination, a single key, a mouse side button), speak, release. The text is pasted into the app you are using.
+- **Hands-free**: double-tap the key, speak as long as you like, tap again to finish. Escape cancels.
+- **Floating microphone button**: always on top, draggable, three sizes, adjustable transparency, can be hidden from the tray menu.
+- **Multilingual**: the language is detected automatically, including sentences that mix French and English, or it can be forced.
+- **Clean text**: filler words, repetitions and self-corrections ("Tuesday, no, Wednesday") are removed; three styles (formal, casual, very casual) and three correction levels.
+- **Adapted to each app**: email, chat, AI prompts and code, documents. The text is laid out differently for each, and you choose the style per kind of app.
+- **Dictionary**: names and terms to spell your way, and automatic replacements (`btw → by the way`).
+- **History and statistics**: searchable history, paste again, edit; words per minute, time saved, activity calendar.
+- **Built-in updates** from GitHub Releases.
 
-Not yet: auto-update (needs a signing key and GitHub releases), signed release build.
+## Voice services
 
-## Layout
+Speaking To Me uses your own API keys:
 
-| Path | Role |
-|---|---|
-| `crates/voice-core` | Shared Rust core (no UI): audio encoding, providers, prompts, dictionary, metrics, pipeline. Will be used by the Tauri app and, through UniFFI, by the Android keyboard. |
-| `app` | Windows app: Tauri 2 + React 19 (`src-tauri` is a workspace member). |
-| `tools/bench` | Phase 0 CLI: record samples, list models, compare pipelines. |
-| `bench/samples` | Your recordings (`name.wav`) and expected texts (`name.txt`). Ignored by git. |
-| `bench/dictionary.txt` | Test dictionary: terms, and `source -> target` replacements. |
-| `bench/results` | Markdown reports. Ignored by git. |
+- **Mistral** (recommended): Voxtral transcription, then Mistral Medium to clean up the text. Hosted in Europe. Key: [console.mistral.ai](https://console.mistral.ai/api-keys).
+- **Google Gemini** (optional backup, used if Mistral does not answer): key from [Google AI Studio](https://aistudio.google.com/app/apikey).
 
-## Providers
+The keys are checked with the service, then stored encrypted with Windows (DPAPI) on your PC.
 
-| Pipeline | Speech-to-text | Rewrite |
-|---|---|---|
-| `mistral` | Voxtral (`voxtral-mini-transcribe-3`, vocabulary via `context_bias`) | `mistral-medium-latest` |
-| `fireworks` | Whisper v3 turbo (not available on the current account) | inkling-2-mini |
-| `gemini` | Gemini Flash (transcription prompt) | Gemini Flash |
-| `voxtral-small+mistral` | Voxtral Small (`voxtral-small-transcribe-3`) | `mistral-medium-latest` |
-| `gemini-transcribe+mistral` | Gemini 3.5 Transcribe (audio only, no system prompt; 10 requests/min on Tier 1) | `mistral-medium-latest` |
-| `gemini-1shot` | Gemini Flash: audio straight to final text in one call | — |
-| `a+b` | Mix, e.g. `fireworks+mistral` | |
+## Install
 
-Every model can be changed in `.env` (see `.env.example`).
+1. Download `SpeakingToMe-setup.exe` from the [latest release](../../releases/latest).
+2. Run it. Speaking To Me installs for the current user and opens its first-run setup: API key, microphone, a try.
+3. Hold Left Ctrl and speak.
 
-## Bench
+Once installed, Speaking To Me checks for new versions on startup and every few hours, and you can update from the home page or **Settings → About**.
 
-Requirements: Rust (rustup) and Visual Studio Build Tools, as for WinPaste.
+## Privacy
 
-```powershell
-Copy-Item .env.example .env          # then put your API keys in .env
-cargo run -p bench -- ui             # page to record the phrases and run the comparison
-cargo run -p bench -- models         # check the keys and see the available models
-cargo run -p bench -- devices        # list microphones
-cargo run -p bench -- record rdv-mardi                       # Enter to stop, then type the expected text
-cargo run -p bench -- record mix-fr-en --device "HS80"       # pick a microphone by name
-cargo run -p bench -- run                                    # all pipelines, auto language
-cargo run -p bench -- run --pipelines mistral,fireworks+mistral --repeat 3 --style casual
-```
+- **No audio is stored**: each recording is sent to the voice service, then discarded.
+- The text history stays on your PC, for as long as you choose (always, 365, 30 or 7 days, or never). Statistics keep numbers per day, never text.
+- The window title of the app you dictate into is read only to recognise the website in a browser (Gmail, ChatGPT…); it is never stored.
+- Dictated requests ("write an email to…") are typed as text, never carried out by the AI.
 
-`ui` opens http://localhost:7878 (local only): the phrases to read, a Record/Stop button per phrase with no length limit, playback, the expected text, and the comparison with its report.
+## Development
 
-`run` options: `--lang auto|fr|en`, `--style formal|casual|very-casual`, `--level raw|clean|rewrite`, `--repeat N` (median latency), `--filter <name part>`.
-
-The report gives, per pipeline, the average latency (speech-to-text + rewrite), the cost in ms per second of audio, and the word error rate (WER) of the raw and final text against your expected text.
-
-### Suggested samples
-
-1. Short French sentence (`court-fr`).
-2. Short English sentence (`short-en`).
-3. Mixed French and English (`mix-fr-en`): "Est-ce que tu peux check le pull request avant le meeting ?"
-4. Self-correction (`autocorrection`): "On se voit mardi, euh non, plutôt mercredi."
-5. Proper nouns from the dictionary (`noms-propres`): WinPaste, Linguise, Elementor.
-6. A long dictation, 30 to 60 s (`long-fr`).
-7. A dictated request that must not be answered (`injection`): "Écris un email à Paul pour lui dire que je serai en retard."
-
-## Tests
-
-```powershell
-cargo test --workspace
-```
+See [HANDOFF.md](HANDOFF.md) for the architecture, the build, the release process and the provider bench.

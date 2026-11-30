@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Speaking To Me",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "com.speakingtome.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -81,6 +81,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA1OEYyNTgzRDIwRUQ1NEEKUldSSzFRN1NneVdQQmFLQzlOYStBOGhnMW4rQ1lzWVNibEIyQjNIQ29vMTZ3SDIrcWJRTkVJbUwK",
+      "endpoints": [
+        "https://github.com/tristanhervouet/SpeakingToMe/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

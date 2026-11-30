@@ -249,6 +249,12 @@ fn remove_api_key(state: St, provider: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Restarts the app after an update was installed.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 /// Floating button click. The click may have taken the focus from the app
 /// the user was typing in: give it back at once.
 #[tauri::command]
@@ -318,6 +324,7 @@ pub fn run() {
         // One instance at a time: launching again opens the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(|app| {
             // STM_DATA_DIR: separate data (tests, demos).
@@ -410,6 +417,7 @@ pub fn run() {
             mic_test_start,
             mic_test_stop,
             toggle_dictation,
+            restart_app,
             capture_shortcut,
             reset_button_position,
             dict_list,

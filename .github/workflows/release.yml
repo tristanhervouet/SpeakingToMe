@@ -1,0 +1,57 @@
+name: Release
+
+# Publishes a new version when a tag such as v1.0.0 is pushed. The signed
+# installer and latest.json (read by the built-in updater) are attached to
+# the GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: npm ci
+        working-directory: app
+      - name: Tests
+        run: cargo test --workspace
+      # GitHub refuses an empty secret: a single space stands for "no password".
+      - name: Prepare signing password
+        shell: pwsh
+        env:
+          SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$("$env:SIGNING_PASSWORD".Trim())" | Out-File -Append -Encoding utf8NoBOM $env:GITHUB_ENV
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_name }}
+          releaseName: Speaking To Me ${{ github.ref_name }}
+          releaseBody: Download SpeakingToMe-setup.exe below, or let the built-in updater install it (Settings > About).
+          releaseDraft: false
+          prerelease: false
+
+      # A copy without the version number, for a stable download link:
+      # https://github.com/tristanhervouet/SpeakingToMe/releases/latest/download/SpeakingToMe-setup.exe
+      - name: Attach a stable-named installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $exe.FullName SpeakingToMe-setup.exe
+          gh release upload "${{ github.ref_name }}" SpeakingToMe-setup.exe --clobber

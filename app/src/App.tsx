@@ -12,6 +12,8 @@ import DictionaryPage from "./Dictionary";
 import History from "./History";
 import Insights, { StatStrip } from "./Insights";
 import StylesPage from "./Styles";
+import { UpdateBanner, UpdateCheck } from "./Updates";
+import { useAutoUpdateCheck } from "./updater";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
 
 type Page = "home" | "insights" | "dictionary" | "styles" | "settings";
@@ -22,6 +24,7 @@ export default function App() {
   const [page, setPage] = useState<Page>("home");
   const [, rerender] = useState(0);
 
+  useAutoUpdateCheck();
   const refreshKeys = useCallback(() => api.keyStatus().then(setKeys).catch(() => {}), []);
 
   useEffect(() => {
@@ -136,6 +139,7 @@ function Home({
         </section>
       )}
 
+      <UpdateBanner />
       <StatStrip />
 
       <details className="card try-card">
@@ -371,6 +375,7 @@ function SettingsPage({
       <section className="card">
         <h2>{t("s_about")}</h2>
         {info && <p>{t("version", { v: info.version })}</p>}
+        <UpdateCheck />
       </section>
 
       {toast && <div className="toast">{toast}</div>}
