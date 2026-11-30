@@ -23,8 +23,10 @@ export function useStats() {
     const load = () => api.stats().then(setStats).catch((e) => setError(errorText(e)));
     load();
     const un = listen("dictation-result", load);
+    const un2 = listen("data-changed", load);
     return () => {
       un.then((f) => f());
+      un2.then((f) => f());
     };
   }, []);
   return { stats, error };

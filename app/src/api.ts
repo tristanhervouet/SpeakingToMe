@@ -76,6 +76,20 @@ export interface DictationState {
   message: string;
 }
 
+export interface SyncStatus {
+  enabled: boolean;
+  dir: string;
+  last_sync: number;
+  error: string;
+  devices: number;
+  busy: boolean;
+}
+
+export interface DirSuggestion {
+  label: string;
+  path: string;
+}
+
 export interface HistoryItem {
   id: string;
   created_at: number;
@@ -153,6 +167,11 @@ export const api = {
   historyClear: () => invoke<void>("history_clear"),
   historyPaste: (id: string) => invoke<void>("history_paste", { id }),
   stats: () => invoke<Stats>("stats"),
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  syncEnable: (dir: string, passphrase: string) => invoke<void>("sync_enable", { dir, passphrase }),
+  syncDisable: () => invoke<void>("sync_disable"),
+  syncNow: () => invoke<void>("sync_now"),
+  suggestSyncDirs: () => invoke<DirSuggestion[]>("suggest_sync_dirs"),
   appSetCategory: (exe: string, category: string) => invoke<void>("app_set_category", { exe, category }),
 };
 

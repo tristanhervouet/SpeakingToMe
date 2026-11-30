@@ -11,6 +11,7 @@
     "core:default",
     "opener:default",
     "core:window:allow-start-dragging",
-    "updater:default"
+    "updater:default",
+    "dialog:default"
   ]
 }

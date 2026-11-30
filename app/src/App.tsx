@@ -12,6 +12,8 @@ import DictionaryPage from "./Dictionary";
 import History from "./History";
 import Insights, { StatStrip } from "./Insights";
 import StylesPage from "./Styles";
+import SyncSettings from "./Sync";
+import { listen } from "@tauri-apps/api/event";
 import { UpdateBanner, UpdateCheck } from "./Updates";
 import { useAutoUpdateCheck } from "./updater";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
@@ -35,6 +37,15 @@ export default function App() {
       // Asked once the app state is ready (see getSettings).
       refreshKeys();
     });
+    // Shared settings changed on another PC, or from the tray menu.
+    const un = listen<Settings>("settings-changed", (e) => {
+      setLanguage(e.payload.language);
+      applyTheme(e.payload.appearance);
+      setSettings(e.payload);
+    });
+    return () => {
+      un.then((f) => f());
+    };
   }, [refreshKeys]);
 
   const save = useCallback(async (next: Settings) => {
@@ -393,6 +404,11 @@ function SettingsPage({
           <small className="hint">{t("history_keep_hint")}</small>
         </label>
         <ClearHistory onDone={() => flash(t("history_cleared"))} />
+      </section>
+
+      <section className="card">
+        <h2>{t("s_sync")}</h2>
+        <SyncSettings />
       </section>
 
       <section className="card">

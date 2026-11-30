@@ -56,6 +56,29 @@ pub struct Settings {
     pub history: String,
     /// Last position of the floating button (physical pixels).
     pub button_position: Option<(i32, i32)>,
+    /// This PC in the sync folder.
+    pub device_id: String,
+    pub sync_enabled: bool,
+    /// Folder kept in sync by OneDrive, Google Drive or Dropbox.
+    pub sync_dir: String,
+    /// Last change of the settings shared between PCs (most recent wins).
+    pub settings_updated_at: i64,
+}
+
+/// The settings that follow the user from one PC to another. The microphone,
+/// the shortcut, the button and the start-up option stay on each PC.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct SyncedSettings {
+    pub language: String,
+    pub appearance: String,
+    pub dictation_language: String,
+    pub favorite_languages: Vec<String>,
+    pub styles: BTreeMap<String, CategoryStyle>,
+    pub hands_free: bool,
+    pub hold_ms: u32,
+    pub history: String,
+    pub updated_at: i64,
 }
 
 impl Default for Settings {
@@ -80,6 +103,10 @@ impl Default for Settings {
             button_opacity: 50,
             button_position: None,
             history: "forever".into(),
+            device_id: String::new(),
+            sync_enabled: false,
+            sync_dir: String::new(),
+            settings_updated_at: 0,
         }
     }
 }
@@ -94,6 +121,40 @@ impl Settings {
             .and_then(|s| serde_json::from_str::<Self>(&s).ok())
             .unwrap_or_default()
             .sanitize()
+    }
+
+    pub fn synced(&self) -> SyncedSettings {
+        SyncedSettings {
+            language: self.language.clone(),
+            appearance: self.appearance.clone(),
+            dictation_language: self.dictation_language.clone(),
+            favorite_languages: self.favorite_languages.clone(),
+            styles: self.styles.clone(),
+            hands_free: self.hands_free,
+            hold_ms: self.hold_ms,
+            history: self.history.clone(),
+            updated_at: self.settings_updated_at,
+        }
+    }
+
+    pub fn apply_synced(&mut self, r: &SyncedSettings) {
+        self.language = r.language.clone();
+        self.appearance = r.appearance.clone();
+        self.dictation_language = r.dictation_language.clone();
+        self.favorite_languages = r.favorite_languages.clone();
+        self.styles = r.styles.clone();
+        self.hands_free = r.hands_free;
+        self.hold_ms = r.hold_ms;
+        self.history = r.history.clone();
+        self.settings_updated_at = r.updated_at;
+    }
+
+    /// True if the shared settings differ (whatever their date).
+    pub fn synced_differs(&self, other: &Settings) -> bool {
+        let (mut a, mut b) = (self.synced(), other.synced());
+        a.updated_at = 0;
+        b.updated_at = 0;
+        a != b
     }
 
     /// Days of history to keep (0 = no limit), and whether to keep any.
@@ -176,6 +237,9 @@ impl Settings {
             keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
         }
         self.microphone = self.microphone.trim().to_string();
+        if self.device_id.is_empty() {
+            self.device_id = crate::db::new_id();
+        }
         self
     }
 }

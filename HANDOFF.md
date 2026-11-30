@@ -26,7 +26,7 @@ Building the installer needs `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRI
 
 - First run: API keys (checked with the provider, then encrypted with Windows DPAPI in `keys.bin`), microphone with a level meter, a try box.
 - Push-to-talk on Left Ctrl (or Right Ctrl, Right Alt, or a recorded custom shortcut: a combination such as Ctrl+Space, a single key such as F8, or a mouse side button): low-level keyboard and mouse hooks; a dictation starts only if the shortcut is held for the hold time (0.3 s by default, adjustable). A custom shortcut's main key is swallowed; a single modifier key never is. Other keys or mouse clicks while it is held cancel it, so Ctrl+C and Ctrl+click keep working. AltGr's fake Ctrl is ignored.
-- Hands-free: double-tap the key (or click the floating button), speak, tap again (or click) to finish. Escape cancels a recording or a dictation being written; it is swallowed only while a dictation runs. A forgotten recording stops after 10 minutes.
+- Hands-free: double-tap the key (or click the floating button), speak, tap again (or click) to finish. Escape cancels a recording or a dictation being written; it is swallowed only while a dictation runs. A recording stops by itself after one minute.
 - Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback. Silence before and after the speech is trimmed before sending; the connection to the provider is opened while the user speaks. Each request has a timeout that leaves time for the fallback.
 - Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard content (all formats: text, images, files) is restored. If the target app runs as administrator, Windows blocks the paste: the text is left in the clipboard and the pill says so.
 - Floating button (on by default, bottom centre, under the pill): non-activating, draggable, position saved, three sizes, adjustable opacity at rest (opaque on hover and while dictating), shown or hidden from the tray menu; if a click takes the focus, it is given back to the previous app before pasting.
@@ -34,6 +34,8 @@ Building the installer needs `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRI
 - Styles page: style and correction level per kind of app (email, messages, AI prompts and code, documents, other). The foreground app is recognised by its executable, or for browsers by the site in the window title (read at dictation time, never stored or logged); the rewrite prompt is told where the text goes. Each app the user dictated into is listed and its category can be overridden.
 - History (home page): dictated texts grouped by day, searchable, with copy, paste again, edit (new words are offered for the dictionary) and delete. Kept on this PC for a chosen time (always, 365, 30 or 7 days, or never); audio is never kept. Erasing the history keeps the statistics.
 - Statistics page: words, speaking speed (words per minute of speech), time saved against typing at 40 wpm, words corrected by the rewrite, a one-year activity calendar with streaks, and words per kind of app. Stored per day as numbers only (`daily_stats`).
+- Quick language switch: favourite languages (settings) offered by a label on the floating button (click to cycle) and a submenu of the tray icon.
+- Sync (`sync.rs`, same design as WinPaste): a cloud-synced folder `SpeakingToMe-Sync` with `meta.json` (salt and passphrase check) and one encrypted snapshot per PC in `devices/<id>.stm`, written only by that PC. Each PC merges the others: dictionary, user-chosen app categories and history by `updated_at` (most recent wins; erasing the history leaves empty `deleted` markers so it propagates); statistics are not merged but kept per device in `remote_stats` and added up; shared settings (`SyncedSettings`) follow the most recent change. API keys, microphone, shortcut and button position stay on each PC. The sync key is kept with DPAPI in `sync.key`. A folder watcher picks up the other PC's file within about a second; otherwise a pass runs every 30 s.
 - Tauri must not register for raw keyboard input (`device_event_filter(Always)`), otherwise Windows never calls the low-level keyboard hook.
 - The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
 - No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
@@ -45,6 +47,7 @@ Building the installer needs `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRI
 | `settings.json` | Settings (no secrets). |
 | `keys.bin` | API keys, encrypted with DPAPI. |
 | `speaking-to-me.db` | SQLite: dictionary, app rules, history (`dictation`), daily statistics (`daily_stats`). Rows carry `updated_at`/`deleted` for a future sync. |
+| `sync.key` | Sync key derived from the passphrase, encrypted with DPAPI. |
 | `app.log` | Events and timings of the last run (no dictated text, no keys other than the trigger). |
 
 ## Layout

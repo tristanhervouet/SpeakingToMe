@@ -31,6 +31,17 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
              deleted INTEGER NOT NULL DEFAULT 0
          );
          CREATE INDEX IF NOT EXISTS dictation_created ON dictation(created_at);
+         -- Counts made on the other PCs (sync), replaced at each sync.
+         CREATE TABLE IF NOT EXISTS remote_stats (
+             device TEXT NOT NULL,
+             day TEXT NOT NULL,
+             category TEXT NOT NULL,
+             dictations INTEGER NOT NULL DEFAULT 0,
+             words INTEGER NOT NULL DEFAULT 0,
+             audio_ms INTEGER NOT NULL DEFAULT 0,
+             corrections INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (device, day, category)
+         );
          CREATE TABLE IF NOT EXISTS daily_stats (
              day TEXT NOT NULL,
              category TEXT NOT NULL,
@@ -167,12 +178,20 @@ pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Erases the text of every dictation (statistics are kept).
+/// Erases the text of every dictation (statistics are kept). The rows stay
+/// as empty "deleted" markers so the erasure reaches the other synced PCs.
 pub fn clear(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM dictation", [])?;
+    conn.execute(
+        "UPDATE dictation SET deleted = 1, raw_text = '', final_text = '', app = NULL, updated_at = ?1 WHERE deleted = 0",
+        [now_ms()],
+    )?;
     conn.execute_batch("VACUUM")?;
     Ok(())
 }
+
+/// This PC's statistics plus those of the other synced PCs.
+const ALL_STATS: &str = "(SELECT day, category, dictations, words, audio_ms, corrections FROM daily_stats
+    UNION ALL SELECT day, category, dictations, words, audio_ms, corrections FROM remote_stats)";
 
 /// Removes dictations older than `days` (0 = keep everything).
 pub fn purge(conn: &Connection, days: u32) -> rusqlite::Result<usize> {
@@ -205,8 +224,10 @@ pub struct Stats {
 pub fn stats(conn: &Connection) -> rusqlite::Result<Stats> {
     let mut s = Stats::default();
     conn.query_row(
-        "SELECT COALESCE(SUM(dictations), 0), COALESCE(SUM(words), 0), COALESCE(SUM(audio_ms), 0),
-                COALESCE(SUM(corrections), 0) FROM daily_stats",
+        &format!(
+            "SELECT COALESCE(SUM(dictations), 0), COALESCE(SUM(words), 0), COALESCE(SUM(audio_ms), 0),
+                    COALESCE(SUM(corrections), 0) FROM {ALL_STATS}"
+        ),
         [],
         |r| {
             s.dictations = r.get(0)?;
@@ -222,12 +243,12 @@ pub fn stats(conn: &Connection) -> rusqlite::Result<Stats> {
     }
     s.minutes_saved = (s.words as f64 / TYPING_WPM - minutes).max(0.0);
 
-    let mut st = conn.prepare("SELECT category, SUM(words) FROM daily_stats GROUP BY category ORDER BY 2 DESC")?;
+    let mut st = conn.prepare(&format!("SELECT category, SUM(words) FROM {ALL_STATS} GROUP BY category ORDER BY 2 DESC"))?;
     s.by_category = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
 
     let today = Local::now().date_naive();
     let from = (today - Days::days(371)).format("%Y-%m-%d").to_string();
-    let mut st = conn.prepare("SELECT day, SUM(words) FROM daily_stats WHERE day >= ?1 GROUP BY day ORDER BY day")?;
+    let mut st = conn.prepare(&format!("SELECT day, SUM(words) FROM {ALL_STATS} WHERE day >= ?1 GROUP BY day ORDER BY day"))?;
     s.days = st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
 
     let week_start = today - Days::days(today.weekday().num_days_from_monday() as i64);

@@ -36,7 +36,7 @@ impl Keys {
     }
 }
 
-fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+pub(crate) fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData};
     unsafe {

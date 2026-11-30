@@ -41,8 +41,10 @@ export default function History({ historyOn }: { historyOn: boolean }) {
 
   useEffect(() => {
     const un = listen("dictation-result", () => load(queryRef.current));
+    const un2 = listen("data-changed", () => load(queryRef.current));
     return () => {
       un.then((f) => f());
+      un2.then((f) => f());
     };
   }, [load]);
 

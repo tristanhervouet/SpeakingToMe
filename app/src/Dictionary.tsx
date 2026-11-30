@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { api, type DictEntry } from "./api";
 import { errorText, t } from "./i18n";
 
@@ -19,6 +20,11 @@ export default function DictionaryPage() {
   const refresh = () => api.dictList().then(setEntries).catch((e) => setError(errorText(e)));
   useEffect(() => {
     refresh();
+    // Words added on another PC (sync).
+    const un = listen("data-changed", refresh);
+    return () => {
+      un.then((f) => f());
+    };
   }, []);
 
   const canAdd = source.trim() !== "" && (kind === "term" || target.trim() !== "");

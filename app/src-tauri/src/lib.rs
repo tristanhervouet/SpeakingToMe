@@ -11,6 +11,7 @@ mod log;
 mod pill;
 mod secrets;
 mod settings;
+mod sync;
 mod tray;
 
 use std::path::PathBuf;
@@ -29,6 +30,7 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub keys: Mutex<secrets::Keys>,
     pub engine: dictation::Engine,
+    pub sync: Mutex<sync::Runtime>,
 }
 
 impl AppState {
@@ -36,7 +38,7 @@ impl AppState {
         self.dir.join("settings.json")
     }
 
-    fn reload_dictionary(&self) {
+    pub(crate) fn reload_dictionary(&self) {
         let d = db::dictionary(&self.db.lock().unwrap());
         *self.dictionary.lock().unwrap() = d;
     }
@@ -153,8 +155,15 @@ pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Sett
     let state = app.state::<Arc<AppState>>();
     let mut new = settings.sanitize();
     let old = state.settings.lock().unwrap().clone();
-    // Saved by the floating button itself, never by the interface.
+    // Saved by the floating button and the sync, never by the interface.
     new.button_position = old.button_position;
+    new.device_id = old.device_id.clone();
+    new.sync_enabled = old.sync_enabled;
+    new.sync_dir = old.sync_dir.clone();
+    // Shared settings changed here: they become the most recent for the other PCs.
+    if new.synced_differs(&old) && new.settings_updated_at <= old.settings_updated_at {
+        new.settings_updated_at = db::now_ms();
+    }
     if new.autostart != old.autostart {
         let al = app.autolaunch();
         let r = if new.autostart { al.enable() } else { al.disable() };
@@ -318,6 +327,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(|app| {
             // STM_DATA_DIR: separate data (tests, demos).
@@ -329,6 +339,9 @@ pub fn run() {
             log::init(&dir);
             crate::log!("Speaking To Me {} started", app.package_info().version);
             let settings = Settings::load(&dir.join("settings.json"));
+            // Keeps the id of this PC from one launch to the next.
+            let _ = settings.save(&dir.join("settings.json"));
+            let sync_key = if settings.sync_enabled { sync::load_key(&dir) } else { None };
             let conn = db::open(&dir.join("speaking-to-me.db"))?;
             let dictionary = db::dictionary(&conn);
             let _ = history::purge(&conn, settings.history_days().1);
@@ -342,12 +355,14 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 keys: Mutex::new(keys),
                 engine: dictation::Engine::new(),
+                sync: Mutex::new(sync::Runtime::with_key(sync_key)),
             });
             app.manage(state);
 
             pill::setup(app.handle());
             bubble::setup(app.handle());
             insert::start_focus_tracker();
+            sync::start_loop(app.handle().clone(), app.state::<Arc<AppState>>().inner().clone());
             let (tx, rx) = std::sync::mpsc::channel();
             hotkey::start(&shortcut, tx);
             dictation::run_loop(app.handle().clone(), rx);
@@ -381,6 +396,11 @@ pub fn run() {
             mic_test_stop,
             toggle_dictation,
             cycle_language,
+            sync::sync_status,
+            sync::sync_enable,
+            sync::sync_disable,
+            sync::sync_now,
+            sync::suggest_sync_dirs,
             restart_app,
             capture_shortcut,
             reset_button_position,

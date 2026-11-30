@@ -160,7 +160,7 @@ pub struct AppRule {
 pub fn app_seen(conn: &Connection, exe: &str, detected: &str, is_browser: bool) -> rusqlite::Result<String> {
     let now = now_ms();
     conn.execute(
-        "INSERT INTO app_rule (exe, detected, is_browser, last_used, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)
+        "INSERT INTO app_rule (exe, detected, is_browser, last_used, updated_at) VALUES (?1, ?2, ?3, ?4, 0)
          ON CONFLICT(exe) DO UPDATE SET detected = ?2, is_browser = ?3, last_used = ?4",
         params![exe, detected, is_browser, now],
     )?;
