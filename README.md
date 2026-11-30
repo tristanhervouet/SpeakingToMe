@@ -2,7 +2,7 @@
 
 Voice dictation for Windows (Android later): speak anywhere, get clean text typed into the app you are using.
 
-Status: **phase 3** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button, dictionary, styles per kind of app.
+Status: **phase 4** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button, dictionary, styles per kind of app, history and statistics.
 
 ## App
 
@@ -21,11 +21,13 @@ npm run tauri build    # installer in target/release/bundle/nsis
 - Floating button (on by default, bottom centre, under the pill): non-activating, draggable, position saved, three sizes, adjustable opacity at rest (opaque on hover and while dictating), shown or hidden from the tray menu; if a click takes the focus, it is given back to the previous app before pasting.
 - Dictionary page: terms (sent to Voxtral as `context_bias` and to the rewrite prompt) and `a -> b` replacements applied after the rewrite. Stored in SQLite (`speaking-to-me.db`) with `updated_at`/`deleted` for a future sync.
 - Styles page: style and correction level per kind of app (email, messages, AI prompts and code, documents, other). The foreground app is recognised by its executable, or for browsers by the site in the window title (read at dictation time, never stored or logged); the rewrite prompt is told where the text goes. Each app the user dictated into is listed and its category can be overridden.
+- History (home page): dictated texts grouped by day, searchable, with copy, paste again, edit (new words are offered for the dictionary) and delete. Kept on this PC for a chosen time (always, 365, 30 or 7 days, or never); audio is never kept. Erasing the history keeps the statistics.
+- Statistics page: words, speaking speed (words per minute of speech), time saved against typing at 40 wpm, words corrected by the rewrite, a one-year activity calendar with streaks, and words per kind of app. Stored per day as numbers only (`daily_stats`).
 - Tauri must not register for raw keyboard input (`device_event_filter(Always)`), otherwise Windows never calls the low-level keyboard hook.
 - The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
 - No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
 
-Not yet: auto-update (needs a signing key and GitHub releases), history and statistics.
+Not yet: auto-update (needs a signing key and GitHub releases), signed release build.
 
 ## Layout
 

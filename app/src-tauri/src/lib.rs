@@ -3,6 +3,7 @@ mod bubble;
 mod context;
 mod db;
 mod dictation;
+mod history;
 mod hotkey;
 mod i18n;
 mod insert;
@@ -80,6 +81,50 @@ fn dict_delete(state: St, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn history_list(state: St, query: String, before: Option<i64>) -> Result<Vec<history::Item>, String> {
+    history::list(&state.db.lock().unwrap(), &query, before, 100).map_err(db_err)
+}
+
+/// Saves an edited text; returns the new words, to offer adding them to the dictionary.
+#[tauri::command]
+fn history_update(state: St, id: String, text: String) -> Result<Vec<String>, String> {
+    let added = history::update_text(&state.db.lock().unwrap(), &id, text.trim()).map_err(db_err)?;
+    let dict = state.dictionary.lock().unwrap();
+    let known = dict.vocabulary();
+    Ok(added.into_iter().filter(|w| !known.iter().any(|k| k.eq_ignore_ascii_case(w))).collect())
+}
+
+#[tauri::command]
+fn history_delete(state: St, id: String) -> Result<(), String> {
+    history::delete(&state.db.lock().unwrap(), &id).map_err(db_err)
+}
+
+#[tauri::command]
+fn history_clear(state: St) -> Result<(), String> {
+    history::clear(&state.db.lock().unwrap()).map_err(db_err)
+}
+
+/// Types a past dictation again in the app the user was last in.
+#[tauri::command]
+async fn history_paste(app: AppHandle, state: St<'_>, id: String) -> Result<(), String> {
+    let text = history::get_text(&state.db.lock().unwrap(), &id).map_err(db_err)?.ok_or("E:not_found")?;
+    let mut ours: Vec<isize> = bubble::raw_hwnd(&app).into_iter().collect();
+    if let Some(w) = app.get_webview_window("main") {
+        if let Ok(h) = w.hwnd() {
+            ours.push(h.0 as isize);
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stats(state: St) -> Result<history::Stats, String> {
+    history::stats(&state.db.lock().unwrap()).map_err(db_err)
+}
+
+#[tauri::command]
 fn apps_list(state: St) -> Result<Vec<db::AppRule>, String> {
     db::app_list(&state.db.lock().unwrap()).map_err(db_err)
 }
@@ -129,6 +174,11 @@ fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, Strin
     *state.settings.lock().unwrap() = new.clone();
     if new.language != old.language {
         apply_tray_language(app);
+    }
+    if new.history != old.history {
+        let (keep, days) = new.history_days();
+        let conn = state.db.lock().unwrap();
+        let _ = if keep { history::purge(&conn, days).map(|_| ()) } else { history::clear(&conn) };
     }
     if new.floating_button != old.floating_button || new.button_size != old.button_size {
         bubble::apply(app);
@@ -281,6 +331,7 @@ pub fn run() {
             let settings = Settings::load(&dir.join("settings.json"));
             let conn = db::open(&dir.join("speaking-to-me.db"))?;
             let dictionary = db::dictionary(&conn);
+            let _ = history::purge(&conn, settings.history_days().1);
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;
             let shortcut = settings.shortcut();
@@ -367,6 +418,12 @@ pub fn run() {
             dict_update,
             dict_delete,
             apps_list,
+            history_list,
+            history_update,
+            history_delete,
+            history_clear,
+            history_paste,
+            stats,
             app_set_category,
             app_info
         ])

@@ -1,30 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   api,
   applyTheme,
   type AppInfo,
-  type DictationResult,
   type KeyStatus,
   type Settings,
 } from "./api";
 import { KeyField, MicPicker, TryBox } from "./components";
 import ActivationSettings, { triggerLabel as shortcutLabel } from "./Activation";
 import DictionaryPage from "./Dictionary";
+import History from "./History";
+import Insights, { StatStrip } from "./Insights";
 import StylesPage from "./Styles";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
 
-type Page = "home" | "dictionary" | "styles" | "settings";
-
-interface Entry extends DictationResult {
-  at: Date;
-}
+type Page = "home" | "insights" | "dictionary" | "styles" | "settings";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [keys, setKeys] = useState<KeyStatus>({ mistral: false, gemini: false });
   const [page, setPage] = useState<Page>("home");
-  const [entries, setEntries] = useState<Entry[]>([]);
   const [, rerender] = useState(0);
 
   const refreshKeys = useCallback(() => api.keyStatus().then(setKeys).catch(() => {}), []);
@@ -37,12 +32,6 @@ export default function App() {
       // Asked once the app state is ready (see getSettings).
       refreshKeys();
     });
-    const un = listen<DictationResult>("dictation-result", (e) =>
-      setEntries((list) => [{ ...e.payload, at: new Date() }, ...list].slice(0, 50)),
-    );
-    return () => {
-      un.then((f) => f());
-    };
   }, [refreshKeys]);
 
   const save = useCallback(async (next: Settings) => {
@@ -81,24 +70,24 @@ export default function App() {
           <span>{t("app_name")}</span>
         </div>
         <nav>
-          {(["home", "dictionary", "styles", "settings"] as Page[]).map((p) => (
+          {(["home", "insights", "dictionary", "styles", "settings"] as Page[]).map((p) => (
             <button key={p} className={page === p ? "on" : ""} onClick={() => setPage(p)}>
               {t(`nav_${p}` as Key)}
             </button>
           ))}
         </nav>
-        <div className="soon">{t("soon")}</div>
       </aside>
       <main className="content">
         {page === "home" && (
           <Home
             keys={keys}
-            entries={entries}
+            historyOn={settings.history !== "off"}
             triggerLabel={triggerLabel}
             handsFree={settings.hands_free}
             openSettings={() => setPage("settings")}
           />
         )}
+        {page === "insights" && <Insights />}
         {page === "dictionary" && <DictionaryPage />}
         {page === "styles" && <StylesPage settings={settings} save={save} />}
         {page === "settings" && (
@@ -111,13 +100,13 @@ export default function App() {
 
 function Home({
   keys,
-  entries,
+  historyOn,
   triggerLabel,
   handsFree,
   openSettings,
 }: {
   keys: KeyStatus;
-  entries: Entry[];
+  historyOn: boolean;
   triggerLabel: string;
   handsFree: boolean;
   openSettings: () => void;
@@ -147,52 +136,15 @@ function Home({
         </section>
       )}
 
-      <section className="card">
-        <h2>{t("try_title")}</h2>
+      <StatStrip />
+
+      <details className="card try-card">
+        <summary>{t("try_title")}</summary>
         <TryBox triggerLabel={triggerLabel} />
-      </section>
+      </details>
 
-      <section className="card">
-        <h2>{t("recent_title")}</h2>
-        {entries.length === 0 ? (
-          <p className="muted">{t("recent_empty")}</p>
-        ) : (
-          <ul className="entries">
-            {entries.map((e, i) => (
-              <EntryRow key={e.at.getTime() + ":" + i} entry={e} />
-            ))}
-          </ul>
-        )}
-      </section>
+      <History historyOn={historyOn} />
     </div>
-  );
-}
-
-function EntryRow({ entry }: { entry: Entry }) {
-  const [copied, setCopied] = useState(false);
-  const words = entry.text.split(/\s+/).filter(Boolean).length;
-  const time = entry.at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return (
-    <li className="entry">
-      <div className="entry-meta">
-        <span>{time}</span>
-        <span>{t("words", { n: words })}</span>
-        <span title={entry.pipeline}>⏱ {t("seconds", { n: (entry.total_ms / 1000).toFixed(1) })}</span>
-        {entry.language && <span>{entry.language.toUpperCase()}</span>}
-        <span title={entry.app ?? ""}>{t(`cat_${entry.category}` as Key)}</span>
-      </div>
-      <div className="entry-text">{entry.text}</div>
-      <button
-        className="ghost"
-        onClick={() => {
-          navigator.clipboard.writeText(entry.text);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1200);
-        }}
-      >
-        {copied ? t("copied") : t("copy")}
-      </button>
-    </li>
   );
 }
 
@@ -267,6 +219,33 @@ function Onboarding({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ClearHistory({ onDone }: { onDone: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  if (!confirm) {
+    return (
+      <button className="danger" onClick={() => setConfirm(true)}>
+        {t("history_clear")}
+      </button>
+    );
+  }
+  return (
+    <div className="key-row confirm-row">
+      <span>{t("history_clear_confirm")}</span>
+      <button
+        className="primary danger-fill"
+        onClick={async () => {
+          await api.historyClear().catch(() => {});
+          setConfirm(false);
+          onDone();
+        }}
+      >
+        {t("history_clear_yes")}
+      </button>
+      <button onClick={() => setConfirm(false)}>{t("dict_cancel")}</button>
     </div>
   );
 }
@@ -373,9 +352,25 @@ function SettingsPage({
       </section>
 
       <section className="card">
+        <h2>{t("s_privacy")}</h2>
+        <p className="muted">{t("privacy")}</p>
+        <label className="field">
+          <span>{t("history_keep")}</span>
+          {select("history", [
+            ["forever", t("history_forever")],
+            ["365", t("history_days", { n: 365 })],
+            ["30", t("history_days", { n: 30 })],
+            ["7", t("history_days", { n: 7 })],
+            ["off", t("history_never")],
+          ])}
+          <small className="hint">{t("history_keep_hint")}</small>
+        </label>
+        <ClearHistory onDone={() => flash(t("history_cleared"))} />
+      </section>
+
+      <section className="card">
         <h2>{t("s_about")}</h2>
         {info && <p>{t("version", { v: info.version })}</p>}
-        <p className="muted">{t("privacy")}</p>
       </section>
 
       {toast && <div className="toast">{toast}</div>}

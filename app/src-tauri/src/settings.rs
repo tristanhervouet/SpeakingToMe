@@ -50,6 +50,8 @@ pub struct Settings {
     pub button_size: String,
     /// Opacity of the button at rest, in percent (it is opaque when in use).
     pub button_opacity: u32,
+    /// How long dictated texts are kept: off | 7 | 30 | 365 | forever.
+    pub history: String,
     /// Last position of the floating button (physical pixels).
     pub button_position: Option<(i32, i32)>,
 }
@@ -74,6 +76,7 @@ impl Default for Settings {
             button_size: "medium".into(),
             button_opacity: 50,
             button_position: None,
+            history: "forever".into(),
         }
     }
 }
@@ -88,6 +91,15 @@ impl Settings {
             .and_then(|s| serde_json::from_str::<Self>(&s).ok())
             .unwrap_or_default()
             .sanitize()
+    }
+
+    /// Days of history to keep (0 = no limit), and whether to keep any.
+    pub fn history_days(&self) -> (bool, u32) {
+        match self.history.as_str() {
+            "off" => (false, 0),
+            "forever" => (true, 0),
+            d => (true, d.parse().unwrap_or(0)),
+        }
     }
 
     /// The shortcut that starts a dictation.
@@ -119,6 +131,7 @@ impl Settings {
         self.hold_ms = self.hold_ms.clamp(100, 1500);
         keep(&mut self.button_size, &["small", "medium", "large"], "medium");
         self.button_opacity = self.button_opacity.clamp(15, 100);
+        keep(&mut self.history, &["off", "7", "30", "365", "forever"], "forever");
         keep(&mut self.dictation_language, &DICTATION_LANGUAGES, "auto");
         keep(&mut self.style, &["formal", "casual", "very-casual"], "formal");
         keep(&mut self.level, &["raw", "clean", "rewrite"], "clean");

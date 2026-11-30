@@ -50,6 +50,7 @@ export interface Settings {
   button_size: string;
   button_opacity: number;
   button_position: [number, number] | null;
+  history: string;
 }
 
 export interface KeyStatus {
@@ -74,7 +75,34 @@ export interface DictationState {
   message: string;
 }
 
+export interface HistoryItem {
+  id: string;
+  created_at: number;
+  app: string | null;
+  category: string;
+  language: string | null;
+  text: string;
+  audio_ms: number;
+  words: number;
+  total_ms: number;
+}
+
+export interface Stats {
+  dictations: number;
+  words: number;
+  audio_ms: number;
+  corrections: number;
+  wpm: number;
+  minutes_saved: number;
+  words_this_week: number;
+  current_streak: number;
+  best_streak: number;
+  by_category: [string, number][];
+  days: [string, number][];
+}
+
 export interface DictationResult {
+  id: string | null;
   app: string | null;
   category: string;
   text: string;
@@ -117,6 +145,12 @@ export const api = {
     invoke<boolean>("dict_update", { id, kind, source, target }),
   dictDelete: (id: string) => invoke<void>("dict_delete", { id }),
   appsList: () => invoke<AppRule[]>("apps_list"),
+  historyList: (query: string, before?: number) => invoke<HistoryItem[]>("history_list", { query, before: before ?? null }),
+  historyUpdate: (id: string, text: string) => invoke<string[]>("history_update", { id, text }),
+  historyDelete: (id: string) => invoke<void>("history_delete", { id }),
+  historyClear: () => invoke<void>("history_clear"),
+  historyPaste: (id: string) => invoke<void>("history_paste", { id }),
+  stats: () => invoke<Stats>("stats"),
   appSetCategory: (exe: string, category: string) => invoke<void>("app_set_category", { exe, category }),
 };
 

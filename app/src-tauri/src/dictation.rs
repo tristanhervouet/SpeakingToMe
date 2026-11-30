@@ -81,6 +81,8 @@ pub struct StateEvent {
 
 #[derive(Serialize, Clone)]
 pub struct ResultEvent {
+    /// Id in the history, if it is kept.
+    pub id: Option<String>,
     pub app: Option<String>,
     pub category: String,
     pub text: String,
@@ -366,16 +368,39 @@ fn finish(app: &AppHandle, st: &AppState) {
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
         crate::log!("paste: {pasted:?}");
+        let total_ms = start.elapsed().as_millis() as u64;
+        let id = {
+            let (keep, days) = st.settings.lock().unwrap().history_days();
+            let conn = st.db.lock().unwrap();
+            let _ = crate::history::purge(&conn, days);
+            crate::history::record(
+                &conn,
+                &crate::history::NewDictation {
+                    app: app_name.as_deref(),
+                    category: &category,
+                    language: r.language.as_deref(),
+                    raw: &r.raw,
+                    text: &r.final_text,
+                    audio_ms: clip.duration_ms,
+                    total_ms,
+                },
+                keep,
+            )
+            .inspect_err(|e| crate::log!("history: {e}"))
+            .ok()
+            .flatten()
+        };
         let _ = app.emit(
             "dictation-result",
             ResultEvent {
+                id,
                 app: app_name,
                 category,
                 text: r.final_text,
                 raw: r.raw,
                 language: r.language,
                 audio_ms: clip.duration_ms,
-                total_ms: start.elapsed().as_millis() as u64,
+                total_ms,
                 pipeline,
             },
         );

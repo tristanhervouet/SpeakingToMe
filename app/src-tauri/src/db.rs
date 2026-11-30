@@ -15,7 +15,7 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn new_id() -> String {
+pub fn new_id() -> String {
     let mut b = [0u8; 16];
     let _ = getrandom::fill(&mut b);
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -43,6 +43,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
              updated_at INTEGER NOT NULL
          );",
     )?;
+    crate::history::migrate(&conn)?;
     Ok(conn)
 }
 
