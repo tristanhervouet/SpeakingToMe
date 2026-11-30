@@ -8,7 +8,8 @@ use std::time::Duration;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WindowEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
     WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
     WS_THICKFRAME,
 };
@@ -50,6 +51,18 @@ pub fn setup(app: &AppHandle) {
             let style = GetWindowLongPtrW(h, GWL_STYLE);
             let frame = (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as isize;
             SetWindowLongPtrW(h, GWL_STYLE, style & !frame);
+            // Make Windows drop the old frame, otherwise it can still paint
+            // a title bar with the window title behind the button.
+            let _ = SetWindowTextW(h, windows::core::w!(""));
+            let _ = SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
         }
     }
     let handle = app.clone();
