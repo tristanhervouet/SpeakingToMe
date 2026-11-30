@@ -2,7 +2,19 @@
 //! (see `secrets.rs`).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
+
+use crate::context::CATEGORIES;
+
+/// Style and correction level for one kind of app.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CategoryStyle {
+    /// formal | casual | very-casual
+    pub style: String,
+    /// raw | clean | rewrite
+    pub level: String,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -17,10 +29,11 @@ pub struct Settings {
     pub trigger: String,
     /// Language spoken: auto, or an ISO 639-1 code (fr, en, es...).
     pub dictation_language: String,
-    /// formal | casual | very-casual
+    /// Before per-app styles: kept to seed the "other" category.
     pub style: String,
-    /// raw | clean | rewrite
     pub level: String,
+    /// Style per kind of app: email, messaging, ai, document, other.
+    pub styles: BTreeMap<String, CategoryStyle>,
     pub autostart: bool,
     /// True once the first-run setup is finished.
     pub onboarded: bool,
@@ -42,6 +55,7 @@ impl Default for Settings {
             dictation_language: "auto".into(),
             style: "formal".into(),
             level: "clean".into(),
+            styles: BTreeMap::new(),
             autostart: false,
             onboarded: false,
             hands_free: true,
@@ -79,6 +93,21 @@ impl Settings {
         keep(&mut self.dictation_language, &DICTATION_LANGUAGES, "auto");
         keep(&mut self.style, &["formal", "casual", "very-casual"], "formal");
         keep(&mut self.level, &["raw", "clean", "rewrite"], "clean");
+        self.styles.retain(|k, _| CATEGORIES.contains(&k.as_str()));
+        for cat in CATEGORIES {
+            let default_style = match cat {
+                "messaging" | "ai" => "casual",
+                "other" => self.style.as_str(),
+                _ => "formal",
+            };
+            let default_level = if cat == "other" { self.level.as_str() } else { "clean" };
+            let entry = self.styles.entry(cat.to_string()).or_insert_with(|| CategoryStyle {
+                style: default_style.into(),
+                level: default_level.into(),
+            });
+            keep(&mut entry.style, &["formal", "casual", "very-casual"], default_style);
+            keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
+        }
         self.microphone = self.microphone.trim().to_string();
         self
     }
@@ -96,5 +125,7 @@ mod tests {
         assert_eq!(s.style, "formal");
         assert_eq!(s.language, "fr");
         assert_eq!(s.level, "clean");
+        assert_eq!(s.styles.len(), 5);
+        assert_eq!(s.styles["messaging"].style, "casual");
     }
 }

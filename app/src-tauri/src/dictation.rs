@@ -13,16 +13,16 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use voice_core::audio::{self, AudioClip};
-use voice_core::dictionary::Dictionary;
 use voice_core::pipeline::{DictationSettings, Pipeline};
-use voice_core::prompt::{Level, Style};
+use voice_core::prompt::{Context, Level, Style};
 use voice_core::providers::gemini::Gemini;
 use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
 
 use crate::audio::Recorder;
+use crate::context::{self, ActiveApp};
 use crate::hotkey::{self, HotkeyEvent};
 use crate::secrets::Keys;
-use crate::settings::Settings;
+use crate::db;
 use crate::{AppState, bubble, insert, pill};
 
 /// Holding the key for less than this is a normal key press, not a dictation.
@@ -55,6 +55,8 @@ enum Phase {
         error: Option<String>,
         /// Hands-free: the trigger was pressed again, finish on its release.
         stop_on_release: bool,
+        /// The app the text will go to (None: one of ours, or unknown).
+        app: Option<ActiveApp>,
     },
     Processing { id: u64 },
     /// Microphone test from the settings: dictation is ignored.
@@ -83,6 +85,8 @@ pub struct StateEvent {
 
 #[derive(Serialize, Clone)]
 pub struct ResultEvent {
+    pub app: Option<String>,
+    pub category: String,
     pub text: String,
     pub raw: String,
     pub language: Option<String>,
@@ -170,12 +174,23 @@ fn build_pipelines(keys: &Keys) -> Vec<Pipeline> {
     out
 }
 
-fn dictation_settings(s: &Settings) -> DictationSettings {
+/// The category to use for this app: the user's choice, or the detected one.
+fn category_for(st: &AppState, app: Option<&ActiveApp>) -> String {
+    let Some(app) = app else { return "other".into() };
+    let chosen = db::app_seen(&st.db.lock().unwrap(), &app.exe, app.category, app.is_browser)
+        .unwrap_or_else(|_| "auto".into());
+    if chosen == "auto" { app.category.to_string() } else { chosen }
+}
+
+fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
+    let s = st.settings.lock().unwrap();
+    let cs = s.styles.get(category).or_else(|| s.styles.get("other"));
     DictationSettings {
-        style: Style::parse(&s.style).unwrap_or(Style::Formal),
-        level: Level::parse(&s.level).unwrap_or(Level::Clean),
+        style: cs.and_then(|c| Style::parse(&c.style)).unwrap_or(Style::Formal),
+        level: cs.and_then(|c| Level::parse(&c.level)).unwrap_or(Level::Clean),
         language: (s.dictation_language != "auto").then(|| s.dictation_language.clone()),
-        dictionary: Dictionary::parse(""),
+        dictionary: st.dictionary.lock().unwrap().clone(),
+        context: Context::parse(category),
     }
 }
 
@@ -254,6 +269,7 @@ fn start(app: &AppHandle, st: &AppState, mode: Mode) {
     let t = Instant::now();
     let opened = engine.recorder.start(&microphone);
     crate::log!("recording started ({mode:?}) in {} ms: {opened:?}", t.elapsed().as_millis());
+    let app_info = context::active_app();
     let note = match &opened {
         Ok(used) if !microphone.is_empty() && *used != microphone => "mic_fallback",
         _ => "",
@@ -265,6 +281,7 @@ fn start(app: &AppHandle, st: &AppState, mode: Mode) {
         mode,
         error: opened.err(),
         stop_on_release: false,
+        app: app_info,
     });
     hotkey::set_escape_active(true);
     let delay = if mode == Mode::Hold { PILL_DELAY } else { Duration::ZERO };
@@ -279,7 +296,7 @@ fn cancel(app: &AppHandle, engine: &Engine) {
 /// Stops the recording and sends it to the providers.
 fn finish(app: &AppHandle, st: &AppState) {
     let engine = &st.engine;
-    let Phase::Recording { id, started, error, .. } = engine.phase() else { return };
+    let Phase::Recording { id, started, error, app: target, .. } = engine.phase() else { return };
     let captured = engine.recorder.stop();
     crate::log!(
         "finished after {} ms, captured {:?}",
@@ -305,7 +322,10 @@ fn finish(app: &AppHandle, st: &AppState) {
 
     engine.set_phase(Phase::Processing { id });
     emit_state(app, "processing", "");
-    let settings = dictation_settings(&st.settings.lock().unwrap());
+    let category = category_for(st, target.as_ref());
+    crate::log!("category: {category}");
+    let settings = dictation_settings(st, &category);
+    let app_name = target.map(|a| a.exe);
     let pipelines = engine.pipelines(&keys);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -351,6 +371,8 @@ fn finish(app: &AppHandle, st: &AppState) {
         let _ = app.emit(
             "dictation-result",
             ResultEvent {
+                app: app_name,
+                category,
                 text: r.final_text,
                 raw: r.raw,
                 language: r.language,
@@ -369,8 +391,8 @@ fn finish(app: &AppHandle, st: &AppState) {
 fn on_pressed(app: &AppHandle, st: &AppState) {
     match st.engine.phase() {
         Phase::Idle => start(app, st, Mode::Hold),
-        Phase::Recording { mode: Mode::HandsFree, error, id, started, .. } => {
-            st.engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: true });
+        Phase::Recording { mode: Mode::HandsFree, error, id, started, app, .. } => {
+            st.engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: true, app });
         }
         other => crate::log!("pressed ignored: {other:?}"),
     }
@@ -379,7 +401,7 @@ fn on_pressed(app: &AppHandle, st: &AppState) {
 fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
     let engine = &st.engine;
     match engine.phase() {
-        Phase::Recording { mode: Mode::Hold, started, id, error, .. } => {
+        Phase::Recording { mode: Mode::Hold, started, id, error, app: target, .. } => {
             if !clean {
                 *engine.last_tap.lock().unwrap() = None;
                 return cancel(app, engine);
@@ -392,7 +414,14 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
             let previous = engine.last_tap.lock().unwrap().take();
             if hands_free && previous.is_some_and(|t| t.elapsed() < DOUBLE_TAP) {
                 crate::log!("double tap: hands-free");
-                engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: false });
+                engine.set_phase(Phase::Recording {
+                    id,
+                    started,
+                    mode: Mode::HandsFree,
+                    error,
+                    stop_on_release: false,
+                    app: target,
+                });
                 emit_state(app, "handsfree", "");
                 pill::show(app);
             } else {
@@ -400,12 +429,19 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
                 cancel(app, engine);
             }
         }
-        Phase::Recording { mode: Mode::HandsFree, stop_on_release: true, id, started, error, .. } => {
+        Phase::Recording { mode: Mode::HandsFree, stop_on_release: true, id, started, error, app: target } => {
             if clean {
                 finish(app, st);
             } else {
                 // The key was used for a shortcut: keep dictating.
-                engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: false });
+                engine.set_phase(Phase::Recording {
+                    id,
+                    started,
+                    mode: Mode::HandsFree,
+                    error,
+                    stop_on_release: false,
+                    app: target,
+                });
             }
         }
         _ => {}
@@ -419,8 +455,8 @@ fn on_cancelled(app: &AppHandle, st: &AppState) {
             *st.engine.last_tap.lock().unwrap() = None;
             cancel(app, &st.engine);
         }
-        Phase::Recording { mode: Mode::HandsFree, id, started, error, .. } => {
-            st.engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: false });
+        Phase::Recording { mode: Mode::HandsFree, id, started, error, app, .. } => {
+            st.engine.set_phase(Phase::Recording { id, started, mode: Mode::HandsFree, error, stop_on_release: false, app });
         }
         _ => {}
     }

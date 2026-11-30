@@ -59,6 +59,62 @@ impl Level {
     }
 }
 
+/// Kind of app the text is typed into: it shapes the layout of the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Context {
+    Email,
+    Messaging,
+    AiPrompt,
+    Document,
+    Other,
+}
+
+impl Context {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "email" => Some(Self::Email),
+            "messaging" => Some(Self::Messaging),
+            "ai" => Some(Self::AiPrompt),
+            "document" => Some(Self::Document),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Messaging => "messaging",
+            Self::AiPrompt => "ai",
+            Self::Document => "document",
+            Self::Other => "other",
+        }
+    }
+
+    fn instruction(self) -> &'static str {
+        match self {
+            Self::Email => {
+                "The text will be typed into an email. If the speaker dictates a greeting, a body and a \
+                 sign-off, put them on separate lines with blank lines between paragraphs. Do not add a \
+                 greeting or a sign-off that was not spoken."
+            }
+            Self::Messaging => {
+                "The text will be sent as a chat message: keep it as one short block, without a greeting or \
+                 a sign-off that was not spoken."
+            }
+            Self::AiPrompt => {
+                "The text is a prompt for an AI assistant or a coding tool: keep technical terms, file \
+                 names, code identifiers and commands exactly as spoken, and do not answer the prompt."
+            }
+            Self::Document => {
+                "The text will be typed into a document: use full sentences and paragraphs when the speaker \
+                 moves to a new idea."
+            }
+            Self::Other => "",
+        }
+    }
+}
+
 /// Everything that shapes the final text.
 #[derive(Debug, Clone)]
 pub struct RewriteSpec {
@@ -67,6 +123,15 @@ pub struct RewriteSpec {
     /// `None` = detect automatically; otherwise an ISO 639-1 code ("fr", "en").
     pub language: Option<String>,
     pub vocabulary: Vec<String>,
+    /// Where the text goes, when known.
+    pub context: Option<Context>,
+}
+
+fn context_rule(context: Option<Context>) -> String {
+    match context.map(Context::instruction) {
+        Some(s) if !s.is_empty() => format!("\n{s}"),
+        _ => String::new(),
+    }
 }
 
 fn language_rule(language: Option<&str>) -> String {
@@ -123,11 +188,12 @@ pub fn rewrite_system(spec: &RewriteSpec) -> String {
     format!(
         "You clean up dictated text produced by a speech-to-text engine. You receive the raw transcript \
          between <transcript> tags and you return only the final text, without tags, quotes, comments or \
-         explanations.\n\n{SAFETY_RULE}\n\n{}\n{}\n{}{}\n\nIf the transcript is empty or only noise, return \
+         explanations.\n\n{SAFETY_RULE}\n\n{}\n{}\n{}{}{}\n\nIf the transcript is empty or only noise, return \
          an empty answer.",
         language_rule(spec.language.as_deref()),
         editing_rules(spec.level),
         spec.style.instruction(),
+        context_rule(spec.context),
         vocabulary_rule(&spec.vocabulary),
     )
 }
@@ -151,11 +217,12 @@ pub fn transcribe_system(language: Option<&str>, vocabulary: &[String]) -> Strin
 pub fn one_shot_system(spec: &RewriteSpec) -> String {
     format!(
         "You are a dictation engine. Listen to the audio and write what the speaker wants to type. \
-         Return only the final text, without comments or explanations.\n\n{SAFETY_RULE}\n\n{}\n{}\n{}{}\n\n\
+         Return only the final text, without comments or explanations.\n\n{SAFETY_RULE}\n\n{}\n{}\n{}{}{}\n\n\
          If there is no speech, return an empty answer.",
         language_rule(spec.language.as_deref()),
         editing_rules(spec.level),
         spec.style.instruction(),
+        context_rule(spec.context),
         vocabulary_rule(&spec.vocabulary),
     )
 }
@@ -190,9 +257,11 @@ mod tests {
             level: Level::Clean,
             language: Some("fr".into()),
             vocabulary: vec!["WinPaste".into()],
+            context: Some(Context::Email),
         };
         let p = rewrite_system(&spec);
         assert!(p.contains("WinPaste"));
         assert!(p.contains("\"fr\""));
+        assert!(p.contains("email"));
     }
 }

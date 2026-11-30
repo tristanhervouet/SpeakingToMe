@@ -1,5 +1,7 @@
 mod audio;
 mod bubble;
+mod context;
+mod db;
 mod dictation;
 mod hotkey;
 mod i18n;
@@ -21,6 +23,9 @@ use tauri_plugin_autostart::ManagerExt as _;
 
 pub struct AppState {
     pub dir: PathBuf,
+    pub db: Mutex<rusqlite::Connection>,
+    /// Loaded from the database, refreshed after each change.
+    pub dictionary: Mutex<voice_core::dictionary::Dictionary>,
     pub settings: Mutex<Settings>,
     pub keys: Mutex<secrets::Keys>,
     pub engine: dictation::Engine,
@@ -30,6 +35,61 @@ impl AppState {
     fn settings_path(&self) -> PathBuf {
         self.dir.join("settings.json")
     }
+
+    fn reload_dictionary(&self) {
+        let d = db::dictionary(&self.db.lock().unwrap());
+        *self.dictionary.lock().unwrap() = d;
+    }
+}
+
+fn db_err(e: rusqlite::Error) -> String {
+    format!("E:db:{e}")
+}
+
+#[tauri::command]
+fn dict_list(state: St) -> Result<Vec<db::DictEntry>, String> {
+    db::dict_list(&state.db.lock().unwrap()).map_err(db_err)
+}
+
+#[tauri::command]
+fn dict_add(state: St, kind: String, source: String, target: String) -> Result<bool, String> {
+    let added = db::dict_upsert(&state.db.lock().unwrap(), &kind, &source, &target).map_err(db_err)?;
+    state.reload_dictionary();
+    Ok(added)
+}
+
+#[tauri::command]
+fn dict_import(state: St, text: String) -> Result<usize, String> {
+    let n = db::dict_import(&state.db.lock().unwrap(), &text).map_err(db_err)?;
+    state.reload_dictionary();
+    Ok(n)
+}
+
+#[tauri::command]
+fn dict_update(state: St, id: String, kind: String, source: String, target: String) -> Result<bool, String> {
+    let ok = db::dict_update(&state.db.lock().unwrap(), &id, &kind, &source, &target).map_err(db_err)?;
+    state.reload_dictionary();
+    Ok(ok)
+}
+
+#[tauri::command]
+fn dict_delete(state: St, id: String) -> Result<(), String> {
+    db::dict_delete(&state.db.lock().unwrap(), &id).map_err(db_err)?;
+    state.reload_dictionary();
+    Ok(())
+}
+
+#[tauri::command]
+fn apps_list(state: St) -> Result<Vec<db::AppRule>, String> {
+    db::app_list(&state.db.lock().unwrap()).map_err(db_err)
+}
+
+#[tauri::command]
+fn app_set_category(state: St, exe: String, category: String) -> Result<(), String> {
+    if category != "auto" && !context::CATEGORIES.contains(&category.as_str()) {
+        return Err("E:category".into());
+    }
+    db::app_set_category(&state.db.lock().unwrap(), &exe, &category).map_err(db_err)
 }
 
 struct TrayItems {
@@ -186,12 +246,16 @@ pub fn run() {
             log::init(&dir);
             crate::log!("Speaking To Me {} started", app.package_info().version);
             let settings = Settings::load(&dir.join("settings.json"));
+            let conn = db::open(&dir.join("speaking-to-me.db"))?;
+            let dictionary = db::dictionary(&conn);
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;
             let trigger = settings.trigger.clone();
             let lang = i18n::resolve(&settings.language);
             let state = Arc::new(AppState {
                 dir,
+                db: Mutex::new(conn),
+                dictionary: Mutex::new(dictionary),
                 settings: Mutex::new(settings),
                 keys: Mutex::new(keys),
                 engine: dictation::Engine::new(),
@@ -255,6 +319,13 @@ pub fn run() {
             mic_test_start,
             mic_test_stop,
             toggle_dictation,
+            dict_list,
+            dict_add,
+            dict_import,
+            dict_update,
+            dict_delete,
+            apps_list,
+            app_set_category,
             app_info
         ])
         .run(tauri::generate_context!())

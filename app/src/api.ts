@@ -1,5 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export interface CategoryStyle {
+  style: string;
+  level: string;
+}
+
+export const CATEGORIES = ["email", "messaging", "ai", "document", "other"] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export interface DictEntry {
+  id: string;
+  kind: "term" | "replace";
+  source: string;
+  target: string;
+}
+
+export interface AppRule {
+  exe: string;
+  category: string;
+  detected: string;
+  is_browser: boolean;
+  last_used: number;
+}
+
 export interface Settings {
   language: string;
   appearance: string;
@@ -8,6 +31,7 @@ export interface Settings {
   dictation_language: string;
   style: string;
   level: string;
+  styles: Record<string, CategoryStyle>;
   autostart: boolean;
   onboarded: boolean;
   hands_free: boolean;
@@ -38,6 +62,8 @@ export interface DictationState {
 }
 
 export interface DictationResult {
+  app: string | null;
+  category: string;
   text: string;
   raw: string;
   language: string | null;
@@ -69,6 +95,14 @@ export const api = {
   micTestStop: () => invoke<void>("mic_test_stop"),
   appInfo: () => invoke<AppInfo>("app_info"),
   toggleDictation: () => invoke<void>("toggle_dictation"),
+  dictList: () => invoke<DictEntry[]>("dict_list"),
+  dictAdd: (kind: string, source: string, target: string) => invoke<boolean>("dict_add", { kind, source, target }),
+  dictImport: (text: string) => invoke<number>("dict_import", { text }),
+  dictUpdate: (id: string, kind: string, source: string, target: string) =>
+    invoke<boolean>("dict_update", { id, kind, source, target }),
+  dictDelete: (id: string) => invoke<void>("dict_delete", { id }),
+  appsList: () => invoke<AppRule[]>("apps_list"),
+  appSetCategory: (exe: string, category: string) => invoke<void>("app_set_category", { exe, category }),
 };
 
 export const KEY_URLS: Record<Provider, string> = {

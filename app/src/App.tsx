@@ -9,9 +9,11 @@ import {
   type Settings,
 } from "./api";
 import { KeyField, MicPicker, TryBox } from "./components";
+import DictionaryPage from "./Dictionary";
+import StylesPage from "./Styles";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
 
-type Page = "home" | "settings";
+type Page = "home" | "dictionary" | "styles" | "settings";
 
 interface Entry extends DictationResult {
   at: Date;
@@ -78,17 +80,16 @@ export default function App() {
           <span>{t("app_name")}</span>
         </div>
         <nav>
-          <button className={page === "home" ? "on" : ""} onClick={() => setPage("home")}>
-            {t("nav_home")}
-          </button>
-          <button className={page === "settings" ? "on" : ""} onClick={() => setPage("settings")}>
-            {t("nav_settings")}
-          </button>
+          {(["home", "dictionary", "styles", "settings"] as Page[]).map((p) => (
+            <button key={p} className={page === p ? "on" : ""} onClick={() => setPage(p)}>
+              {t(`nav_${p}` as Key)}
+            </button>
+          ))}
         </nav>
         <div className="soon">{t("soon")}</div>
       </aside>
       <main className="content">
-        {page === "home" ? (
+        {page === "home" && (
           <Home
             keys={keys}
             entries={entries}
@@ -96,7 +97,10 @@ export default function App() {
             handsFree={settings.hands_free}
             openSettings={() => setPage("settings")}
           />
-        ) : (
+        )}
+        {page === "dictionary" && <DictionaryPage />}
+        {page === "styles" && <StylesPage settings={settings} save={save} />}
+        {page === "settings" && (
           <SettingsPage settings={settings} keys={keys} refreshKeys={refreshKeys} save={save} />
         )}
       </main>
@@ -174,6 +178,7 @@ function EntryRow({ entry }: { entry: Entry }) {
         <span>{t("words", { n: words })}</span>
         <span title={entry.pipeline}>⏱ {t("seconds", { n: (entry.total_ms / 1000).toFixed(1) })}</span>
         {entry.language && <span>{entry.language.toUpperCase()}</span>}
+        <span title={entry.app ?? ""}>{t(`cat_${entry.category}` as Key)}</span>
       </div>
       <div className="entry-text">{entry.text}</div>
       <button
@@ -346,20 +351,6 @@ function SettingsPage({
             ["auto", t("dict_lang_auto")],
             ...Object.entries(SPOKEN),
           ])}
-        </label>
-        <label className="field">
-          <span>{t("level")}</span>
-          {select(
-            "level",
-            ["raw", "clean", "rewrite"].map((k) => [k, t(`level_${k}` as Key)]),
-          )}
-        </label>
-        <label className="field">
-          <span>{t("style")}</span>
-          {select(
-            "style",
-            ["formal", "casual", "very-casual"].map((k) => [k, t(`style_${k}` as Key)]),
-          )}
         </label>
       </section>
 

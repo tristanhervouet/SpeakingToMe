@@ -2,7 +2,7 @@
 
 Voice dictation for Windows (Android later): speak anywhere, get clean text typed into the app you are using.
 
-Status: **phase 2** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button.
+Status: **phase 3** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button, dictionary, styles per kind of app.
 
 ## App
 
@@ -19,11 +19,13 @@ npm run tauri build    # installer in target/release/bundle/nsis
 - Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback. Silence before and after the speech is trimmed before sending; the connection to the provider is opened while the user speaks. Each request has a timeout that leaves time for the fallback.
 - Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard content (all formats: text, images, files) is restored. If the target app runs as administrator, Windows blocks the paste: the text is left in the clipboard and the pill says so.
 - Floating button: non-activating, draggable, position saved; if a click takes the focus, it is given back to the previous app before pasting.
+- Dictionary page: terms (sent to Voxtral as `context_bias` and to the rewrite prompt) and `a -> b` replacements applied after the rewrite. Stored in SQLite (`speaking-to-me.db`) with `updated_at`/`deleted` for a future sync.
+- Styles page: style and correction level per kind of app (email, messages, AI prompts and code, documents, other). The foreground app is recognised by its executable, or for browsers by the site in the window title (read at dictation time, never stored or logged); the rewrite prompt is told where the text goes. Each app the user dictated into is listed and its category can be overridden.
 - Tauri must not register for raw keyboard input (`device_event_filter(Always)`), otherwise Windows never calls the low-level keyboard hook.
 - The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
 - No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
 
-Not yet: auto-update (needs a signing key and GitHub releases), dictionary and styles pages, history and statistics.
+Not yet: auto-update (needs a signing key and GitHub releases), history and statistics.
 
 ## Layout
 

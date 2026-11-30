@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use crate::audio::AudioClip;
 use crate::dictionary::Dictionary;
-use crate::prompt::{self, Level, RewriteSpec, Style};
+use crate::prompt::{self, Context, Level, RewriteSpec, Style};
 use crate::providers::gemini::Gemini;
 use crate::providers::{ChatModel, TranscribeOptions, Transcriber};
 use crate::Result;
@@ -17,6 +17,8 @@ pub struct DictationSettings {
     /// `None` = automatic detection.
     pub language: Option<String>,
     pub dictionary: Dictionary,
+    /// Kind of app the text goes to, when known.
+    pub context: Option<Context>,
 }
 
 impl DictationSettings {
@@ -26,6 +28,7 @@ impl DictationSettings {
             level: self.level,
             language: self.language.clone(),
             vocabulary: self.dictionary.vocabulary(),
+            context: self.context,
         }
     }
 }
