@@ -11,8 +11,13 @@ import Pill from "./Pill";
 const view = window.location.hash;
 const Root = view === "#pill" ? Pill : view === "#bubble" ? Bubble : App;
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <Root />
-  </React.StrictMode>,
+// Made-up data for the README screenshots (dev server only, see demo.ts).
+const demo = import.meta.env.DEV && location.search.includes("demo") ? import("./demo") : Promise.resolve();
+
+demo.then(() =>
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <Root />
+    </React.StrictMode>,
+  ),
 );

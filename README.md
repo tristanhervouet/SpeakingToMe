@@ -5,8 +5,15 @@ Voice dictation for Windows: hold a key, speak, release, and clean text is typed
 Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
 
 <p align="center">
-  <a href="../../releases/latest/download/SpeakingToMe-setup.exe"><b>⬇ Download Speaking To Me for Windows</b></a><br>
+  <a href="https://github.com/tristanhervouet/SpeakingToMe/releases/latest/download/SpeakingToMe-setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0f766e?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDMuNWw5LjgtMS4zdjkuNEgwem0xMC45LTEuNUwyNCAwdjExLjVIMTAuOXpNMCAxMi42aDkuOHY5LjRMMCAyMC42em0xMC45IDBIMjRWMjRsLTEzLjEtMS44eiIvPjwvc3ZnPg==" alt="Download for Windows" height="44"></a>
+  <br>
+  <a href="https://github.com/tristanhervouet/SpeakingToMe/releases/latest"><img src="https://img.shields.io/github/v/release/tristanhervouet/SpeakingToMe?label=latest%20version&color=0f766e" alt="Latest version"></a>
+  <br>
   <sub>Windows 10/11 · 64-bit installer · no administrator rights needed</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Home: history of dictations, words this week, words per minute" width="820">
 </p>
 
 ## Features
@@ -21,6 +28,16 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 - **History and statistics**: searchable history, paste again, edit; words per minute, time saved, activity calendar.
 - **Sync between your PCs** through OneDrive, Google Drive or Dropbox: dictionary, app styles, history, statistics and shared settings, end-to-end encrypted with your passphrase (API keys stay on each PC).
 - **Built-in updates** from GitHub Releases.
+
+## Screenshots
+
+| Statistics | Styles by app |
+| --- | --- |
+| <img src="docs/screenshots/statistics.png" alt="Statistics: words dictated, speed, time saved, activity calendar"> | <img src="docs/screenshots/styles.png" alt="Style and correction level for each kind of app"> |
+| **Dictionary** | **Settings (dark theme)** |
+| <img src="docs/screenshots/dictionary.png" alt="Dictionary of names, terms and replacements"> | <img src="docs/screenshots/settings-dark.png" alt="Settings: shortcut, floating button, languages"> |
+
+<sub>Screenshots made with demo data: `npm run dev` in `app/`, then open `http://localhost:1430/?demo&page=1` (pages 0 to 4, add `&theme=dark` or `&lang=fr`).</sub>
 
 ## Voice services
 
