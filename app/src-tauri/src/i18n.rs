@@ -21,6 +21,9 @@ pub struct TrayText {
     pub language: &'static str,
     pub button: &'static str,
     pub quit: &'static str,
+    /// Menu item when a new version is available; {v} is the version.
+    pub update: &'static str,
+    pub update_tip: &'static str,
 }
 
 pub fn tray(lang: &str) -> TrayText {
@@ -30,6 +33,8 @@ pub fn tray(lang: &str) -> TrayText {
             language: "Langue de dictée",
             button: "Bouton micro flottant",
             quit: "Quitter",
+            update: "Installer la mise à jour {v}",
+            update_tip: "Speaking To Me : mise à jour {v} disponible",
         }
     } else {
         TrayText {
@@ -37,6 +42,8 @@ pub fn tray(lang: &str) -> TrayText {
             language: "Dictation language",
             button: "Floating microphone button",
             quit: "Quit",
+            update: "Install update {v}",
+            update_tip: "Speaking To Me: update {v} available",
         }
     }
 }

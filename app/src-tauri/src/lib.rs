@@ -81,6 +81,12 @@ fn dict_delete(state: St, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The interface found a new version (or none): orange dot on the tray icon.
+#[tauri::command]
+fn set_update_available(app: AppHandle, version: Option<String>) {
+    tray::set_update(&app, version);
+}
+
 #[tauri::command]
 fn history_list(state: St, query: String, before: Option<i64>) -> Result<Vec<history::Item>, String> {
     history::list(&state.db.lock().unwrap(), &query, before, 100).map_err(db_err)
@@ -386,6 +392,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_update_available,
             get_settings,
             set_settings,
             key_status,
