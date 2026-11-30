@@ -9,6 +9,7 @@ import {
   type Settings,
 } from "./api";
 import { KeyField, MicPicker, TryBox } from "./components";
+import ActivationSettings, { triggerLabel as shortcutLabel } from "./Activation";
 import DictionaryPage from "./Dictionary";
 import StylesPage from "./Styles";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
@@ -56,7 +57,7 @@ export default function App() {
 
   if (!settings) return <div className="shell" />;
 
-  const triggerLabel = t(`key_${settings.trigger}` as Key);
+  const triggerLabel = shortcutLabel(settings);
 
   if (!settings.onboarded) {
     return (
@@ -289,14 +290,16 @@ function SettingsPage({
     api.appInfo().then(setInfo).catch(() => {});
   }, []);
 
-  async function set<K extends keyof Settings>(key: K, value: Settings[K]) {
+  async function update(patch: Partial<Settings>) {
     try {
-      await save({ ...settings, [key]: value });
+      await save({ ...settings, ...patch });
       flash(t("saved"));
     } catch (e) {
       flash(errorText(e));
     }
   }
+
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => update({ [key]: value } as Partial<Settings>);
 
   function flash(msg: string) {
     setToast(msg);
@@ -318,32 +321,7 @@ function SettingsPage({
     <div className="page">
       <section className="card">
         <h2>{t("s_activation")}</h2>
-        <label className="field">
-          <span>{t("trigger")}</span>
-          {select(
-            "trigger",
-            ["lctrl", "rctrl", "ralt"].map((k) => [k, t(`key_${k}` as Key)]),
-          )}
-          <small className="hint">{t("trigger_hint")}</small>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={settings.hands_free} onChange={(e) => set("hands_free", e.target.checked)} />
-          <span>
-            {t("hands_free_opt")}
-            <small className="hint block">{t("hands_free_hint")}</small>
-          </span>
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={settings.floating_button}
-            onChange={(e) => set("floating_button", e.target.checked)}
-          />
-          <span>
-            {t("floating_opt")}
-            <small className="hint block">{t("floating_hint")}</small>
-          </span>
-        </label>
+        <ActivationSettings settings={settings} update={update} />
         <h2 className="sub">{t("s_dictation")}</h2>
         <label className="field">
           <span>{t("dict_lang")}</span>

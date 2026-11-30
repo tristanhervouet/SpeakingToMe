@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use settings::Settings;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt as _;
 
 pub struct AppState {
@@ -94,6 +94,7 @@ fn app_set_category(state: St, exe: String, category: String) -> Result<(), Stri
 
 struct TrayItems {
     show: MenuItem<Wry>,
+    button: CheckMenuItem<Wry>,
     quit: MenuItem<Wry>,
 }
 
@@ -105,7 +106,13 @@ fn get_settings(state: St) -> Settings {
 }
 
 #[tauri::command]
-fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<Settings, String> {
+fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    apply_settings(&app, settings)
+}
+
+/// Saves new settings and applies what changed; every window is told.
+fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
+    let state = app.state::<Arc<AppState>>();
     let mut new = settings.sanitize();
     let old = state.settings.lock().unwrap().clone();
     // Saved by the floating button itself, never by the interface.
@@ -115,18 +122,43 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<Setting
         let r = if new.autostart { al.enable() } else { al.disable() };
         r.map_err(|_| "E:autostart".to_string())?;
     }
-    if new.trigger != old.trigger {
-        hotkey::set_trigger(&new.trigger);
+    if new.shortcut() != old.shortcut() {
+        hotkey::set_shortcut(&new.shortcut());
     }
     new.save(&state.settings_path()).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap() = new.clone();
     if new.language != old.language {
-        apply_tray_language(&app);
+        apply_tray_language(app);
     }
-    if new.floating_button != old.floating_button {
-        bubble::apply(&app);
+    if new.floating_button != old.floating_button || new.button_size != old.button_size {
+        bubble::apply(app);
     }
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let _ = items.button.set_checked(new.floating_button);
+    }
+    let _ = app.emit("settings-changed", &new);
     Ok(new)
+}
+
+/// Waits for the user to press the new dictation shortcut (Escape cancels).
+#[tauri::command]
+async fn capture_shortcut() -> Option<hotkey::Shortcut> {
+    tauri::async_runtime::spawn_blocking(|| hotkey::capture(std::time::Duration::from_secs(15)))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Puts the floating button back at the bottom centre of the screen.
+#[tauri::command]
+fn reset_button_position(app: AppHandle) {
+    {
+        let state = app.state::<Arc<AppState>>();
+        let mut s = state.settings.lock().unwrap();
+        s.button_position = None;
+        let _ = s.save(&state.settings_path());
+    }
+    bubble::apply(&app);
 }
 
 #[derive(Serialize)]
@@ -214,6 +246,7 @@ fn apply_tray_language(app: &AppHandle) {
     let t = i18n::tray(lang);
     if let Some(items) = app.try_state::<TrayItems>() {
         let _ = items.show.set_text(t.show);
+        let _ = items.button.set_text(t.button);
         let _ = items.quit.set_text(t.quit);
     }
 }
@@ -250,7 +283,8 @@ pub fn run() {
             let dictionary = db::dictionary(&conn);
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;
-            let trigger = settings.trigger.clone();
+            let shortcut = settings.shortcut();
+            let button_on = settings.floating_button;
             let lang = i18n::resolve(&settings.language);
             let state = Arc::new(AppState {
                 dir,
@@ -266,14 +300,15 @@ pub fn run() {
             bubble::setup(app.handle());
             insert::start_focus_tracker();
             let (tx, rx) = std::sync::mpsc::channel();
-            hotkey::start(&trigger, tx);
+            hotkey::start(&shortcut, tx);
             dictation::run_loop(app.handle().clone(), rx);
 
             let t = i18n::tray(lang);
             let show = MenuItem::with_id(app, "show", t.show, true, None::<&str>)?;
+            let button = CheckMenuItem::with_id(app, "button", t.button, true, button_on, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
-            app.manage(TrayItems { show, quit });
+            let menu = Menu::with_items(app, &[&show, &button, &quit])?;
+            app.manage(TrayItems { show, button, quit });
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Speaking To Me")
@@ -281,6 +316,11 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_main(app),
+                    "button" => {
+                        let mut s = app.state::<Arc<AppState>>().settings.lock().unwrap().clone();
+                        s.floating_button = !s.floating_button;
+                        let _ = apply_settings(app, s);
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -319,6 +359,8 @@ pub fn run() {
             mic_test_start,
             mic_test_stop,
             toggle_dictation,
+            capture_shortcut,
+            reset_button_position,
             dict_list,
             dict_add,
             dict_import,

@@ -25,12 +25,8 @@ use crate::secrets::Keys;
 use crate::db;
 use crate::{AppState, bubble, insert, pill};
 
-/// Holding the key for less than this is a normal key press, not a dictation.
-const MIN_HOLD: Duration = Duration::from_millis(300);
 /// Two short taps closer than this start hands-free dictation.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
-/// The pill appears only after this delay, so quick presses stay invisible.
-const PILL_DELAY: Duration = Duration::from_millis(250);
 /// A forgotten hands-free dictation stops by itself.
 const MAX_RECORDING: Duration = Duration::from_secs(10 * 60);
 
@@ -284,7 +280,9 @@ fn start(app: &AppHandle, st: &AppState, mode: Mode) {
         app: app_info,
     });
     hotkey::set_escape_active(true);
-    let delay = if mode == Mode::Hold { PILL_DELAY } else { Duration::ZERO };
+    // The pill appears just before the hold time, so quick presses stay invisible.
+    let hold = st.settings.lock().unwrap().hold_ms as u64;
+    let delay = if mode == Mode::Hold { Duration::from_millis(hold.saturating_sub(40).max(80)) } else { Duration::ZERO };
     watch_recording(app, id, delay, note);
 }
 
@@ -406,7 +404,9 @@ fn on_released(app: &AppHandle, st: &AppState, clean: bool) {
                 *engine.last_tap.lock().unwrap() = None;
                 return cancel(app, engine);
             }
-            if started.elapsed() >= MIN_HOLD {
+            // Holding for less than this is a normal key press, not a dictation.
+            let min_hold = Duration::from_millis(st.settings.lock().unwrap().hold_ms as u64);
+            if started.elapsed() >= min_hold {
                 return finish(app, st);
             }
             // A short tap: the second one of a double tap goes hands-free.

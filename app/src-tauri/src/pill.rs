@@ -9,8 +9,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const LABEL: &str = "pill";
-/// Gap between the pill and the bottom of the work area (logical pixels).
-const BOTTOM_GAP: f64 = 72.0;
+/// Gap between the pill and the bottom of the work area (logical pixels),
+/// leaving room for the floating button under it.
+const BOTTOM_GAP: f64 = 84.0;
 
 fn hwnd(app: &AppHandle) -> Option<HWND> {
     let w = app.get_webview_window(LABEL)?;

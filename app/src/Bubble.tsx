@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, type DictationState } from "./api";
+import { api, type DictationState, type Settings } from "./api";
 import { setLanguage, t } from "./i18n";
 
 /** Pixels the mouse must travel before a press becomes a drag. */
@@ -12,15 +12,22 @@ export default function Bubble() {
   const [state, setState] = useState<DictationState["state"]>("idle");
   const [level, setLevel] = useState(0);
   const press = useRef<{ x: number; y: number } | null>(null);
+  const [look, setLook] = useState({ size: "medium", opacity: 50 });
 
   useEffect(() => {
     document.body.classList.add("bubble-body");
-    api.getSettings().then((s) => setLanguage(s.language)).catch(() => {});
+    const apply = (s: Settings) => {
+      setLanguage(s.language);
+      setLook({ size: s.button_size, opacity: s.button_opacity });
+    };
+    api.getSettings().then(apply).catch(() => {});
+    const c = listen<Settings>("settings-changed", (e) => apply(e.payload));
     const a = listen<DictationState>("dictation-state", (e) => setState(e.payload.state));
     const b = listen<number>("mic-level", (e) => setLevel(e.payload));
     return () => {
       a.then((f) => f());
       b.then((f) => f());
+      c.then((f) => f());
     };
   }, []);
 
@@ -47,7 +54,10 @@ export default function Bubble() {
   const busy = state === "processing";
   const scale = 1 + Math.min(0.35, Math.sqrt(level) * 0.6);
   return (
-    <div className="bubble-wrap">
+    <div
+      className={`bubble-wrap size-${look.size}`}
+      style={{ "--rest-opacity": look.opacity / 100 } as React.CSSProperties}
+    >
       <button
         className={`bubble ${recording ? "rec" : ""} ${busy ? "busy" : ""}`}
         aria-label={t("bubble_tip")}

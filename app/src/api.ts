@@ -23,11 +23,22 @@ export interface AppRule {
   last_used: number;
 }
 
+export interface Shortcut {
+  vk: number;
+  ctrl: boolean;
+  shift: boolean;
+  alt: boolean;
+  win: boolean;
+  key_name: string;
+}
+
 export interface Settings {
   language: string;
   appearance: string;
   microphone: string;
   trigger: string;
+  custom_shortcut: Shortcut | null;
+  hold_ms: number;
   dictation_language: string;
   style: string;
   level: string;
@@ -36,6 +47,8 @@ export interface Settings {
   onboarded: boolean;
   hands_free: boolean;
   floating_button: boolean;
+  button_size: string;
+  button_opacity: number;
   button_position: [number, number] | null;
 }
 
@@ -95,6 +108,8 @@ export const api = {
   micTestStop: () => invoke<void>("mic_test_stop"),
   appInfo: () => invoke<AppInfo>("app_info"),
   toggleDictation: () => invoke<void>("toggle_dictation"),
+  captureShortcut: () => invoke<Shortcut | null>("capture_shortcut"),
+  resetButtonPosition: () => invoke<void>("reset_button_position"),
   dictList: () => invoke<DictEntry[]>("dict_list"),
   dictAdd: (kind: string, source: string, target: string) => invoke<boolean>("dict_add", { kind, source, target }),
   dictImport: (text: string) => invoke<number>("dict_import", { text }),

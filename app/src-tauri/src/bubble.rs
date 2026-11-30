@@ -13,8 +13,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_THICKFRAME,
 };
 
-/// Logical size of the button window.
-const SIZE: f64 = 64.0;
+/// Logical size of the button window (the button itself is 16 px smaller).
+fn window_size(size: &str) -> f64 {
+    match size {
+        "small" => 52.0,
+        "large" => 80.0,
+        _ => 64.0,
+    }
+}
 
 use crate::AppState;
 
@@ -46,7 +52,6 @@ pub fn setup(app: &AppHandle) {
             SetWindowLongPtrW(h, GWL_STYLE, style & !frame);
         }
     }
-    let _ = w.set_size(LogicalSize::new(SIZE, SIZE));
     let handle = app.clone();
     w.on_window_event(move |e| {
         if let WindowEvent::Moved(p) = e {
@@ -72,16 +77,16 @@ fn save_position(app: &AppHandle, pos: (i32, i32)) {
     }
 }
 
-/// Default place: right edge of the main screen, a third of the way up.
+/// Default place: bottom centre of the main screen, just under the pill.
 fn default_position(app: &AppHandle) -> Option<PhysicalPosition<i32>> {
     let w = app.get_webview_window(LABEL)?;
     let m = w.primary_monitor().ok()??;
     let size = w.outer_size().ok()?;
     let area = m.work_area();
-    let margin = (24.0 * m.scale_factor()) as i32;
+    let margin = (6.0 * m.scale_factor()) as i32;
     Some(PhysicalPosition::new(
-        area.position.x + area.size.width as i32 - size.width as i32 - margin,
-        area.position.y + area.size.height as i32 * 2 / 3,
+        area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+        area.position.y + area.size.height as i32 - size.height as i32 - margin,
     ))
 }
 
@@ -95,10 +100,10 @@ fn on_screen(app: &AppHandle, (x, y): (i32, i32)) -> bool {
 
 /// Shows or hides the button according to the settings.
 pub fn apply(app: &AppHandle) {
-    let (show, saved) = {
+    let (show, saved, size) = {
         let st = app.state::<Arc<AppState>>();
         let s = st.settings.lock().unwrap();
-        (s.floating_button, s.button_position)
+        (s.floating_button, s.button_position, window_size(&s.button_size))
     };
     let (Some(w), Some(h)) = (app.get_webview_window(LABEL), hwnd(app)) else { return };
     if !show {
@@ -107,6 +112,7 @@ pub fn apply(app: &AppHandle) {
         }
         return;
     }
+    let _ = w.set_size(LogicalSize::new(size, size));
     let pos = saved
         .filter(|p| on_screen(app, *p))
         .map(|(x, y)| PhysicalPosition::new(x, y))

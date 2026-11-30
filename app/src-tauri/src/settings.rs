@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::context::CATEGORIES;
+use crate::hotkey::{self, Shortcut};
 
 /// Style and correction level for one kind of app.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -25,8 +26,12 @@ pub struct Settings {
     pub appearance: String,
     /// Microphone name; empty = Windows default (follows device changes).
     pub microphone: String,
-    /// Key to hold while speaking: lctrl | rctrl | ralt
+    /// Key to hold while speaking: lctrl | rctrl | ralt | custom
     pub trigger: String,
+    /// The user's own shortcut, used when `trigger` is "custom".
+    pub custom_shortcut: Option<Shortcut>,
+    /// How long the shortcut must be held before a dictation starts (ms).
+    pub hold_ms: u32,
     /// Language spoken: auto, or an ISO 639-1 code (fr, en, es...).
     pub dictation_language: String,
     /// Before per-app styles: kept to seed the "other" category.
@@ -41,6 +46,10 @@ pub struct Settings {
     pub hands_free: bool,
     /// Show the floating microphone button.
     pub floating_button: bool,
+    /// small | medium | large
+    pub button_size: String,
+    /// Opacity of the button at rest, in percent (it is opaque when in use).
+    pub button_opacity: u32,
     /// Last position of the floating button (physical pixels).
     pub button_position: Option<(i32, i32)>,
 }
@@ -52,6 +61,8 @@ impl Default for Settings {
             appearance: "auto".into(),
             microphone: String::new(),
             trigger: "lctrl".into(),
+            custom_shortcut: None,
+            hold_ms: 300,
             dictation_language: "auto".into(),
             style: "formal".into(),
             level: "clean".into(),
@@ -59,7 +70,9 @@ impl Default for Settings {
             autostart: false,
             onboarded: false,
             hands_free: true,
-            floating_button: false,
+            floating_button: true,
+            button_size: "medium".into(),
+            button_opacity: 50,
             button_position: None,
         }
     }
@@ -77,6 +90,16 @@ impl Settings {
             .sanitize()
     }
 
+    /// The shortcut that starts a dictation.
+    pub fn shortcut(&self) -> Shortcut {
+        match self.trigger.as_str() {
+            "rctrl" => Shortcut::key(hotkey::VK_RCONTROL),
+            "ralt" => Shortcut::key(hotkey::VK_RMENU),
+            "custom" => self.custom_shortcut.clone().unwrap_or_else(|| Shortcut::key(hotkey::VK_LCONTROL)),
+            _ => Shortcut::key(hotkey::VK_LCONTROL),
+        }
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
     }
@@ -89,7 +112,13 @@ impl Settings {
         }
         keep(&mut self.language, &["auto", "fr", "en"], "auto");
         keep(&mut self.appearance, &["auto", "light", "dark"], "auto");
-        keep(&mut self.trigger, &["lctrl", "rctrl", "ralt"], "lctrl");
+        keep(&mut self.trigger, &["lctrl", "rctrl", "ralt", "custom"], "lctrl");
+        if self.trigger == "custom" && self.custom_shortcut.as_ref().is_none_or(|s| s.vk == 0) {
+            self.trigger = "lctrl".into();
+        }
+        self.hold_ms = self.hold_ms.clamp(100, 1500);
+        keep(&mut self.button_size, &["small", "medium", "large"], "medium");
+        self.button_opacity = self.button_opacity.clamp(15, 100);
         keep(&mut self.dictation_language, &DICTATION_LANGUAGES, "auto");
         keep(&mut self.style, &["formal", "casual", "very-casual"], "formal");
         keep(&mut self.level, &["raw", "clean", "rewrite"], "clean");

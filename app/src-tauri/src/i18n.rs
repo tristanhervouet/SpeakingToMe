@@ -18,13 +18,14 @@ fn system_language() -> &'static str {
 
 pub struct TrayText {
     pub show: &'static str,
+    pub button: &'static str,
     pub quit: &'static str,
 }
 
 pub fn tray(lang: &str) -> TrayText {
     if lang == "fr" {
-        TrayText { show: "Ouvrir Speaking To Me", quit: "Quitter" }
+        TrayText { show: "Ouvrir Speaking To Me", button: "Bouton micro flottant", quit: "Quitter" }
     } else {
-        TrayText { show: "Open Speaking To Me", quit: "Quit" }
+        TrayText { show: "Open Speaking To Me", button: "Floating microphone button", quit: "Quit" }
     }
 }

@@ -106,6 +106,15 @@ textarea.try { width: 100%; min-height: 90px; resize: vertical; line-height: 1.5
 h2.sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--glass-line); }
 .pill-note { font-weight: 500; opacity: 0.65; }
 
+/* Activation */
+.shortcut-row { margin: -4px 0 14px; flex-wrap: wrap; }
+.range-field > span em { font-style: normal; font-family: var(--mono); color: var(--accent); margin-left: 6px; }
+.range-field input[type="range"] { padding: 0; accent-color: var(--accent); }
+.button-options { margin: 0 0 8px 26px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.button-options .field { width: 100%; }
+.button-options .segmented { margin: 0; align-self: flex-start; }
+button.pulse { animation: pulse 1.2s infinite; }
+
 /* Dictionary */
 .segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--field); margin: 6px 0 10px; }
 .segmented button { border: 0; background: transparent; padding: 6px 14px; border-radius: 9px; }
@@ -141,10 +150,17 @@ h2.sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--glass-
 body.bubble-body, body.bubble-body #root { background: transparent; }
 .bubble-wrap { height: 100%; display: grid; place-items: center; }
 .bubble {
-  position: relative; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.18);
+  --size: 48px;
+  position: relative; width: var(--size); height: var(--size); border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(17, 22, 32, 0.88); color: #5eead4; display: grid; place-items: center;
-  cursor: pointer; padding: 0; transition: transform 120ms ease, background 120ms ease;
+  cursor: pointer; padding: 0; opacity: var(--rest-opacity, 0.5);
+  transition: transform 120ms ease, background 120ms ease, opacity 160ms ease;
 }
+.size-small .bubble { --size: 36px; }
+.size-large .bubble { --size: 64px; }
+.bubble:hover, .bubble.rec, .bubble.busy { opacity: 1; }
+.size-small .bubble svg { width: 17px; height: 17px; }
+.size-large .bubble svg { width: 28px; height: 28px; }
 button.bubble:hover:not(:disabled) { transform: scale(1.06); background: rgba(24, 32, 46, 0.95); }
 .bubble svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .bubble .ring {
