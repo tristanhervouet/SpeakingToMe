@@ -49,7 +49,17 @@ export interface DictationResult {
 export type Provider = "mistral" | "gemini";
 
 export const api = {
-  getSettings: () => invoke<Settings>("get_settings"),
+  /** The windows can load before the app state is ready: retry until it answers. */
+  getSettings: async (): Promise<Settings> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await invoke<Settings>("get_settings");
+      } catch (e) {
+        if (attempt >= 50) throw e;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  },
   setSettings: (settings: Settings) => invoke<Settings>("set_settings", { settings }),
   keyStatus: () => invoke<KeyStatus>("key_status"),
   setApiKey: (provider: Provider, key: string) => invoke<void>("set_api_key", { provider, key }),

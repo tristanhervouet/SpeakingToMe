@@ -31,8 +31,9 @@ export default function App() {
       setLanguage(s.language);
       applyTheme(s.appearance);
       setSettings(s);
+      // Asked once the app state is ready (see getSettings).
+      refreshKeys();
     });
-    refreshKeys();
     const un = listen<DictationResult>("dictation-result", (e) =>
       setEntries((list) => [{ ...e.payload, at: new Date() }, ...list].slice(0, 50)),
     );

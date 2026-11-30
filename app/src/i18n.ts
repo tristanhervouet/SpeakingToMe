@@ -268,7 +268,7 @@ export function setLanguage(setting: string) {
 
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
   let s: string = current[key] ?? en[key] ?? key;
-  for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
+  for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }
 
