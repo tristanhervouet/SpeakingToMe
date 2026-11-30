@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WindowEvent};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, STYLESTRUCT,
+    WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING,
     WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
     WS_THICKFRAME,
 };
@@ -26,6 +28,28 @@ fn window_size(size: &str) -> f64 {
 use crate::AppState;
 
 const LABEL: &str = "bubble";
+
+/// Frame styles that would give the window a title bar.
+const FRAME: u32 = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0;
+
+/// Keeps Windows from drawing a title bar over the button: the window
+/// library puts the frame styles back from time to time, and Windows then
+/// paints the caption when the button is hovered or clicked.
+unsafe extern "system" fn no_frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_STYLECHANGING if wp.0 as i32 == GWL_STYLE.0 => {
+                let s = &mut *(lp.0 as *mut STYLESTRUCT);
+                s.styleNew &= !FRAME;
+                DefSubclassProc(h, msg, wp, lp)
+            }
+            // -1: change the activation state without painting the frame.
+            WM_NCACTIVATE => DefSubclassProc(h, msg, wp, LPARAM(-1)),
+            WM_NCPAINT => LRESULT(0),
+            _ => DefSubclassProc(h, msg, wp, lp),
+        }
+    }
+}
 
 /// Counts moves, so only the last one of a drag is saved.
 static MOVES: AtomicU64 = AtomicU64::new(0);
@@ -49,8 +73,10 @@ pub fn setup(app: &AppHandle) {
             // Without these frame styles Windows allows a window narrower
             // than a title bar (it was forced to about 130 px wide).
             let style = GetWindowLongPtrW(h, GWL_STYLE);
-            let frame = (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as isize;
-            SetWindowLongPtrW(h, GWL_STYLE, style & !frame);
+            SetWindowLongPtrW(h, GWL_STYLE, style & !(FRAME as isize));
+            if !SetWindowSubclass(h, Some(no_frame_proc), 1, 0).as_bool() {
+                crate::log::write("bubble: subclass failed");
+            }
             // Make Windows drop the old frame, otherwise it can still paint
             // a title bar with the window title behind the button.
             let _ = SetWindowTextW(h, windows::core::w!(""));
