@@ -93,7 +93,7 @@ export default function Insights() {
 
       <section className="card">
         <h2>{t("stat_by_category")}</h2>
-        <ul className="bars">
+        <ul className="cat-bars">
           {stats.by_category.map(([cat, words]) => (
             <li key={cat}>
               <span className="bar-label">{t(`cat_${cat}` as Key)}</span>
