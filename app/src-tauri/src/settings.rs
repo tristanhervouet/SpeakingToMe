@@ -24,6 +24,12 @@ pub struct Settings {
     pub autostart: bool,
     /// True once the first-run setup is finished.
     pub onboarded: bool,
+    /// Double-tap the key for hands-free dictation.
+    pub hands_free: bool,
+    /// Show the floating microphone button.
+    pub floating_button: bool,
+    /// Last position of the floating button (physical pixels).
+    pub button_position: Option<(i32, i32)>,
 }
 
 impl Default for Settings {
@@ -38,6 +44,9 @@ impl Default for Settings {
             level: "clean".into(),
             autostart: false,
             onboarded: false,
+            hands_free: true,
+            floating_button: false,
+            button_position: None,
         }
     }
 }

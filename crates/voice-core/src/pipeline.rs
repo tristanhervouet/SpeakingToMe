@@ -68,6 +68,16 @@ impl Pipeline {
         }
     }
 
+    /// Opens the provider connections while the user is still speaking.
+    pub async fn warm(&self) {
+        match self {
+            Self::TwoStep { transcriber, rewriter } => {
+                tokio::join!(transcriber.warm(), rewriter.warm());
+            }
+            Self::GeminiOneShot(g) => g.warm_up().await,
+        }
+    }
+
     pub async fn run(&self, clip: &AudioClip, settings: &DictationSettings) -> Result<DictationResult> {
         let spec = settings.spec();
         match self {

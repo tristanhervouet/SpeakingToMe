@@ -6,12 +6,13 @@ use async_trait::async_trait;
 use base64::Engine;
 use serde_json::{Value, json};
 
-use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, check, http_client};
+use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, audio_timeout, check, http_client, warm_host};
 use crate::audio::AudioClip;
 use crate::prompt;
 use crate::{Error, Result};
 
 const PROVIDER: &str = "Gemini";
+const HOST: &str = "https://generativelanguage.googleapis.com/";
 
 pub struct Gemini {
     pub api_key: String,
@@ -43,6 +44,10 @@ impl Gemini {
 
     /// One `generateContent` call; returns the text of the first candidate.
     pub async fn generate(&self, system: &str, parts: Vec<Value>) -> Result<String> {
+        self.generate_within(system, parts, std::time::Duration::from_secs(25)).await
+    }
+
+    async fn generate_within(&self, system: &str, parts: Vec<Value>, timeout: std::time::Duration) -> Result<String> {
         let url = format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
             self.model
@@ -65,6 +70,7 @@ impl Gemini {
             .http
             .post(&url)
             .header("x-goog-api-key", &self.api_key)
+            .timeout(timeout)
             .json(&req)
             .send()
             .await?;
@@ -105,11 +111,16 @@ impl Gemini {
 
     /// Audio straight to final text, in one call.
     pub async fn dictate(&self, clip: &AudioClip, spec: &prompt::RewriteSpec) -> Result<String> {
-        self.generate(
+        self.generate_within(
             &prompt::one_shot_system(spec),
             vec![Self::audio_part(clip), json!({"text": "Write the dictated text."})],
+            audio_timeout(clip.duration_ms),
         )
         .await
+    }
+
+    pub async fn warm_up(&self) {
+        warm_host(&self.http, HOST).await;
     }
 }
 
@@ -126,19 +137,24 @@ impl Transcriber for Gemini {
             if !opts.vocabulary.is_empty() {
                 parts.push(json!({"text": format!("Vocabulary: {}", opts.vocabulary.join(", "))}));
             }
-            let text = self.generate("", parts).await?;
+            let text = self.generate_within("", parts, audio_timeout(clip.duration_ms)).await?;
             return Ok(Transcript { text: text.trim().to_string(), language: None });
         }
         let text = self
-            .generate(
+            .generate_within(
                 &prompt::transcribe_system(opts.language.as_deref(), &opts.vocabulary),
                 vec![Self::audio_part(clip), json!({"text": "Transcribe this audio."})],
+                audio_timeout(clip.duration_ms),
             )
             .await?;
         Ok(Transcript {
             text: text.trim().to_string(),
             language: None,
         })
+    }
+
+    async fn warm(&self) {
+        self.warm_up().await;
     }
 }
 
@@ -150,5 +166,9 @@ impl ChatModel for Gemini {
 
     async fn complete(&self, system: &str, user: &str) -> Result<String> {
         self.generate(system, vec![json!({"text": user})]).await
+    }
+
+    async fn warm(&self) {
+        self.warm_up().await;
     }
 }

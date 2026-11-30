@@ -16,4 +16,20 @@ pub enum Error {
     Audio(String),
 }
 
+impl Error {
+    /// Short code the interface turns into a sentence: E:network, E:quota...
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::MissingKey(_) => "E:no_key",
+            Self::Http(e) if e.is_timeout() => "E:timeout",
+            Self::Http(_) => "E:network",
+            Self::Api { status: 401 | 403, .. } => "E:bad_key",
+            Self::Api { status: 402 | 429, .. } => "E:quota",
+            Self::Api { status: 500.., .. } => "E:service",
+            Self::Api { .. } | Self::BadResponse(..) => "E:provider",
+            Self::Audio(_) => "E:audio",
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;

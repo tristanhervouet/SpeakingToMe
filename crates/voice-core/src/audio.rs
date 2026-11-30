@@ -47,6 +47,16 @@ impl AudioClip {
         Self::from_mono_16k(&resample(&mono, rate, TARGET_RATE))
     }
 
+    /// Captured audio with the silence before and after the speech removed.
+    /// `Ok(None)` when there is no speech at all.
+    pub fn from_capture_trimmed(interleaved: &[f32], channels: u16, rate: u32) -> Result<Option<Self>> {
+        let mono = resample(&downmix(interleaved, channels), rate, TARGET_RATE);
+        match speech_bounds(&mono) {
+            Some((start, end)) => Self::from_mono_16k(&mono[start..end]).map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// Any WAV file, converted to 16 kHz mono.
     pub fn from_wav_bytes(bytes: &[u8]) -> Result<Self> {
         let mut reader = hound::WavReader::new(Cursor::new(bytes)).map_err(audio_err)?;
@@ -110,6 +120,38 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
 }
 
 /// Peak level in [0, 1], used to warn about silent recordings.
+/// 20 ms frames at 16 kHz.
+const FRAME: usize = 320;
+/// Speech kept before and after the detected voice (in frames): 300 ms.
+const PAD_FRAMES: usize = 15;
+/// At least 120 ms of voice to count as speech.
+const MIN_SPEECH_FRAMES: usize = 6;
+
+fn rms(frame: &[f32]) -> f32 {
+    (frame.iter().map(|s| s * s).sum::<f32>() / frame.len().max(1) as f32).sqrt()
+}
+
+/// Simple energy voice detection on 16 kHz mono: returns the sample range
+/// that holds speech (with some margin), or `None` if it is all silence.
+/// The threshold adapts to the background noise of the microphone.
+pub fn speech_bounds(mono: &[f32]) -> Option<(usize, usize)> {
+    let levels: Vec<f32> = mono.chunks(FRAME).map(rms).collect();
+    if levels.is_empty() {
+        return None;
+    }
+    let mut sorted = levels.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let noise = sorted[sorted.len() / 5];
+    let threshold = (noise * 3.0).max(0.006);
+    let voiced: Vec<usize> = (0..levels.len()).filter(|&i| levels[i] > threshold).collect();
+    if voiced.len() < MIN_SPEECH_FRAMES {
+        return None;
+    }
+    let first = voiced[0].saturating_sub(PAD_FRAMES);
+    let last = (voiced[voiced.len() - 1] + 1 + PAD_FRAMES).min(levels.len());
+    Some((first * FRAME, (last * FRAME).min(mono.len())))
+}
+
 pub fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
 }
@@ -133,5 +175,31 @@ mod tests {
         assert_eq!(clip.duration_ms, 1000);
         let again = AudioClip::from_wav_bytes(&clip.wav).unwrap();
         assert_eq!(again.duration_ms, 1000);
+    }
+
+    /// 1 s of faint noise, 1 s of "voice" (a louder tone), 1 s of noise.
+    fn noisy_speech() -> Vec<f32> {
+        (0..48_000)
+            .map(|i| {
+                let noise = ((i * 7919 % 101) as f32 / 101.0 - 0.5) * 0.004;
+                let voice = if (16_000..32_000).contains(&i) { (i as f32 * 0.05).sin() * 0.2 } else { 0.0 };
+                noise + voice
+            })
+            .collect()
+    }
+
+    #[test]
+    fn trims_silence_around_speech() {
+        let (start, end) = speech_bounds(&noisy_speech()).unwrap();
+        // 300 ms of margin on each side of the voice.
+        assert!((11_000..=11_400).contains(&start), "start {start}");
+        assert!((36_600..=37_000).contains(&end), "end {end}");
+    }
+
+    #[test]
+    fn silence_is_not_speech() {
+        let quiet: Vec<f32> = noisy_speech().iter().enumerate().filter(|(i, _)| !(16_000..32_000).contains(i)).map(|(_, s)| *s).collect();
+        assert_eq!(speech_bounds(&quiet), None);
+        assert_eq!(speech_bounds(&[]), None);
     }
 }

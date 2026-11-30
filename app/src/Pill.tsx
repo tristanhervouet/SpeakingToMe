@@ -18,7 +18,7 @@ export default function Pill() {
     const refreshLanguage = () => api.getSettings().then((s) => setLanguage(s.language)).catch(() => {});
     refreshLanguage();
     const a = listen<DictationState>("dictation-state", (e) => {
-      if (e.payload.state === "listening") refreshLanguage();
+      if (e.payload.state === "listening" || e.payload.state === "handsfree") refreshLanguage();
       setState(e.payload);
     });
     const b = listen<number>("mic-level", (e) => {
@@ -35,7 +35,7 @@ export default function Pill() {
   return (
     <div className={`pill-wrap ${state.state}`}>
       <div className="pill">
-        {state.state === "listening" && (
+        {(state.state === "listening" || state.state === "handsfree") && (
           <>
             <span className="rec-dot" />
             <div className="bars">
@@ -45,7 +45,11 @@ export default function Pill() {
                 return <span key={i} style={{ height: `${h}px` }} />;
               })}
             </div>
-            <span className="pill-label">{t("listening")}</span>
+            <span className="pill-label">
+              {state.state === "handsfree" ? t("handsfree") : t("listening")}
+              {state.state === "handsfree" && <span className="pill-note"> · {t("esc_hint")}</span>}
+              {state.message === "mic_fallback" && <span className="pill-note"> · {t("mic_fallback")}</span>}
+            </span>
           </>
         )}
         {state.state === "processing" && (

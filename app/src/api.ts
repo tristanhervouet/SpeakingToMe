@@ -10,6 +10,9 @@ export interface Settings {
   level: string;
   autostart: boolean;
   onboarded: boolean;
+  hands_free: boolean;
+  floating_button: boolean;
+  button_position: [number, number] | null;
 }
 
 export interface KeyStatus {
@@ -30,7 +33,7 @@ export interface AppInfo {
 }
 
 export interface DictationState {
-  state: "idle" | "listening" | "processing" | "error";
+  state: "idle" | "listening" | "handsfree" | "processing" | "error";
   message: string;
 }
 
@@ -55,6 +58,7 @@ export const api = {
   micTestStart: (microphone: string) => invoke<string>("mic_test_start", { microphone }),
   micTestStop: () => invoke<void>("mic_test_stop"),
   appInfo: () => invoke<AppInfo>("app_info"),
+  toggleDictation: () => invoke<void>("toggle_dictation"),
 };
 
 export const KEY_URLS: Record<Provider, string> = {

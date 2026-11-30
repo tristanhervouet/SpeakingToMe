@@ -2,9 +2,9 @@
 
 Voice dictation for Windows (Android later): speak anywhere, get clean text typed into the app you are using.
 
-Status: **phase 1** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is.
+Status: **phase 2** — the Windows app dictates: hold Left Ctrl, speak, release, and the text is pasted where the cursor is. Double-tap for hands-free, Escape to cancel, optional floating button.
 
-## App (phase 1)
+## App
 
 ```powershell
 cd app
@@ -15,12 +15,15 @@ npm run tauri build    # installer in target/release/bundle/nsis
 
 - First run: API keys (checked with the provider, then encrypted with Windows DPAPI in `keys.bin`), microphone with a level meter, a try box.
 - Push-to-talk on Left Ctrl (or Right Ctrl, Right Alt): low-level keyboard hook; a dictation starts only if the key is held alone for 0.3 s. Other keys or mouse clicks while it is held cancel it, so Ctrl+C and Ctrl+click keep working. AltGr's fake Ctrl is ignored.
-- Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback.
-- Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard text is restored.
+- Hands-free: double-tap the key (or click the floating button), speak, tap again (or click) to finish. Escape cancels a recording or a dictation being written; it is swallowed only while a dictation runs. A forgotten recording stops after 10 minutes.
+- Pipeline: Voxtral Mini Transcribe 3 then Mistral Medium, with Gemini Flash (one call) as fallback. Silence before and after the speech is trimmed before sending; the connection to the provider is opened while the user speaks. Each request has a timeout that leaves time for the fallback.
+- Paste: the text goes to the clipboard (marked so clipboard managers such as WinPaste skip it), Ctrl+V is sent, then the previous clipboard content (all formats: text, images, files) is restored. If the target app runs as administrator, Windows blocks the paste: the text is left in the clipboard and the pill says so.
+- Floating button: non-activating, draggable, position saved; if a click takes the focus, it is given back to the previous app before pasting.
+- Tauri must not register for raw keyboard input (`device_event_filter(Always)`), otherwise Windows never calls the low-level keyboard hook.
 - The pill at the bottom of the screen never takes the focus (WS_EX_NOACTIVATE) and ignores the mouse.
 - No audio is written to disk. Settings: `%APPDATA%\com.speakingtome.app\settings.json`.
 
-Not yet: auto-update (needs a signing key and GitHub releases), dictionary and styles pages, history and statistics, toggle mode, floating button, restoring non-text clipboard content.
+Not yet: auto-update (needs a signing key and GitHub releases), dictionary and styles pages, history and statistics.
 
 ## Layout
 

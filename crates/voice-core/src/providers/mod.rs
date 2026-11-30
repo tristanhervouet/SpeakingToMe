@@ -27,12 +27,30 @@ pub struct Transcript {
 pub trait Transcriber: Send + Sync {
     fn name(&self) -> String;
     async fn transcribe(&self, clip: &AudioClip, opts: &TranscribeOptions) -> Result<Transcript>;
+    /// Opens the connection ahead of time (TLS handshake) while the user speaks.
+    async fn warm(&self) {}
 }
 
 #[async_trait]
 pub trait ChatModel: Send + Sync {
     fn name(&self) -> String;
     async fn complete(&self, system: &str, user: &str) -> Result<String>;
+    async fn warm(&self) {}
+}
+
+/// Time allowed for a request about `audio_ms` of speech: generous, but a
+/// stuck request must leave time for the fallback provider.
+pub fn audio_timeout(audio_ms: u64) -> std::time::Duration {
+    std::time::Duration::from_millis(12_000 + audio_ms / 2)
+}
+
+/// Any cheap request to the host, to open the connection; the answer is ignored.
+pub(crate) async fn warm_host(http: &reqwest::Client, url: &str) {
+    if let Ok(mut u) = reqwest::Url::parse(url) {
+        u.set_path("/");
+        u.set_query(None);
+        let _ = http.head(u).timeout(std::time::Duration::from_secs(5)).send().await;
+    }
 }
 
 pub(crate) fn http_client() -> reqwest::Client {

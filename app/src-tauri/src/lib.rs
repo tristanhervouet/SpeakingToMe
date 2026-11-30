@@ -1,4 +1,5 @@
 mod audio;
+mod bubble;
 mod dictation;
 mod hotkey;
 mod i18n;
@@ -45,8 +46,10 @@ fn get_settings(state: St) -> Settings {
 
 #[tauri::command]
 fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<Settings, String> {
-    let new = settings.sanitize();
+    let mut new = settings.sanitize();
     let old = state.settings.lock().unwrap().clone();
+    // Saved by the floating button itself, never by the interface.
+    new.button_position = old.button_position;
     if new.autostart != old.autostart {
         let al = app.autolaunch();
         let r = if new.autostart { al.enable() } else { al.disable() };
@@ -59,6 +62,9 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<Setting
     *state.settings.lock().unwrap() = new.clone();
     if new.language != old.language {
         apply_tray_language(&app);
+    }
+    if new.floating_button != old.floating_button {
+        bubble::apply(&app);
     }
     Ok(new)
 }
@@ -99,6 +105,15 @@ fn remove_api_key(state: St, provider: String) -> Result<(), String> {
     *state.keys.lock().unwrap() = keys;
     state.engine.reset_pipelines();
     Ok(())
+}
+
+/// Floating button click. The click may have taken the focus from the app
+/// the user was typing in: give it back at once.
+#[tauri::command]
+fn toggle_dictation(app: AppHandle) {
+    let ours: Vec<isize> = bubble::raw_hwnd(&app).into_iter().collect();
+    insert::refocus_target(&ours);
+    hotkey::inject(hotkey::HotkeyEvent::Toggle);
 }
 
 #[tauri::command]
@@ -184,6 +199,8 @@ pub fn run() {
             app.manage(state);
 
             pill::setup(app.handle());
+            bubble::setup(app.handle());
+            insert::start_focus_tracker();
             let (tx, rx) = std::sync::mpsc::channel();
             hotkey::start(&trigger, tx);
             dictation::run_loop(app.handle().clone(), rx);
@@ -237,6 +254,7 @@ pub fn run() {
             list_microphones,
             mic_test_start,
             mic_test_stop,
+            toggle_dictation,
             app_info
         ])
         .run(tauri::generate_context!())

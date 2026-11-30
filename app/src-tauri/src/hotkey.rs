@@ -3,7 +3,8 @@
 //!
 //! The key is never swallowed: Ctrl+C and friends keep working. If any other
 //! key or a mouse button is pressed while the trigger is held, the press is a
-//! shortcut, not a dictation, and the recording is cancelled.
+//! shortcut, not a dictation, and the recording is cancelled. Escape is
+//! swallowed only while a dictation is running, to cancel it.
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -25,6 +26,10 @@ pub enum HotkeyEvent {
     Cancelled,
     /// Trigger released. `clean` is false if it was part of a shortcut.
     Released { clean: bool },
+    /// Escape pressed while a dictation runs (see [`set_escape_active`]).
+    Escape,
+    /// Click on the floating button (sent by the interface, not the hook).
+    Toggle,
 }
 
 /// Put in `dwExtraInfo` of the keys we send ourselves (Ctrl+V), so the hook
@@ -35,6 +40,7 @@ pub const OWN_INPUT_MARK: usize = 0x5354_4D45;
 const VK_LCONTROL: u32 = 0xA2;
 const VK_RCONTROL: u32 = 0xA3;
 const VK_RMENU: u32 = 0xA5;
+const VK_ESCAPE: u32 = 0x1B;
 /// AltGr sends a fake Left Ctrl with this scan code before Right Alt.
 const ALTGR_FAKE_CTRL_SCAN: u32 = 0x21D;
 
@@ -42,6 +48,19 @@ static SENDER: OnceLock<Sender<HotkeyEvent>> = OnceLock::new();
 static TRIGGER: AtomicU32 = AtomicU32::new(VK_LCONTROL);
 static HELD: AtomicBool = AtomicBool::new(false);
 static OTHER: AtomicBool = AtomicBool::new(false);
+/// True while a dictation runs: Escape then cancels it instead of reaching the app.
+static ESCAPE_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The key-up of a swallowed Escape is swallowed too.
+static ESCAPE_EATEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_escape_active(on: bool) {
+    ESCAPE_ACTIVE.store(on, Ordering::Relaxed);
+}
+
+/// Lets the interface feed events (floating button) into the same queue.
+pub fn inject(e: HotkeyEvent) {
+    send(e);
+}
 
 pub fn vk_for(trigger: &str) -> u32 {
     match trigger {
@@ -68,10 +87,21 @@ fn mark_other() {
     }
 }
 
-/// Pure decision logic, kept apart from the hook for tests.
-fn on_key(vk: u32, scan: u32, down: bool) {
+/// Pure decision logic, kept apart from the hook for tests. Returns true
+/// when the key must be swallowed.
+fn on_key(vk: u32, scan: u32, down: bool) -> bool {
     if scan == ALTGR_FAKE_CTRL_SCAN {
-        return;
+        return false;
+    }
+    if vk == VK_ESCAPE {
+        if down && ESCAPE_ACTIVE.load(Ordering::Relaxed) {
+            ESCAPE_EATEN.store(true, Ordering::Relaxed);
+            send(HotkeyEvent::Escape);
+            return true;
+        }
+        if !down && ESCAPE_EATEN.swap(false, Ordering::Relaxed) {
+            return true;
+        }
     }
     if vk == TRIGGER.load(Ordering::Relaxed) {
         if down {
@@ -85,6 +115,7 @@ fn on_key(vk: u32, scan: u32, down: bool) {
     } else if down {
         mark_other();
     }
+    false
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -96,10 +127,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             if k.vkCode == TRIGGER.load(Ordering::Relaxed) && !matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN if HELD.load(Ordering::Relaxed)) {
                 crate::log!("trigger key {} (flags {:#x}, scan {:#x})", if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN) { "down" } else { "up" }, k.flags.0, k.scanCode);
             }
-            match msg {
+            let swallow = match msg {
                 WM_KEYDOWN | WM_SYSKEYDOWN => on_key(k.vkCode, k.scanCode, true),
                 WM_KEYUP | WM_SYSKEYUP => on_key(k.vkCode, k.scanCode, false),
-                _ => {}
+                _ => false,
+            };
+            if swallow {
+                return LRESULT(1);
             }
         }
     }
@@ -179,5 +213,15 @@ mod tests {
         on_key(VK_RCONTROL, 0x1D, true);
         on_key(VK_RCONTROL, 0x1D, false);
         assert!(drain().is_empty());
+
+        // Escape passes through normally, and is swallowed during a dictation.
+        assert!(!on_key(VK_ESCAPE, 0x01, true));
+        assert!(!on_key(VK_ESCAPE, 0x01, false));
+        assert!(drain().is_empty());
+        set_escape_active(true);
+        assert!(on_key(VK_ESCAPE, 0x01, true));
+        set_escape_active(false);
+        assert!(on_key(VK_ESCAPE, 0x01, false));
+        assert_eq!(drain(), [HotkeyEvent::Escape]);
     }
 }

@@ -4,11 +4,15 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/geist-mono";
 import "./styles.css";
 import App from "./App";
+import Bubble from "./Bubble";
 import Pill from "./Pill";
 
-// The pill window loads the same page with #pill.
-const isPill = window.location.hash === "#pill";
+// The pill and the floating button load the same page with #pill / #bubble.
+const view = window.location.hash;
+const Root = view === "#pill" ? Pill : view === "#bubble" ? Bubble : App;
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>{isPill ? <Pill /> : <App />}</React.StrictMode>,
+  <React.StrictMode>
+    <Root />
+  </React.StrictMode>,
 );

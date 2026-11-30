@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use reqwest::multipart::{Form, Part};
 use serde_json::{Value, json};
 
-use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, check, http_client};
+use super::{ChatModel, TranscribeOptions, Transcriber, Transcript, audio_timeout, check, http_client, warm_host};
 use crate::audio::AudioClip;
 use crate::{Error, Result};
 
@@ -104,6 +104,7 @@ impl Transcriber for OpenAiTranscriber {
             .http
             .post(&self.url)
             .bearer_auth(&self.api_key)
+            .timeout(audio_timeout(clip.duration_ms))
             .multipart(form)
             .send()
             .await?;
@@ -115,6 +116,10 @@ impl Transcriber for OpenAiTranscriber {
             .to_string();
         let language = body["language"].as_str().map(str::to_string);
         Ok(Transcript { text, language })
+    }
+
+    async fn warm(&self) {
+        warm_host(&self.http, &self.url).await;
     }
 }
 
@@ -227,6 +232,7 @@ impl ChatModel for OpenAiChat {
             .http
             .post(&self.url)
             .bearer_auth(&self.api_key)
+            .timeout(std::time::Duration::from_secs(20))
             .json(&req)
             .send()
             .await?;
@@ -239,5 +245,9 @@ impl ChatModel for OpenAiChat {
             None => text,
         };
         Ok(text)
+    }
+
+    async fn warm(&self) {
+        warm_host(&self.http, &self.url).await;
     }
 }

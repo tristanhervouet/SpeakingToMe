@@ -100,7 +100,30 @@ textarea.try { width: 100%; min-height: 90px; resize: vertical; line-height: 1.5
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field > span { font-weight: 600; }
 .check { display: flex; gap: 10px; align-items: center; cursor: pointer; }
-.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.check { align-items: flex-start; margin-bottom: 12px; }
+.check input { width: 16px; height: 16px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.hint.block { display: block; margin-top: 2px; }
+h2.sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--glass-line); }
+.pill-note { font-weight: 500; opacity: 0.65; }
+
+/* Floating button (its own transparent window) */
+body.bubble-body, body.bubble-body #root { background: transparent; }
+.bubble-wrap { height: 100%; display: grid; place-items: center; }
+.bubble {
+  position: relative; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(17, 22, 32, 0.88); color: #5eead4; display: grid; place-items: center;
+  cursor: pointer; padding: 0; transition: transform 120ms ease, background 120ms ease;
+}
+button.bubble:hover:not(:disabled) { transform: scale(1.06); background: rgba(24, 32, 46, 0.95); }
+.bubble svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.bubble .ring {
+  position: absolute; inset: -4px; border-radius: 50%; border: 3px solid #f87171; opacity: 0;
+  transition: transform 70ms linear, opacity 120ms;
+}
+button.bubble.rec, button.bubble.rec:hover:not(:disabled) { color: #fecaca; background: rgba(127, 29, 29, 0.92); }
+.bubble.rec .ring { opacity: 0.85; }
+.bubble.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
   background: var(--glass-strong); border: 1px solid var(--glass-line); backdrop-filter: blur(16px);
@@ -133,6 +156,6 @@ body.pill-body, body.pill-body #root { background: transparent; }
 .dots span { width: 6px; height: 6px; border-radius: 50%; background: #5eead4; animation: bounce 0.9s infinite; }
 .dots span:nth-child(2) { animation-delay: 0.15s; }
 .dots span:nth-child(3) { animation-delay: 0.3s; }
-.pill-label.err { color: #fca5a5; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-label.err { color: #fca5a5; max-width: 270px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @keyframes bounce { 0%, 100% { transform: translateY(0); opacity: 0.6; } 50% { transform: translateY(-4px); opacity: 1; } }

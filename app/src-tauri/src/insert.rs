@@ -1,10 +1,116 @@
 //! Types the final text into the active app: clipboard + Ctrl+V, then the
-//! previous clipboard text is put back.
+//! previous clipboard content (text, images, files...) is put back.
 
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+};
+
+/// Last active window of another app: where the text must go if one of our
+/// windows (the floating button) took the focus.
+static TARGET: AtomicIsize = AtomicIsize::new(0);
+
+fn window_pid(h: HWND) -> u32 {
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(h, Some(&mut pid));
+    }
+    pid
+}
+
+/// Polls the foreground window and remembers the last one of another app.
+pub fn start_focus_tracker() {
+    let own = std::process::id();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(150));
+            let h = unsafe { GetForegroundWindow() };
+            if h.is_invalid() || window_pid(h) == own {
+                continue;
+            }
+            let mut buf = [0u16; 64];
+            let n = unsafe { GetClassNameW(h, &mut buf) } as usize;
+            let class = String::from_utf16_lossy(&buf[..n.min(64)]);
+            // Taskbar and desktop: nowhere to type.
+            if ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"].contains(&class.as_str()) {
+                continue;
+            }
+            TARGET.store(h.0 as isize, Ordering::Relaxed);
+        }
+    });
+}
+
+/// If one of `ours` (floating button) has the focus, gives it back to the app
+/// the user was typing in.
+pub fn refocus_target(ours: &[isize]) {
+    let fg = unsafe { GetForegroundWindow() };
+    if !ours.contains(&(fg.0 as isize)) {
+        return;
+    }
+    let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
+    unsafe {
+        if !target.is_invalid() && IsWindow(Some(target)).as_bool() {
+            let _ = SetForegroundWindow(target);
+            std::thread::sleep(Duration::from_millis(120));
+        }
+    }
+}
 
 /// Clipboard managers (WinPaste included) skip content carrying this format.
 const EXCLUDE_FORMAT: &str = "ExcludeClipboardContentFromMonitorProcessing";
+/// Larger clipboards are not saved (the text is still pasted).
+const MAX_SNAPSHOT: usize = 64 * 1024 * 1024;
+
+/// Formats that hold a GDI handle instead of memory, or that Windows derives
+/// from another format by itself: they are not copied.
+const SKIPPED_FORMATS: [u32; 11] = [
+    1,    // CF_TEXT (derived from CF_UNICODETEXT)
+    2,    // CF_BITMAP (derived from CF_DIB)
+    3,    // CF_METAFILEPICT
+    7,    // CF_OEMTEXT
+    9,    // CF_PALETTE
+    14,   // CF_ENHMETAFILE
+    16,   // CF_LOCALE
+    0x80, // CF_OWNERDISPLAY
+    0x82, // CF_DSPBITMAP
+    0x83, // CF_DSPMETAFILEPICT
+    0x8E, // CF_DSPENHMETAFILE
+];
+
+/// What the clipboard held before the dictation, format by format.
+struct Snapshot(Vec<(u32, Vec<u8>)>);
+
+fn snapshot() -> Option<Snapshot> {
+    let _clip = clipboard_win::Clipboard::new_attempts(10).ok()?;
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for format in clipboard_win::raw::EnumFormats::new() {
+        if SKIPPED_FORMATS.contains(&format) {
+            continue;
+        }
+        let mut data = Vec::new();
+        if clipboard_win::raw::get_vec(format, &mut data).is_ok() {
+            total += data.len();
+            if total > MAX_SNAPSHOT {
+                crate::log!("clipboard too large to save ({total} bytes)");
+                return None;
+            }
+            out.push((format, data));
+        }
+    }
+    Some(Snapshot(out))
+}
+
+fn restore(snap: &Snapshot) {
+    let Ok(_clip) = clipboard_win::Clipboard::new_attempts(10) else { return };
+    let _ = clipboard_win::raw::empty();
+    for (format, data) in &snap.0 {
+        let _ = clipboard_win::raw::set_without_clear(*format, data);
+    }
+}
 
 fn set_clipboard_text(text: &str) -> Result<(), String> {
     let _clip = clipboard_win::Clipboard::new_attempts(10).map_err(|e| format!("E:clipboard:{e}"))?;
@@ -38,15 +144,61 @@ fn send_ctrl_v() {
     }
 }
 
+/// True if the process runs as administrator.
+fn is_elevated(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut token = HANDLE::default();
+        let mut elevated = false;
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token).is_ok() {
+            let mut info = TOKEN_ELEVATION::default();
+            let mut len = 0u32;
+            if GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut info as *mut _ as *mut _),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut len,
+            )
+            .is_ok()
+            {
+                elevated = info.TokenIsElevated != 0;
+            }
+            let _ = CloseHandle(token);
+        } else {
+            // An administrator process whose token we may not read.
+            elevated = true;
+        }
+        let _ = CloseHandle(process);
+        elevated
+    }
+}
+
+/// Windows blocks simulated keys sent to an administrator app from a normal one.
+fn target_blocks_input() -> bool {
+    let pid = window_pid(unsafe { GetForegroundWindow() });
+    pid != 0 && pid != std::process::id() && is_elevated(pid) && !is_elevated(std::process::id())
+}
+
 /// Pastes `text` into the focused window. Blocks for about half a second.
-pub fn paste(text: &str) -> Result<(), String> {
-    let previous = clipboard_win::get_clipboard_string().ok();
+/// If the paste cannot happen, the text stays in the clipboard and an error
+/// code says so. `ours`: our windows that must not receive the text.
+pub fn paste(text: &str, ours: &[isize]) -> Result<(), String> {
+    refocus_target(ours);
+    if target_blocks_input() {
+        set_clipboard_text(text)?;
+        return Err("E:elevated".into());
+    }
+    let previous = snapshot();
     set_clipboard_text(text)?;
     send_ctrl_v();
     // The target app reads the clipboard asynchronously: wait before restoring.
     std::thread::sleep(Duration::from_millis(450));
     if let Some(prev) = previous {
-        let _ = set_clipboard_text(&prev);
+        restore(&prev);
     }
     Ok(())
 }

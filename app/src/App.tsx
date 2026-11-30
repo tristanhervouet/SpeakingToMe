@@ -92,6 +92,7 @@ export default function App() {
             keys={keys}
             entries={entries}
             triggerLabel={triggerLabel}
+            handsFree={settings.hands_free}
             openSettings={() => setPage("settings")}
           />
         ) : (
@@ -106,11 +107,13 @@ function Home({
   keys,
   entries,
   triggerLabel,
+  handsFree,
   openSettings,
 }: {
   keys: KeyStatus;
   entries: Entry[];
   triggerLabel: string;
+  handsFree: boolean;
   openSettings: () => void;
 }) {
   const ready = keys.mistral || keys.gemini;
@@ -122,6 +125,7 @@ function Home({
           <div>
             <h1>{t("ready_title")}</h1>
             <p>{t("ready_text", { key: triggerLabel })}</p>
+            {handsFree && <p className="muted">{t("ready_handsfree", { key: triggerLabel })}</p>}
           </div>
         </section>
       ) : (
@@ -307,7 +311,7 @@ function SettingsPage({
   return (
     <div className="page">
       <section className="card">
-        <h2>{t("s_dictation")}</h2>
+        <h2>{t("s_activation")}</h2>
         <label className="field">
           <span>{t("trigger")}</span>
           {select(
@@ -316,6 +320,25 @@ function SettingsPage({
           )}
           <small className="hint">{t("trigger_hint")}</small>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={settings.hands_free} onChange={(e) => set("hands_free", e.target.checked)} />
+          <span>
+            {t("hands_free_opt")}
+            <small className="hint block">{t("hands_free_hint")}</small>
+          </span>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.floating_button}
+            onChange={(e) => set("floating_button", e.target.checked)}
+          />
+          <span>
+            {t("floating_opt")}
+            <small className="hint block">{t("floating_hint")}</small>
+          </span>
+        </label>
+        <h2 className="sub">{t("s_dictation")}</h2>
         <label className="field">
           <span>{t("dict_lang")}</span>
           {select("dictation_language", [
