@@ -18,14 +18,45 @@ fn system_language() -> &'static str {
 
 pub struct TrayText {
     pub show: &'static str,
+    pub language: &'static str,
     pub button: &'static str,
     pub quit: &'static str,
 }
 
 pub fn tray(lang: &str) -> TrayText {
     if lang == "fr" {
-        TrayText { show: "Ouvrir Speaking To Me", button: "Bouton micro flottant", quit: "Quitter" }
+        TrayText {
+            show: "Ouvrir Speaking To Me",
+            language: "Langue de dictée",
+            button: "Bouton micro flottant",
+            quit: "Quitter",
+        }
     } else {
-        TrayText { show: "Open Speaking To Me", button: "Floating microphone button", quit: "Quit" }
+        TrayText {
+            show: "Open Speaking To Me",
+            language: "Dictation language",
+            button: "Floating microphone button",
+            quit: "Quit",
+        }
     }
+}
+
+/// Name of a dictation language for the tray menu.
+pub fn language_name(code: &str, ui: &str) -> String {
+    let name = match code {
+        "auto" => return if ui == "fr" { "Détection automatique".into() } else { "Detect automatically".into() },
+        "fr" => "Français",
+        "en" => "English",
+        "es" => "Español",
+        "de" => "Deutsch",
+        "it" => "Italiano",
+        "pt" => "Português",
+        "nl" => "Nederlands",
+        "pl" => "Polski",
+        "ja" => "日本語",
+        "zh" => "中文",
+        "ar" => "العربية",
+        other => other,
+    };
+    name.to_string()
 }

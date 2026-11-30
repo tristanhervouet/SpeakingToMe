@@ -13,12 +13,16 @@ export default function Bubble() {
   const [level, setLevel] = useState(0);
   const press = useRef<{ x: number; y: number } | null>(null);
   const [look, setLook] = useState({ size: "medium", opacity: 50 });
+  const [lang, setLang] = useState("auto");
+  const [showLang, setShowLang] = useState(false);
+  const langTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     document.body.classList.add("bubble-body");
     const apply = (s: Settings) => {
       setLanguage(s.language);
       setLook({ size: s.button_size, opacity: s.button_opacity });
+      setLang(s.dictation_language);
     };
     api.getSettings().then(apply).catch(() => {});
     const c = listen<Settings>("settings-changed", (e) => apply(e.payload));
@@ -50,6 +54,17 @@ export default function Bubble() {
     }
   }
 
+  async function nextLanguage(e: React.MouseEvent) {
+    e.stopPropagation();
+    press.current = null;
+    const l = await api.cycleLanguage().catch(() => lang);
+    setLang(l);
+    // Keep the label visible a moment after a change.
+    setShowLang(true);
+    window.clearTimeout(langTimer.current);
+    langTimer.current = window.setTimeout(() => setShowLang(false), 1800);
+  }
+
   const recording = state === "listening" || state === "handsfree";
   const busy = state === "processing";
   const scale = 1 + Math.min(0.35, Math.sqrt(level) * 0.6);
@@ -67,6 +82,14 @@ export default function Bubble() {
         onMouseLeave={() => (press.current = null)}
       >
         <span className="ring" style={{ transform: `scale(${recording ? scale : 1})` }} />
+        <span
+          className={`lang-chip ${lang !== "auto" || showLang ? "shown" : ""}`}
+          title={t("lang_chip_tip")}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={nextLanguage}
+        >
+          {lang === "auto" ? t("lang_auto_short") : lang.toUpperCase()}
+        </span>
         {busy ? (
           <svg viewBox="0 0 24 24">
             <path d="M12 3a9 9 0 1 0 9 9" />

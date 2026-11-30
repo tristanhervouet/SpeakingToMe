@@ -40,6 +40,7 @@ export interface Settings {
   custom_shortcut: Shortcut | null;
   hold_ms: number;
   dictation_language: string;
+  favorite_languages: string[];
   style: string;
   level: string;
   styles: Record<string, CategoryStyle>;
@@ -136,6 +137,7 @@ export const api = {
   micTestStop: () => invoke<void>("mic_test_stop"),
   appInfo: () => invoke<AppInfo>("app_info"),
   toggleDictation: () => invoke<void>("toggle_dictation"),
+  cycleLanguage: () => invoke<string>("cycle_language"),
   captureShortcut: () => invoke<Shortcut | null>("capture_shortcut"),
   resetButtonPosition: () => invoke<void>("reset_button_position"),
   dictList: () => invoke<DictEntry[]>("dict_list"),

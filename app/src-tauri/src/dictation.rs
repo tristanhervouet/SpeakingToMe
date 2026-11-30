@@ -28,7 +28,7 @@ use crate::{AppState, bubble, insert, pill};
 /// Two short taps closer than this start hands-free dictation.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// A forgotten hands-free dictation stops by itself.
-const MAX_RECORDING: Duration = Duration::from_secs(10 * 60);
+const MAX_RECORDING: Duration = Duration::from_secs(60);
 
 pub const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
 pub const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";

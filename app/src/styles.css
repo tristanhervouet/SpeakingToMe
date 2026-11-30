@@ -200,6 +200,15 @@ body.bubble-body, body.bubble-body #root { background: transparent; }
 .size-small .bubble { --size: 36px; }
 .size-large .bubble { --size: 64px; }
 .bubble:hover, .bubble.rec, .bubble.busy { opacity: 1; }
+.lang-chip {
+  position: absolute; right: -6px; bottom: -4px; min-width: 18px; height: 15px; padding: 0 4px;
+  border-radius: 8px; background: #0f766e; color: #fff; font: 700 8.5px/15px var(--font); letter-spacing: 0.02em;
+  text-transform: uppercase; text-align: center; border: 1px solid rgba(255, 255, 255, 0.35);
+  opacity: 0; transition: opacity 140ms; cursor: pointer;
+}
+.bubble:hover .lang-chip, .lang-chip.shown { opacity: 1; }
+.lang-chip:hover { background: #14b8a6; }
+.size-small .lang-chip { right: -8px; bottom: -6px; }
 .size-small .bubble svg { width: 17px; height: 17px; }
 .size-large .bubble svg { width: 28px; height: 28px; }
 button.bubble:hover:not(:disabled) { transform: scale(1.06); background: rgba(24, 32, 46, 0.95); }
@@ -247,3 +256,10 @@ body.pill-body, body.pill-body #root { background: transparent; }
 .pill-label.err { color: #fca5a5; max-width: 270px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @keyframes bounce { 0%, 100% { transform: translateY(0); opacity: 0.6; } 50% { transform: translateY(-4px); opacity: 1; } }
+.lang-favs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lang-fav {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; cursor: pointer;
+  background: var(--field); border: 1px solid var(--glass-line); font-size: 12.5px;
+}
+.lang-fav.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.lang-fav input { display: none; }

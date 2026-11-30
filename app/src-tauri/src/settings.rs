@@ -34,6 +34,8 @@ pub struct Settings {
     pub hold_ms: u32,
     /// Language spoken: auto, or an ISO 639-1 code (fr, en, es...).
     pub dictation_language: String,
+    /// Languages offered by the quick switch (floating button, tray menu).
+    pub favorite_languages: Vec<String>,
     /// Before per-app styles: kept to seed the "other" category.
     pub style: String,
     pub level: String,
@@ -66,6 +68,7 @@ impl Default for Settings {
             custom_shortcut: None,
             hold_ms: 300,
             dictation_language: "auto".into(),
+            favorite_languages: vec!["auto".into(), "fr".into(), "en".into()],
             style: "formal".into(),
             level: "clean".into(),
             styles: BTreeMap::new(),
@@ -102,6 +105,13 @@ impl Settings {
         }
     }
 
+    /// The next favourite language after the current one.
+    pub fn next_language(&self) -> String {
+        let favs = &self.favorite_languages;
+        let i = favs.iter().position(|l| *l == self.dictation_language).unwrap_or(0);
+        favs.get((i + 1) % favs.len().max(1)).cloned().unwrap_or_else(|| "auto".into())
+    }
+
     /// The shortcut that starts a dictation.
     pub fn shortcut(&self) -> Shortcut {
         match self.trigger.as_str() {
@@ -133,6 +143,21 @@ impl Settings {
         self.button_opacity = self.button_opacity.clamp(15, 100);
         keep(&mut self.history, &["off", "7", "30", "365", "forever"], "forever");
         keep(&mut self.dictation_language, &DICTATION_LANGUAGES, "auto");
+        let mut favs: Vec<String> = Vec::new();
+        for l in &self.favorite_languages {
+            if DICTATION_LANGUAGES.contains(&l.as_str()) && !favs.contains(l) {
+                favs.push(l.clone());
+            }
+        }
+        if favs.is_empty() {
+            favs = vec!["auto".into(), "fr".into(), "en".into()];
+        }
+        // The current language is always reachable from the quick switch.
+        if !favs.contains(&self.dictation_language) {
+            favs.push(self.dictation_language.clone());
+        }
+        favs.sort_by_key(|l| DICTATION_LANGUAGES.iter().position(|x| x == l));
+        self.favorite_languages = favs;
         keep(&mut self.style, &["formal", "casual", "very-casual"], "formal");
         keep(&mut self.level, &["raw", "clean", "rewrite"], "clean");
         self.styles.retain(|k, _| CATEGORIES.contains(&k.as_str()));

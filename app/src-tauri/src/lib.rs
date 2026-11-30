@@ -11,15 +11,14 @@ mod log;
 mod pill;
 mod secrets;
 mod settings;
+mod tray;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use settings::Settings;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
 
 pub struct AppState {
@@ -137,12 +136,6 @@ fn app_set_category(state: St, exe: String, category: String) -> Result<(), Stri
     db::app_set_category(&state.db.lock().unwrap(), &exe, &category).map_err(db_err)
 }
 
-struct TrayItems {
-    show: MenuItem<Wry>,
-    button: CheckMenuItem<Wry>,
-    quit: MenuItem<Wry>,
-}
-
 type St<'a> = State<'a, Arc<AppState>>;
 
 #[tauri::command]
@@ -156,7 +149,7 @@ fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> 
 }
 
 /// Saves new settings and applies what changed; every window is told.
-fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
+pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
     let state = app.state::<Arc<AppState>>();
     let mut new = settings.sanitize();
     let old = state.settings.lock().unwrap().clone();
@@ -172,9 +165,7 @@ fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, Strin
     }
     new.save(&state.settings_path()).map_err(|e| e.to_string())?;
     *state.settings.lock().unwrap() = new.clone();
-    if new.language != old.language {
-        apply_tray_language(app);
-    }
+
     if new.history != old.history {
         let (keep, days) = new.history_days();
         let conn = state.db.lock().unwrap();
@@ -183,8 +174,12 @@ fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Settings, Strin
     if new.floating_button != old.floating_button || new.button_size != old.button_size {
         bubble::apply(app);
     }
-    if let Some(items) = app.try_state::<TrayItems>() {
-        let _ = items.button.set_checked(new.floating_button);
+    if new.language != old.language
+        || new.floating_button != old.floating_button
+        || new.dictation_language != old.dictation_language
+        || new.favorite_languages != old.favorite_languages
+    {
+        tray::refresh(app);
     }
     let _ = app.emit("settings-changed", &new);
     Ok(new)
@@ -297,17 +292,15 @@ fn app_info(app: AppHandle) -> AppInfo {
     }
 }
 
-fn apply_tray_language(app: &AppHandle) {
-    let lang = i18n::resolve(&app.state::<Arc<AppState>>().settings.lock().unwrap().language);
-    let t = i18n::tray(lang);
-    if let Some(items) = app.try_state::<TrayItems>() {
-        let _ = items.show.set_text(t.show);
-        let _ = items.button.set_text(t.button);
-        let _ = items.quit.set_text(t.quit);
-    }
+/// Quick language switch (floating button): moves to the next favourite.
+#[tauri::command]
+fn cycle_language(app: AppHandle) -> Result<String, String> {
+    let mut s = app.state::<Arc<AppState>>().settings.lock().unwrap().clone();
+    s.dictation_language = s.next_language();
+    Ok(apply_settings(&app, s)?.dictation_language)
 }
 
-fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -342,8 +335,6 @@ pub fn run() {
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;
             let shortcut = settings.shortcut();
-            let button_on = settings.floating_button;
-            let lang = i18n::resolve(&settings.language);
             let state = Arc::new(AppState {
                 dir,
                 db: Mutex::new(conn),
@@ -361,35 +352,7 @@ pub fn run() {
             hotkey::start(&shortcut, tx);
             dictation::run_loop(app.handle().clone(), rx);
 
-            let t = i18n::tray(lang);
-            let show = MenuItem::with_id(app, "show", t.show, true, None::<&str>)?;
-            let button = CheckMenuItem::with_id(app, "button", t.button, true, button_on, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", t.quit, true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &button, &quit])?;
-            app.manage(TrayItems { show, button, quit });
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Speaking To Me")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => show_main(app),
-                    "button" => {
-                        let mut s = app.state::<Arc<AppState>>().settings.lock().unwrap().clone();
-                        s.floating_button = !s.floating_button;
-                        let _ = apply_settings(app, s);
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } =
-                        event
-                    {
-                        show_main(tray.app_handle());
-                    }
-                })
-                .build(app)?;
+            tray::create(app.handle())?;
 
             if let Some(w) = app.get_webview_window("main") {
                 let win = w.clone();
@@ -417,6 +380,7 @@ pub fn run() {
             mic_test_start,
             mic_test_stop,
             toggle_dictation,
+            cycle_language,
             restart_app,
             capture_shortcut,
             reset_button_position,

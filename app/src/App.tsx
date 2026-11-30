@@ -313,6 +313,29 @@ function SettingsPage({
             ...Object.entries(SPOKEN),
           ])}
         </label>
+        <div className="field">
+          <span>{t("fav_langs")}</span>
+          <div className="lang-favs">
+            {[["auto", t("lang_auto_short")] as [string, string], ...Object.entries(SPOKEN)].map(([code, name]) => (
+              <label key={code} className={`lang-fav ${settings.favorite_languages.includes(code) ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={settings.favorite_languages.includes(code)}
+                  onChange={(e) =>
+                    set(
+                      "favorite_languages",
+                      e.target.checked
+                        ? [...settings.favorite_languages, code]
+                        : settings.favorite_languages.filter((l) => l !== code),
+                    )
+                  }
+                />
+                {name}
+              </label>
+            ))}
+          </div>
+          <small className="hint">{t("fav_langs_hint")}</small>
+        </div>
       </section>
 
       <section className="card">
