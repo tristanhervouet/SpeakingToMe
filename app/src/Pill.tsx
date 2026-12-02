@@ -25,9 +25,18 @@ export default function Pill() {
       tick.current += 1;
       setLevel(e.payload);
     });
+    // Each show is pinged: answering tells the app this page is alive.
+    const c = listen<number>("pill-ping", (e) => {
+      api.pillAnswer(e.payload).catch(() => {});
+    });
+    // After a reload, pick up the dictation already under way.
+    a.then(() => api.pillState())
+      .then(setState)
+      .catch(() => {});
     return () => {
       a.then((f) => f());
       b.then((f) => f());
+      c.then((f) => f());
     };
   }, []);
 

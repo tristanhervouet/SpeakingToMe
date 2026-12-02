@@ -192,8 +192,17 @@ fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
     }
 }
 
+/// The last state sent, for a pill page that has just (re)loaded.
+static LAST_STATE: Mutex<Option<StateEvent>> = Mutex::new(None);
+
+pub fn current_state() -> StateEvent {
+    LAST_STATE.lock().unwrap().clone().unwrap_or(StateEvent { state: "idle", message: String::new() })
+}
+
 fn emit_state(app: &AppHandle, state: &'static str, message: impl Into<String>) {
-    let _ = app.emit("dictation-state", StateEvent { state, message: message.into() });
+    let event = StateEvent { state, message: message.into() };
+    *LAST_STATE.lock().unwrap() = Some(event.clone());
+    let _ = app.emit("dictation-state", event);
 }
 
 fn go_idle(app: &AppHandle, engine: &Engine) {

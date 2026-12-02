@@ -274,6 +274,18 @@ fn toggle_dictation(app: AppHandle) {
     hotkey::inject(hotkey::HotkeyEvent::Toggle);
 }
 
+/// State for the pill page when it (re)loads.
+#[tauri::command]
+fn pill_state() -> dictation::StateEvent {
+    dictation::current_state()
+}
+
+/// The pill page answers each show, proving it is alive.
+#[tauri::command]
+fn pill_answer(n: u64) {
+    pill::answered(n);
+}
+
 #[tauri::command]
 fn list_microphones() -> audio::Microphones {
     audio::list()
@@ -402,6 +414,8 @@ pub fn run() {
             mic_test_start,
             mic_test_stop,
             toggle_dictation,
+            pill_state,
+            pill_answer,
             cycle_language,
             sync::sync_status,
             sync::sync_enable,
