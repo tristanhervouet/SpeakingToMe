@@ -313,6 +313,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
+fn over_our_window(pt: windows::Win32::Foundation::POINT) -> bool {
+    let h = unsafe { WindowFromPoint(pt) };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    pid == std::process::id()
+}
+
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
@@ -323,18 +330,19 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             WM_MBUTTONDOWN => on_key(VK_MBUTTON, 0, true),
             WM_MBUTTONUP => on_key(VK_MBUTTON, 0, false),
             WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
-                // A click elsewhere than on our floating button moves the cursor.
-                let h = unsafe { WindowFromPoint(m.pt) };
-                let mut pid = 0u32;
-                unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-                if pid != std::process::id() {
+                // A click elsewhere than on our windows (floating button,
+                // microphone menu) moves the cursor, and cancels a held
+                // dictation; a click on them does neither.
+                if !over_our_window(m.pt) {
                     crate::insert::note_user_input();
+                    mark_other();
                 }
-                mark_other();
                 false
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
-                mark_other();
+                if !over_our_window(m.pt) {
+                    mark_other();
+                }
                 false
             }
             _ => false,

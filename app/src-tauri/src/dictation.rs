@@ -23,7 +23,7 @@ use crate::context::{self, ActiveApp};
 use crate::hotkey::{self, HotkeyEvent};
 use crate::secrets::Keys;
 use crate::db;
-use crate::{AppState, bubble, insert, pill};
+use crate::{AppState, caret, insert, pill};
 
 /// Two short taps closer than this start hands-free dictation.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
@@ -231,6 +231,44 @@ fn show_error(app: &AppHandle, engine: &Engine, message: String) {
     });
 }
 
+/// The microphone the current recording uses.
+static MIC_IN_USE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The microphone being recorded from, if a dictation is under way.
+pub fn mic_in_use(engine: &Engine) -> Option<String> {
+    matches!(engine.phase(), Phase::Recording { error: None, .. }).then(|| MIC_IN_USE.lock().unwrap().clone()).flatten()
+}
+
+/// Goes on with the dictation under way using another microphone; what was
+/// already said is kept.
+pub fn switch_microphone(app: &AppHandle, engine: &Engine, microphone: &str) {
+    let Phase::Recording { mode, error: None, .. } = engine.phase() else { return };
+    let r = engine.recorder.switch(microphone);
+    crate::log!("microphone switched: {r:?}");
+    let note = match &r {
+        Ok(used) if !microphone.is_empty() && used != microphone => "mic_fallback",
+        Ok(_) => "",
+        Err(_) => "mic_lost",
+    };
+    *MIC_IN_USE.lock().unwrap() = r.ok();
+    // Still recording: the pill shows the new note.
+    if matches!(engine.phase(), Phase::Recording { .. }) {
+        emit_state(app, if mode == Mode::HandsFree { "handsfree" } else { "listening" }, note);
+    }
+}
+
+/// For the log: what was found, without any content.
+fn describe(target: &Option<caret::Target>) -> String {
+    let size = |r: &Option<windows::Win32::Foundation::RECT>| match r {
+        Some(r) => format!("{}x{}", r.right - r.left, r.bottom - r.top),
+        None => "-".into(),
+    };
+    match target {
+        Some(t) => format!("field {}, caret {}", size(&t.field), size(&t.caret)),
+        None => "not found".into(),
+    }
+}
+
 fn is_recording(engine: &Engine, id: u64) -> bool {
     matches!(engine.phase(), Phase::Recording { id: i, error: None, .. } if i == id)
 }
@@ -240,7 +278,12 @@ fn is_recording(engine: &Engine, id: u64) -> bool {
 fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str) {
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(delay);
+        // Find the input field while the hold time runs.
+        let t = Instant::now();
+        let target = caret::find();
+        crate::log!("input field: {} in {} ms", describe(&target), t.elapsed().as_millis());
+        pill::set_target(target);
+        std::thread::sleep(delay.saturating_sub(t.elapsed()));
         let st = app.state::<Arc<AppState>>();
         let Phase::Recording { mode, error: None, .. } = st.engine.phase() else { return };
         if !is_recording(&st.engine, id) {
@@ -275,6 +318,7 @@ fn start(app: &AppHandle, st: &AppState, mode: Mode) {
     let microphone = st.settings.lock().unwrap().microphone.clone();
     let t = Instant::now();
     let opened = engine.recorder.start(&microphone);
+    *MIC_IN_USE.lock().unwrap() = opened.as_ref().ok().cloned();
     crate::log!("recording started ({mode:?}) in {} ms: {opened:?}", t.elapsed().as_millis());
     let app_info = context::active_app();
     let note = match &opened {
@@ -373,7 +417,7 @@ fn finish(app: &AppHandle, st: &AppState) {
             return show_error(&app, &st.engine, "E:silence".into());
         }
         let text = r.final_text.clone();
-        let ours: Vec<isize> = bubble::raw_hwnd(&app).into_iter().collect();
+        let ours = crate::our_windows(&app);
         let pasted = tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
             .await
             .unwrap_or_else(|e| Err(e.to_string()));

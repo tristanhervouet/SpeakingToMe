@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, type DictationState } from "./api";
+import { api, type DictationState, type Settings } from "./api";
 import { errorText, setLanguage, t } from "./i18n";
 
 const BARS = 9;
@@ -12,11 +12,34 @@ export default function Pill() {
   const [state, setState] = useState<DictationState>({ state: "idle", message: "" });
   const [level, setLevel] = useState(0);
   const tick = useRef(0);
+  const [lang, setLang] = useState("auto");
+  /** The microphone menu is open on the pill: it stays, even when idle. */
+  const [held, setHeld] = useState(false);
+  const pill = useRef<HTMLDivElement>(null);
+
+  // Tell the app where the visible pill is, so it knows when the mouse rests on it.
+  useEffect(() => {
+    const el = pill.current;
+    if (!el) return;
+    const report = () => {
+      const r = el.getBoundingClientRect();
+      api.pillBox(r.left, r.top, r.width, r.height).catch(() => {});
+    };
+    const o = new ResizeObserver(report);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
 
   useEffect(() => {
     document.body.classList.add("pill-body");
-    const refreshLanguage = () => api.getSettings().then((s) => setLanguage(s.language)).catch(() => {});
+    const apply = (s: Settings) => {
+      setLanguage(s.language);
+      setLang(s.dictation_language);
+    };
+    const refreshLanguage = () => api.getSettings().then(apply).catch(() => {});
     refreshLanguage();
+    const d = listen<Settings>("settings-changed", (e) => apply(e.payload));
+    const h = listen<boolean>("pill-held", (e) => setHeld(e.payload));
     const a = listen<DictationState>("dictation-state", (e) => {
       if (e.payload.state === "listening" || e.payload.state === "handsfree") refreshLanguage();
       setState(e.payload);
@@ -37,13 +60,22 @@ export default function Pill() {
       a.then((f) => f());
       b.then((f) => f());
       c.then((f) => f());
+      d.then((f) => f());
+      h.then((f) => f());
     };
   }, []);
 
   const loud = Math.min(1, Math.sqrt(level) * 1.6);
+  const langChip = <span className="pill-lang">{lang === "auto" ? t("lang_auto_short") : lang.toUpperCase()}</span>;
   return (
-    <div className={`pill-wrap ${state.state}`}>
-      <div className="pill">
+    <div className={`pill-wrap ${state.state} ${held ? "held" : ""}`}>
+      <div className="pill" ref={pill}>
+        {state.state === "idle" && held && (
+          <>
+            <span className="pill-label">{t("pill_ready")}</span>
+            {langChip}
+          </>
+        )}
         {(state.state === "listening" || state.state === "handsfree") && (
           <>
             <span className="rec-dot" />
@@ -58,7 +90,9 @@ export default function Pill() {
               {state.state === "handsfree" ? t("handsfree") : t("listening")}
               {state.state === "handsfree" && <span className="pill-note"> · {t("esc_hint")}</span>}
               {state.message === "mic_fallback" && <span className="pill-note"> · {t("mic_fallback")}</span>}
+              {state.message === "mic_lost" && <span className="pill-note"> · {t("mic_lost")}</span>}
             </span>
+            {langChip}
           </>
         )}
         {state.state === "processing" && (

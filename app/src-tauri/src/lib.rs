@@ -2,12 +2,14 @@ mod audio;
 mod bubble;
 mod context;
 mod db;
+mod caret;
 mod dictation;
 mod history;
 mod hotkey;
 mod i18n;
 mod insert;
 mod log;
+mod menu;
 mod pill;
 mod secrets;
 mod settings;
@@ -269,9 +271,48 @@ fn restart_app(app: AppHandle) {
 /// the user was typing in: give it back at once.
 #[tauri::command]
 fn toggle_dictation(app: AppHandle) {
-    let ours: Vec<isize> = bubble::raw_hwnd(&app).into_iter().collect();
+    let ours = our_windows(&app);
     insert::refocus_target(&ours);
     hotkey::inject(hotkey::HotkeyEvent::Toggle);
+}
+
+/// Our windows that a click can activate: the focus must go back to the
+/// app the user is typing in.
+pub(crate) fn our_windows(app: &AppHandle) -> Vec<isize> {
+    bubble::raw_hwnd(app).into_iter().chain(menu::raw_hwnd(app)).collect()
+}
+
+/// Where the visible pill is inside its window (logical pixels).
+#[tauri::command]
+fn pill_box(x: f64, y: f64, width: f64, height: f64) {
+    pill::set_box([x, y, width, height]);
+}
+
+/// The microphone menu's page has its size: show it next to its anchor.
+#[tauri::command]
+fn menu_size(app: AppHandle, width: f64, height: f64) {
+    menu::resize(&app, width, height);
+}
+
+/// The microphone being recorded from, during a dictation.
+#[tauri::command]
+fn mic_in_use(state: St) -> Option<String> {
+    dictation::mic_in_use(&state.engine)
+}
+
+/// Picked in the microphone menu: saved, and used at once if a dictation
+/// is under way.
+#[tauri::command]
+fn select_microphone(app: AppHandle, microphone: String) -> Result<(), String> {
+    insert::refocus_target(&our_windows(&app));
+    let mut s = app.state::<Arc<AppState>>().settings.lock().unwrap().clone();
+    if s.microphone != microphone {
+        s.microphone = microphone.clone();
+        apply_settings(&app, s)?;
+    }
+    let st = app.state::<Arc<AppState>>();
+    dictation::switch_microphone(&app, &st.engine, &microphone);
+    Ok(())
 }
 
 /// State for the pill page when it (re)loads.
@@ -379,6 +420,7 @@ pub fn run() {
 
             pill::setup(app.handle());
             bubble::setup(app.handle());
+            menu::setup(app.handle());
             insert::start_focus_tracker();
             sync::start_loop(app.handle().clone(), app.state::<Arc<AppState>>().inner().clone());
             let (tx, rx) = std::sync::mpsc::channel();
@@ -416,6 +458,10 @@ pub fn run() {
             toggle_dictation,
             pill_state,
             pill_answer,
+            pill_box,
+            menu_size,
+            mic_in_use,
+            select_microphone,
             cycle_language,
             sync::sync_status,
             sync::sync_enable,

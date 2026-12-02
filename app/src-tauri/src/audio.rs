@@ -18,6 +18,8 @@ pub struct Captured {
 
 enum Cmd {
     Start(String, mpsc::Sender<Result<String, String>>),
+    /// Goes on recording with another microphone, keeping what was said.
+    Switch(String, mpsc::Sender<Result<String, String>>),
     Stop(mpsc::Sender<Option<Captured>>),
 }
 
@@ -119,6 +121,39 @@ fn open(name: &str, level: Arc<AtomicU32>) -> Result<(Active, String), String> {
     Ok((Active { _stream: stream, buffer, channels: config.channels, rate: config.sample_rate.0 }, used))
 }
 
+fn take(a: Active) -> Captured {
+    Captured { samples: std::mem::take(&mut *a.buffer.lock().unwrap()), channels: a.channels, rate: a.rate }
+}
+
+/// Joins the parts of a recording made with several microphones: each one
+/// is made mono and brought to the rate of the first.
+fn merge(mut parts: Vec<Captured>) -> Option<Captured> {
+    if parts.len() <= 1 {
+        return parts.pop();
+    }
+    let rate = parts[0].rate;
+    let mut samples = Vec::new();
+    for p in parts {
+        let ch = p.channels.max(1) as usize;
+        let mono: Vec<f32> = p.samples.chunks(ch).map(|f| f.iter().sum::<f32>() / f.len() as f32).collect();
+        if p.rate == rate || mono.is_empty() {
+            samples.extend(mono);
+            continue;
+        }
+        // Linear interpolation is enough for speech sent to a transcriber.
+        let n = (mono.len() as u64 * rate as u64 / p.rate as u64) as usize;
+        let step = p.rate as f64 / rate as f64;
+        for i in 0..n {
+            let pos = i as f64 * step;
+            let j = pos as usize;
+            let a = mono[j.min(mono.len() - 1)];
+            let b = mono[(j + 1).min(mono.len() - 1)];
+            samples.push(a + (b - a) * (pos - j as f64) as f32);
+        }
+    }
+    Some(Captured { samples, channels: 1, rate })
+}
+
 impl Recorder {
     pub fn spawn() -> Self {
         let (tx, rx) = mpsc::channel::<Cmd>();
@@ -128,10 +163,13 @@ impl Recorder {
             .name("audio".into())
             .spawn(move || {
                 let mut active: Option<Active> = None;
+                // Parts recorded with microphones used before a switch.
+                let mut done: Vec<Captured> = Vec::new();
                 for cmd in rx {
                     match cmd {
                         Cmd::Start(name, reply) => {
                             active = None;
+                            done.clear();
                             lv.store(0, Ordering::Relaxed);
                             let r = open(&name, lv.clone()).map(|(a, used)| {
                                 active = Some(a);
@@ -139,14 +177,18 @@ impl Recorder {
                             });
                             let _ = reply.send(r);
                         }
-                        Cmd::Stop(reply) => {
-                            let out = active.take().map(|a| Captured {
-                                samples: std::mem::take(&mut *a.buffer.lock().unwrap()),
-                                channels: a.channels,
-                                rate: a.rate,
+                        Cmd::Switch(name, reply) => {
+                            done.extend(active.take().map(take));
+                            let r = open(&name, lv.clone()).map(|(a, used)| {
+                                active = Some(a);
+                                used
                             });
+                            let _ = reply.send(r);
+                        }
+                        Cmd::Stop(reply) => {
+                            done.extend(active.take().map(take));
                             lv.store(0, Ordering::Relaxed);
-                            let _ = reply.send(out);
+                            let _ = reply.send(merge(std::mem::take(&mut done)));
                         }
                     }
                 }
@@ -162,6 +204,13 @@ impl Recorder {
         rx.recv().map_err(|e| e.to_string())?
     }
 
+    /// Goes on recording with another microphone; returns the one used.
+    pub fn switch(&self, microphone: &str) -> Result<String, String> {
+        let (tx, rx) = mpsc::channel();
+        self.tx.send(Cmd::Switch(microphone.to_string(), tx)).map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?
+    }
+
     /// Stops recording and returns what was captured (None if nothing was running).
     pub fn stop(&self) -> Option<Captured> {
         let (tx, rx) = mpsc::channel();
@@ -171,5 +220,20 @@ impl Recorder {
 
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed)).clamp(0.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Captured, merge};
+
+    #[test]
+    fn merges_parts_from_two_microphones() {
+        let a = Captured { samples: vec![0.5; 4], channels: 1, rate: 16_000 };
+        // Stereo at 48 kHz: 6 frames become 2 samples at 16 kHz.
+        let b = Captured { samples: vec![0.25; 12], channels: 2, rate: 48_000 };
+        let m = merge(vec![a, b]).unwrap();
+        assert_eq!((m.channels, m.rate, m.samples.len()), (1, 16_000, 6));
+        assert!(m.samples[4..].iter().all(|s| (*s - 0.25).abs() < 1e-6));
     }
 }

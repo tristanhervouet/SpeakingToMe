@@ -66,30 +66,7 @@ pub fn raw_hwnd(app: &AppHandle) -> Option<isize> {
 pub fn setup(app: &AppHandle) {
     let Some(w) = app.get_webview_window(LABEL) else { return };
     if let Some(h) = hwnd(app) {
-        unsafe {
-            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
-            // Without these frame styles Windows allows a window narrower
-            // than a title bar (it was forced to about 130 px wide).
-            let style = GetWindowLongPtrW(h, GWL_STYLE);
-            SetWindowLongPtrW(h, GWL_STYLE, style & !(FRAME as isize));
-            if !SetWindowSubclass(h, Some(no_frame_proc), 1, 0).as_bool() {
-                crate::log::write("bubble: subclass failed");
-            }
-            // Make Windows drop the old frame, otherwise it can still paint
-            // a title bar with the window title behind the button.
-            let _ = SetWindowTextW(h, windows::core::w!(""));
-            let _ = SetWindowPos(
-                h,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
+        make_frameless_tool(h);
     }
     let handle = app.clone();
     w.on_window_event(move |e| {
@@ -105,6 +82,35 @@ pub fn setup(app: &AppHandle) {
         }
     });
     apply(app);
+}
+
+/// A small always-on-top window that never takes the activation and never
+/// shows a title bar (the floating button, the microphone menu).
+pub fn make_frameless_tool(h: HWND) {
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
+        // Without these frame styles Windows allows a window narrower
+        // than a title bar (it was forced to about 130 px wide).
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        SetWindowLongPtrW(h, GWL_STYLE, style & !(FRAME as isize));
+        if !SetWindowSubclass(h, Some(no_frame_proc), 1, 0).as_bool() {
+            crate::log::write("frameless window: subclass failed");
+        }
+        // Make Windows drop the old frame, otherwise it can still paint
+        // a title bar with the window title behind the button.
+        let _ = SetWindowTextW(h, windows::core::w!(""));
+        let _ = SetWindowPos(
+            h,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
 }
 
 fn save_position(app: &AppHandle, pos: (i32, i32)) {

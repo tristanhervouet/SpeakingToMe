@@ -262,7 +262,45 @@ body.pill-body, body.pill-body #root { background: transparent; }
   background: rgba(17, 22, 32, 0.9); color: #f1f5f9; border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 12.5px; font-weight: 600;
 }
-.pill-wrap.idle .pill { opacity: 0; }
+.pill-wrap.idle:not(.held) .pill { opacity: 0; }
+.pill-label { white-space: nowrap; }
+.pill-lang {
+  flex: none; min-width: 22px; height: 17px; padding: 0 5px; border-radius: 9px; background: #0f766e; color: #fff;
+  font: 700 9.5px/17px var(--font); letter-spacing: 0.02em; text-transform: uppercase; text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+/* Microphone menu, opened by resting the mouse on the pill or the floating button. */
+body.menu-body, body.menu-body #root { background: transparent; overflow: hidden; }
+.menu {
+  display: inline-flex; flex-direction: column; width: 280px; box-sizing: border-box; padding: 6px;
+  border-radius: 12px; background: rgba(17, 22, 32, 0.96); color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.14); font-size: 12.5px; user-select: none;
+}
+.menu-title {
+  padding: 6px 8px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: #94a3b8;
+}
+.menu-item {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+button.menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+.menu-item.on { color: #5eead4; font-weight: 600; }
+.menu-check { width: 12px; flex: none; }
+.menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-live {
+  flex: none; font-size: 10px; font-weight: 600; color: #fca5a5; padding: 1px 6px; border-radius: 8px;
+  background: rgba(248, 113, 113, 0.15);
+}
+.menu-langs { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 6px; }
+.menu-lang {
+  min-width: 34px; padding: 3px 8px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent; color: inherit; font: 700 11px var(--font); cursor: pointer;
+}
+button.menu-lang:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
+button.menu-lang.on:hover:not(:disabled) { background: #14b8a6; }
+.menu-lang.on { background: #0f766e; border-color: #14b8a6; }
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #f87171; animation: pulse 1.2s infinite; }
 .bars { display: flex; gap: 3px; align-items: center; height: 26px; }
 .bars span { width: 3px; border-radius: 3px; background: #5eead4; transition: height 70ms linear; }
