@@ -43,8 +43,49 @@ fn hwnd(app: &AppHandle) -> Option<HWND> {
     Some(HWND(raw as *mut _))
 }
 
-/// Makes the pill non-activating and click-through. Called once at startup.
+/// Makes the pill non-activating and click-through, and plans its rebuild.
+/// Called once at startup.
 pub fn setup(app: &AppHandle) {
+    style(app);
+    let app = app.clone();
+    std::thread::spawn(move || rebuild_when_idle(app));
+}
+
+/// Launched with Windows, the pill could stay blank until the app was
+/// restarted: its page ran, but nothing reached the screen. The window is
+/// built again once the system has settled, when no dictation is under way.
+const REBUILD_AFTER: Duration = Duration::from_secs(60);
+
+fn rebuild_when_idle(app: AppHandle) {
+    std::thread::sleep(REBUILD_AFTER);
+    loop {
+        let shown = hwnd(&app).is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() });
+        if crate::dictation::current_state().state == "idle" && !shown && !crate::menu::open_on_pill() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == LABEL).cloned() else { return };
+    if let Some(old) = app.get_webview_window(LABEL) {
+        let _ = old.destroy();
+    }
+    // The label is free only once the old window is gone.
+    for _ in 0..50 {
+        if app.get_webview_window(LABEL).is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    match tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build()) {
+        Ok(_) => {
+            style(&app);
+            crate::log::write("pill: window rebuilt");
+        }
+        Err(e) => crate::log::write(format!("pill: rebuild failed: {e}")),
+    }
+}
+
+fn style(app: &AppHandle) {
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let _ = w.set_ignore_cursor_events(true);
     if let Some(h) = hwnd(app) {

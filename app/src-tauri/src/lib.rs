@@ -406,6 +406,11 @@ pub fn run() {
             let _ = history::purge(&conn, settings.history_days().1);
             let keys = secrets::load(&dir);
             let first_run = !settings.onboarded;
+            // A reinstall (not an update) removes the start with Windows: put it back.
+            if settings.autostart && !app.autolaunch().is_enabled().unwrap_or(true) {
+                let r = app.autolaunch().enable();
+                crate::log!("start with Windows was missing, restored: {}", r.is_ok());
+            }
             let shortcut = settings.shortcut();
             let state = Arc::new(AppState {
                 dir,
