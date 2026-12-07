@@ -141,6 +141,9 @@ const en = {
   cat_document_ex: "Word, Google Docs, Notion, Notepad…",
   cat_other: "Everything else",
   cat_other_ex: "All other apps and websites",
+  field_text_opt: "Follow on from the text already written",
+  field_text_hint:
+    "“Follow on from the text already written”: the text around the cursor is sent with the dictation so it fits in: capital letters, agreement, names already written. Never kept, never read in password fields.",
   apps_title: "Your apps",
   apps_intro: "Apps you dictated into. Change a category if the automatic choice is wrong.",
   apps_empty: "Apps appear here after your first dictations.",
@@ -438,6 +441,9 @@ const fr: Dict = {
   cat_document_ex: "Word, Google Docs, Notion, Bloc-notes…",
   cat_other: "Tout le reste",
   cat_other_ex: "Toutes les autres applications et sites",
+  field_text_opt: "Enchaîner avec le texte déjà écrit",
+  field_text_hint:
+    "« Enchaîner avec le texte déjà écrit » : le texte autour du curseur est envoyé avec la dictée pour qu'elle s'enchaîne : majuscules, accords, noms déjà écrits. Jamais conservé, jamais lu dans les champs de mot de passe.",
   apps_title: "Vos applications",
   apps_intro: "Les applications où vous avez dicté. Changez la catégorie si le choix automatique ne convient pas.",
   apps_empty: "Les applications apparaissent ici après vos premières dictées.",

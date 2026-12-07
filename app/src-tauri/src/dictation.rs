@@ -14,7 +14,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use voice_core::audio::{self, AudioClip};
 use voice_core::pipeline::{DictationSettings, Pipeline};
-use voice_core::prompt::{Context, Level, Style};
+use voice_core::prompt::{Context, Level, Style, Surrounding};
 use voice_core::providers::gemini::Gemini;
 use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
 
@@ -29,6 +29,12 @@ use crate::{AppState, caret, insert, pill};
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// A forgotten hands-free dictation stops by itself.
 const MAX_RECORDING: Duration = Duration::from_secs(60);
+
+/// Text read on each side of the cursor (about 500 tokens in all).
+const BEFORE_CHARS: usize = 1500;
+const AFTER_CHARS: usize = 300;
+/// Earlier dictations into the same window stand in for a field that cannot be read.
+const RECENT_FOR: Duration = Duration::from_secs(5 * 60);
 
 pub const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
 pub const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";
@@ -69,6 +75,25 @@ pub struct Engine {
     last_tap: Mutex<Option<Instant>>,
     /// Built from the API keys, reused so HTTP connections stay warm.
     pipelines: Mutex<Option<Arc<Vec<Pipeline>>>>,
+    /// Text around the cursor, read when a recording starts: (session, text).
+    /// `None` inside: nothing could be read. Kept in memory only.
+    field: Mutex<Option<(u64, Option<FieldText>)>>,
+    /// The last dictations into one window, for fields that cannot be read.
+    recent: Mutex<Option<Recent>>,
+}
+
+#[derive(Debug, Clone)]
+struct FieldText {
+    surrounding: Surrounding,
+    /// Read from the field itself (else rebuilt from the last dictations,
+    /// and the exact spacing around the cursor is unknown).
+    from_field: bool,
+}
+
+struct Recent {
+    window: isize,
+    at: Instant,
+    text: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -102,7 +127,72 @@ impl Engine {
             cancelled: AtomicU64::new(0),
             last_tap: Mutex::new(None),
             pipelines: Mutex::new(None),
+            field: Mutex::new(None),
+            recent: Mutex::new(None),
         }
+    }
+
+    /// Reads the text around the cursor for session `id` (call it off the UI thread).
+    fn read_field(&self, id: u64, app: &ActiveApp) {
+        let t = Instant::now();
+        let read = caret::text_around(BEFORE_CHARS as i32 + 50, AFTER_CHARS as i32 + 50).map(|(before, after)| {
+            FieldText { surrounding: Surrounding::new(&before, &after, BEFORE_CHARS, AFTER_CHARS), from_field: true }
+        });
+        let text = read.or_else(|| {
+            let recent = self.recent.lock().unwrap();
+            let r = recent.as_ref().filter(|r| r.window == app.window && r.at.elapsed() < RECENT_FOR)?;
+            Some(FieldText { surrounding: Surrounding::new(&r.text, "", BEFORE_CHARS, 0), from_field: false })
+        });
+        // Sizes only: the text itself is never logged.
+        crate::log!(
+            "field text in {} ms: {}",
+            t.elapsed().as_millis(),
+            match &text {
+                Some(f) => format!(
+                    "{} chars before, {} after{}",
+                    f.surrounding.before.chars().count(),
+                    f.surrounding.after.chars().count(),
+                    if f.from_field { "" } else { " (from the last dictations)" }
+                ),
+                None => "none".into(),
+            }
+        );
+        *self.field.lock().unwrap() = Some((id, text));
+    }
+
+    /// The text read for session `id`, waiting a little if it is still being read.
+    fn take_field(&self, id: u64) -> Option<FieldText> {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            {
+                let mut field = self.field.lock().unwrap();
+                match field.take() {
+                    Some((i, text)) if i == id => return text,
+                    Some(other) if other.0 > id => {
+                        *field = Some(other);
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Remembers a dictation pasted into `window`, for the next one.
+    fn remember(&self, window: isize, text: &str) {
+        let mut recent = self.recent.lock().unwrap();
+        let fresh = recent.as_ref().is_some_and(|r| r.window == window && r.at.elapsed() < RECENT_FOR);
+        let mut all = if fresh { recent.take().map(|r| r.text).unwrap_or_default() } else { String::new() };
+        if !all.is_empty() {
+            all.push(' ');
+        }
+        all.push_str(text);
+        let cut = all.char_indices().rev().nth(BEFORE_CHARS).map_or(0, |(i, _)| i);
+        *recent = Some(Recent { window, at: Instant::now(), text: all[cut..].to_string() });
     }
 
     /// Call after the API keys change.
@@ -180,6 +270,16 @@ fn category_for(st: &AppState, app: Option<&ActiveApp>) -> String {
     if chosen == "auto" { app.category.to_string() } else { chosen }
 }
 
+/// Whether to read the field for this app: the option of its category is on,
+/// and it is not a password manager.
+fn wants_field_text(st: &AppState, app: &ActiveApp) -> bool {
+    if !app.field_text_allowed() || !st.settings.lock().unwrap().styles.values().any(|c| c.use_field_text) {
+        return false;
+    }
+    let category = category_for(st, Some(app));
+    st.settings.lock().unwrap().styles.get(&category).is_some_and(|c| c.use_field_text)
+}
+
 fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
     let s = st.settings.lock().unwrap();
     let cs = s.styles.get(category).or_else(|| s.styles.get("other"));
@@ -189,6 +289,8 @@ fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
         language: (s.dictation_language != "auto").then(|| s.dictation_language.clone()),
         dictionary: st.dictionary.lock().unwrap().clone(),
         context: Context::parse(category),
+        // Filled in once the field has been read.
+        surrounding: None,
     }
 }
 
@@ -283,6 +385,12 @@ fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str
         let target = caret::find();
         crate::log!("input field: {} in {} ms", describe(&target), t.elapsed().as_millis());
         pill::set_target(target);
+        let st = app.state::<Arc<AppState>>();
+        if let Phase::Recording { app: Some(target_app), .. } = st.engine.phase()
+            && wants_field_text(&st, &target_app)
+        {
+            st.engine.read_field(id, &target_app);
+        }
         std::thread::sleep(delay.saturating_sub(t.elapsed()));
         let st = app.state::<Arc<AppState>>();
         let Phase::Recording { mode, error: None, .. } = st.engine.phase() else { return };
@@ -377,12 +485,25 @@ fn finish(app: &AppHandle, st: &AppState) {
     emit_state(app, "processing", "");
     let category = category_for(st, target.as_ref());
     crate::log!("category: {category}");
-    let settings = dictation_settings(st, &category);
+    let mut settings = dictation_settings(st, &category);
+    let wants_field = target.as_ref().is_some_and(|a| a.field_text_allowed())
+        && st.settings.lock().unwrap().styles.get(&category).is_some_and(|c| c.use_field_text);
+    let window = target.as_ref().map(|a| a.window);
     let app_name = target.map(|a| a.exe);
     let pipelines = engine.pipelines(&keys);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
+        let field = if wants_field {
+            let a = app.clone();
+            tauri::async_runtime::spawn_blocking(move || a.state::<Arc<AppState>>().engine.take_field(id))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        settings.surrounding = field.as_ref().map(|f| f.surrounding.clone());
         let mut last_error = "E:no_key";
         let mut outcome = None;
         for p in pipelines.iter() {
@@ -416,7 +537,17 @@ fn finish(app: &AppHandle, st: &AppState) {
         if r.final_text.trim().is_empty() {
             return show_error(&app, &st.engine, "E:silence".into());
         }
-        let text = r.final_text.clone();
+        // The field's text is known: add the spaces that join the dictation to it.
+        let text = match field.as_ref().filter(|f| f.from_field) {
+            Some(f) => {
+                let (before, after) = f.surrounding.spacing(&r.final_text);
+                format!("{before}{}{after}", r.final_text)
+            }
+            None => r.final_text.clone(),
+        };
+        if let Some(w) = window {
+            st.engine.remember(w, &r.final_text);
+        }
         let ours = crate::our_windows(&app);
         let pasted = tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
             .await

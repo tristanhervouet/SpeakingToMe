@@ -129,7 +129,7 @@ impl Gemini {
     pub async fn dictate(&self, clip: &AudioClip, spec: &prompt::RewriteSpec) -> Result<Completion> {
         self.generate_within(
             &prompt::one_shot_system(spec),
-            vec![Self::audio_part(clip), json!({"text": "Write the dictated text."})],
+            vec![Self::audio_part(clip), json!({"text": prompt::one_shot_user(spec)})],
             audio_timeout(clip.duration_ms),
         )
         .await

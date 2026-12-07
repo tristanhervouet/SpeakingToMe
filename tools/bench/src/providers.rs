@@ -21,7 +21,7 @@ fn key(name: &str) -> anyhow::Result<String> {
         .with_context(|| format!("{name} is not set (add it to .env)"))
 }
 
-fn mistral_key() -> anyhow::Result<String> {
+pub fn mistral_key() -> anyhow::Result<String> {
     key("MISTRAL_API_KEY")
 }
 fn fireworks_key() -> anyhow::Result<String> {

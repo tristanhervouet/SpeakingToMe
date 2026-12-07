@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 export interface CategoryStyle {
   style: string;
   level: string;
+  /** Read the text already in the field so the dictation fits in. */
+  use_field_text?: boolean;
 }
 
 export const CATEGORIES = ["email", "messaging", "ai", "document", "other"] as const;

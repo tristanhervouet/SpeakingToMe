@@ -15,6 +15,10 @@ pub struct CategoryStyle {
     pub style: String,
     /// raw | clean | rewrite
     pub level: String,
+    /// Read the text already in the field so the dictated text fits in
+    /// (sent to the provider with the dictation, never stored).
+    #[serde(default)]
+    pub use_field_text: bool,
 }
 
 /// API prices used to estimate costs, in US dollars. The providers do not
@@ -256,6 +260,7 @@ impl Settings {
             let entry = self.styles.entry(cat.to_string()).or_insert_with(|| CategoryStyle {
                 style: default_style.into(),
                 level: default_level.into(),
+                use_field_text: false,
             });
             keep(&mut entry.style, &["formal", "casual", "very-casual"], default_style);
             keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
@@ -294,5 +299,16 @@ mod tests {
         assert_eq!(s.level, "clean");
         assert_eq!(s.styles.len(), 5);
         assert_eq!(s.styles["messaging"].style, "casual");
+        assert!(!s.styles["email"].use_field_text);
+    }
+
+    #[test]
+    fn field_text_option_survives_a_reload() {
+        let s: Settings =
+            serde_json::from_str(r#"{"styles":{"email":{"style":"formal","level":"clean","use_field_text":true}}}"#)
+                .unwrap();
+        let s = s.sanitize();
+        assert!(s.styles["email"].use_field_text);
+        assert!(!s.styles["other"].use_field_text);
     }
 }

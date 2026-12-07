@@ -74,10 +74,19 @@ export default function StylesPage({
                   </select>
                   <small className="hint">{describe(`level_${cs.level}`)}</small>
                 </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!cs.use_field_text}
+                    onChange={(e) => setStyle(cat, { use_field_text: e.target.checked })}
+                  />
+                  <span>{t("field_text_opt")}</span>
+                </label>
               </div>
             );
           })}
         </div>
+        <p className="hint">{t("field_text_hint")}</p>
         {error && <div className="error">{error}</div>}
       </section>
 

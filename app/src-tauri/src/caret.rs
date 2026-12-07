@@ -4,14 +4,19 @@
 //! UI Automation covers most apps (browsers, Office, Electron, WinUI); the
 //! Win32 caret covers older apps. Nothing found: the pill keeps its usual
 //! place at the bottom of the screen.
+//!
+//! [`text_around`] also reads the text on each side of the cursor, so the
+//! dictated text can fit in. That text is never stored or logged.
 
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::Ole::{SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetUBound, SafeArrayUnaccessData};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationTextPattern, IUIAutomationTextPattern2,
-    IUIAutomationTextRange, TextUnit_Character, UIA_TextPattern2Id, UIA_TextPatternId,
+    CUIAutomation, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationTextPattern2, IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
+    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_EditControlTypeId, UIA_TextPattern2Id, UIA_TextPatternId,
+    UIA_ValuePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId};
 use windows::core::Interface;
@@ -67,23 +72,24 @@ unsafe fn range_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
     }
 }
 
-fn uia_target() -> Option<Target> {
+/// The focused element of another app. A frozen app must not hold us back.
+unsafe fn focused_element() -> Option<IUIAutomationElement> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-        // A frozen app must not hold the pill back.
         if let Ok(uia2) = uia.cast::<IUIAutomation2>() {
             let _ = uia2.SetConnectionTimeout(400);
             let _ = uia2.SetTransactionTimeout(400);
         }
         let el = uia.GetFocusedElement().ok()?;
-        if el.CurrentProcessId().ok()? as u32 == std::process::id() {
-            return None;
-        }
-        let field = el.CurrentBoundingRectangle().ok().filter(valid);
-        // The caret (TextPattern2), else the selection (TextPattern).
-        let range = el
-            .GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id)
+        (el.CurrentProcessId().ok()? as u32 != std::process::id()).then_some(el)
+    }
+}
+
+/// The caret (TextPattern2), else the selection (TextPattern).
+unsafe fn caret_range(el: &IUIAutomationElement) -> Option<IUIAutomationTextRange> {
+    unsafe {
+        el.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id)
             .ok()
             .and_then(|p| {
                 let mut active = Default::default();
@@ -93,7 +99,15 @@ fn uia_target() -> Option<Target> {
                 let p = el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?;
                 let ranges = p.GetSelection().ok()?;
                 (ranges.Length().ok()? > 0).then(|| ranges.GetElement(0).ok()).flatten()
-            });
+            })
+    }
+}
+
+fn uia_target() -> Option<Target> {
+    unsafe {
+        let el = focused_element()?;
+        let field = el.CurrentBoundingRectangle().ok().filter(valid);
+        let range = caret_range(&el);
         let caret = range.and_then(|range| {
             // An empty range often has no box: take the next character.
             range_rect(&range).or_else(|| {
@@ -127,6 +141,86 @@ fn win32_caret() -> Option<RECT> {
     }
 }
 
+/// Line breaks as "\n", without the placeholders some apps put for images
+/// and other embedded objects.
+fn clean_text(s: &str) -> String {
+    s.replace("\r\n", "\n").replace('\r', "\n").replace(['\u{fffc}', '\u{200b}'], "")
+}
+
+/// Text of the focused field before and after the cursor (a selection
+/// counts as the cursor: the dictation replaces it), at most `max_before`
+/// and `max_after` characters. `None` when the field cannot be read, or is a
+/// password field. Call it off the UI thread.
+pub fn text_around(max_before: i32, max_after: i32) -> Option<(String, String)> {
+    unsafe { read_around(&focused_element()?, max_before, max_after) }
+}
+
+unsafe fn read_around(el: &IUIAutomationElement, max_before: i32, max_after: i32) -> Option<(String, String)> {
+    unsafe {
+        if el.CurrentIsPassword().ok()?.as_bool() {
+            return None;
+        }
+        let caret = caret_range(el)?;
+        // Browsers and Electron apps let a range run past the field into the
+        // rest of the page: keep it inside the field's own text.
+        let field = el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok().and_then(|p| p.DocumentRange().ok());
+        // Collapse a copy of the caret on its start, then stretch it backwards.
+        let before = caret.Clone().ok()?;
+        before.MoveEndpointByRange(TextPatternRangeEndpoint_End, &caret, TextPatternRangeEndpoint_Start).ok()?;
+        before.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -max_before).ok()?;
+        let after = caret.Clone().ok()?;
+        after.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &caret, TextPatternRangeEndpoint_End).ok()?;
+        after.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, max_after).ok()?;
+        if let Some(field) = &field {
+            let starts_earlier = before
+                .CompareEndpoints(TextPatternRangeEndpoint_Start, field, TextPatternRangeEndpoint_Start)
+                .is_ok_and(|c| c < 0);
+            if starts_earlier {
+                let _ = before.MoveEndpointByRange(TextPatternRangeEndpoint_Start, field, TextPatternRangeEndpoint_Start);
+            }
+            let ends_later = after
+                .CompareEndpoints(TextPatternRangeEndpoint_End, field, TextPatternRangeEndpoint_End)
+                .is_ok_and(|c| c > 0);
+            if ends_later {
+                let _ = after.MoveEndpointByRange(TextPatternRangeEndpoint_End, field, TextPatternRangeEndpoint_End);
+            }
+        }
+        let mut before = clean_text(&before.GetText(-1).ok()?.to_string());
+        let mut after = clean_text(&after.GetText(-1).ok()?.to_string());
+        // Last check against the field's value, when it has one (text boxes):
+        // only what is really in the field is kept.
+        if let Some(value) = field_value(el) {
+            before = keep_end_in(&before, &value).to_string();
+            after = keep_start_in(&after, &value).to_string();
+        }
+        Some((before, after))
+    }
+}
+
+/// The whole text of a text box, through its value. An empty value is only
+/// trusted for a plain edit box (some rich editors report an empty value).
+unsafe fn field_value(el: &IUIAutomationElement) -> Option<String> {
+    unsafe {
+        let value = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok()?.CurrentValue().ok()?;
+        let value = clean_text(&value.to_string());
+        let is_edit = el.CurrentControlType().is_ok_and(|t| t == UIA_EditControlTypeId);
+        (!value.is_empty() || is_edit).then_some(value)
+    }
+}
+
+/// The longest end of `text` found in `field`.
+fn keep_end_in<'a>(text: &'a str, field: &str) -> &'a str {
+    text.char_indices().map(|(i, _)| &text[i..]).find(|t| field.contains(t)).unwrap_or("")
+}
+
+/// The longest start of `text` found in `field`.
+fn keep_start_in<'a>(text: &'a str, field: &str) -> &'a str {
+    if field.contains(text) {
+        return text;
+    }
+    text.char_indices().rev().map(|(i, _)| &text[..i]).find(|t| field.contains(t)).unwrap_or("")
+}
+
 /// Finds where the user is typing. Call it off the UI thread.
 pub fn find() -> Option<Target> {
     let mut t = uia_target().unwrap_or(Target { field: None, caret: None });
@@ -138,6 +232,49 @@ pub fn find() -> Option<Target> {
 
 #[cfg(test)]
 mod tests {
+    use super::{keep_end_in, keep_start_in};
+
+    #[test]
+    fn keeps_only_the_text_of_the_field() {
+        let field = "Standard delivery to Canada takes ";
+        assert_eq!(keep_end_in("Page text.\nStandard delivery to Canada takes ", field), field);
+        assert_eq!(keep_end_in("takes ", field), "takes ");
+        assert_eq!(keep_end_in("Page text.", ""), "");
+        assert_eq!(keep_start_in("\nMore page text after the field.", field), "");
+        let field = "More data, smarter assistant";
+        assert_eq!(keep_end_in("Page.\nMore data, ", field), "More data, ");
+        assert_eq!(keep_start_in("smarter assistant\nPage text after.", field), "smarter assistant");
+    }
+
+    /// Manual check in a browser: open `bench/field-test.html?f=one` (one, two or three), then
+    /// `STM_PROBE_ID=one cargo test field_probe -- --ignored --nocapture`:
+    /// focuses the element with that id and reads around the cursor.
+    #[test]
+    #[ignore]
+    fn field_probe() {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId};
+        let id = std::env::var("STM_PROBE_ID").unwrap_or_else(|_| "one".into());
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+            let cond = uia
+                .CreatePropertyCondition(UIA_AutomationIdPropertyId, &windows::Win32::System::Variant::VARIANT::from(windows::core::BSTR::from(id.as_str())))
+                .unwrap();
+            let el = uia.GetRootElement().unwrap().FindFirst(TreeScope_Descendants, &cond).expect("element not found");
+            el.SetFocus().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            println!("read: {:?}", super::read_around(&el, 1550, 350));
+            // The same range without the limits, for comparison.
+            use windows::Win32::UI::Accessibility::{TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character};
+            let caret = super::caret_range(&el).unwrap();
+            let r = caret.Clone().unwrap();
+            r.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -1550).unwrap();
+            r.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, 350).unwrap();
+            println!("unbounded: {:?}", r.GetText(-1).unwrap().to_string());
+        }
+    }
+
     /// Manual check: `cargo test caret_probe -- --ignored --nocapture`,
     /// then put the cursor in a field of another app within 2 seconds.
     #[test]
@@ -148,5 +285,8 @@ mod tests {
         let found = super::find();
         println!("app {:?}", crate::context::active_app().map(|a| a.exe));
         println!("found in {} ms: {found:?}", t.elapsed().as_millis());
+        let t = std::time::Instant::now();
+        let around = super::text_around(1500, 300);
+        println!("text around the cursor in {} ms: {around:?}", t.elapsed().as_millis());
     }
 }
