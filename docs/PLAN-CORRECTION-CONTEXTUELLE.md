@@ -1,6 +1,6 @@
 # Dictée contextuelle et correction du texte existant : plan
 
-État au 7 décembre 2026, version 1.3.1 (Windows uniquement : le portage macOS est suivi à part). Ce document décrit deux fonctionnalités et la façon de les construire :
+État au 7 décembre 2026, version 1.3.1 (Windows). Ce document décrit deux fonctionnalités et la façon de les construire :
 
 1. **Dictée contextuelle** : la réécriture tient compte de ce qui est déjà écrit dans le champ (et des dictées précédentes), et peut réécrire la phrase en cours quand on ajoute des mots au milieu.
 2. **Correction du texte existant** : corriger l'orthographe et la grammaire d'un texte déjà tapé, pour remplacer LanguageTool.
