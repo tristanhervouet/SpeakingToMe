@@ -252,6 +252,9 @@ fn on_key(vk: u32, scan: u32, down: bool) -> bool {
             if down {
                 if !HELD.swap(true, Ordering::Relaxed) {
                     OTHER.store(false, Ordering::Relaxed);
+                    if matches!(vk, 0x12 | 0xA4 | 0xA5 | 0x5B | 0x5C) {
+                        crate::insert::send_mask_key();
+                    }
                     send(HotkeyEvent::Pressed);
                 }
             } else if HELD.swap(false, Ordering::Relaxed) {

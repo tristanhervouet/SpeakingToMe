@@ -5,7 +5,7 @@
 //! activate it), so the web view must be told separately; otherwise, after
 //! a long time hidden, it could stay asleep and the pill showed nothing.
 //! As a safety net, each show is checked: if the page does not answer, it
-//! is reloaded.
+//! is reloaded. Each show also puts the pill back above all windows.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,8 +17,8 @@ use crate::caret::Target;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 const LABEL: &str = "pill";
@@ -43,57 +43,26 @@ fn hwnd(app: &AppHandle) -> Option<HWND> {
     Some(HWND(raw as *mut _))
 }
 
-/// Makes the pill non-activating and click-through, and plans its rebuild.
-/// Called once at startup.
+/// Makes the pill non-activating and click-through. Called once at startup.
 pub fn setup(app: &AppHandle) {
-    style(app);
-    let app = app.clone();
-    std::thread::spawn(move || rebuild_when_idle(app));
-}
-
-/// Launched with Windows, the pill could stay blank until the app was
-/// restarted: its page ran, but nothing reached the screen. The window is
-/// built again once the system has settled, when no dictation is under way.
-const REBUILD_AFTER: Duration = Duration::from_secs(60);
-
-fn rebuild_when_idle(app: AppHandle) {
-    std::thread::sleep(REBUILD_AFTER);
-    loop {
-        let shown = hwnd(&app).is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() });
-        if crate::dictation::current_state().state == "idle" && !shown && !crate::menu::open_on_pill() {
-            break;
-        }
-        std::thread::sleep(Duration::from_secs(5));
-    }
-    let Some(config) = app.config().app.windows.iter().find(|w| w.label == LABEL).cloned() else { return };
-    if let Some(old) = app.get_webview_window(LABEL) {
-        let _ = old.destroy();
-    }
-    // The label is free only once the old window is gone.
-    for _ in 0..50 {
-        if app.get_webview_window(LABEL).is_none() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    match tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build()) {
-        Ok(_) => {
-            style(&app);
-            crate::log::write("pill: window rebuilt");
-        }
-        Err(e) => crate::log::write(format!("pill: rebuild failed: {e}")),
-    }
-}
-
-fn style(app: &AppHandle) {
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let _ = w.set_ignore_cursor_events(true);
     if let Some(h) = hwnd(app) {
         unsafe {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
+            let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
         }
+    }
+}
+
+/// Shows a window without activating it, above all others. Its place among
+/// the always-on-top windows is asked again each time: after a start with
+/// Windows, the pill could lose it and show behind the other windows.
+pub fn show_on_top(h: HWND) {
+    unsafe {
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -214,18 +183,14 @@ pub fn show(app: &AppHandle) {
     if crate::menu::open_on_pill() {
         // The pill stays where it is, under the mouse.
         if let Some(h) = hwnd(app) {
-            unsafe {
-                let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-            }
+            show_on_top(h);
         }
         return;
     }
     place(app);
     let Some(h) = hwnd(app) else { return };
     let already = unsafe { IsWindowVisible(h).as_bool() };
-    unsafe {
-        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-    }
+    show_on_top(h);
     if already {
         return;
     }

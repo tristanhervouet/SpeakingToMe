@@ -175,6 +175,28 @@ fn send_ctrl_v() {
     }
 }
 
+/// Taps an unassigned key (0xE8) while Alt or Win is held alone as the
+/// shortcut: their release then no longer opens the app's menu bar (Alt)
+/// or the Start menu (Win), which took the pasted text.
+pub fn send_mask_key() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0xE8),
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: crate::hotkey::OWN_INPUT_MARK,
+            },
+        },
+    };
+    unsafe {
+        SendInput(&[key(false), key(true)], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 /// True if the process runs as administrator.
 fn is_elevated(pid: u32) -> bool {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};

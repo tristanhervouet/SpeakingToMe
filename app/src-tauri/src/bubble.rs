@@ -9,7 +9,7 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WindowEvent};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, STYLESTRUCT,
     WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING,
     WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
@@ -165,7 +165,5 @@ pub fn apply(app: &AppHandle) {
     if let Some(p) = pos {
         let _ = w.set_position(p);
     }
-    unsafe {
-        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-    }
+    crate::pill::show_on_top(h);
 }
