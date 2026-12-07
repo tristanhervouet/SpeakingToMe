@@ -43,8 +43,63 @@ fn hwnd(app: &AppHandle) -> Option<HWND> {
     Some(HWND(raw as *mut _))
 }
 
-/// Makes the pill non-activating and click-through. Called once at startup.
+/// The bubble that shows a correction before it is applied: it takes clicks
+/// but never the focus, so the text stays selected in the app.
+const PROPOSAL: &str = "proposal";
+
+fn proposal_hwnd(app: &AppHandle) -> Option<HWND> {
+    let w = app.get_webview_window(PROPOSAL)?;
+    Some(HWND(w.hwnd().ok()?.0))
+}
+
+/// Shows the correction bubble, `height` logical pixels high, next to the field.
+pub fn show_proposal(app: &AppHandle, target: Option<Target>, height: f64) {
+    let (Some(w), Some(h)) = (app.get_webview_window(PROPOSAL), proposal_hwnd(app)) else { return };
+    let _ = w.set_size(tauri::LogicalSize::new(PROPOSAL_WIDTH, height));
+    let s = w.scale_factor().unwrap_or(1.0);
+    let (pw, ph) = ((PROPOSAL_WIDTH * s) as i32, (height * s) as i32);
+    match target.and_then(|t| next_to(app, &t, pw, ph)) {
+        Some((x, y)) => {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+        }
+        None => {
+            if let Some(m) = w.primary_monitor().ok().flatten() {
+                let area = m.work_area();
+                let x = area.position.x + (area.size.width as i32 - pw) / 2;
+                let y = area.position.y + area.size.height as i32 - ph - (BOTTOM_GAP * m.scale_factor()) as i32;
+                let _ = w.set_position(PhysicalPosition::new(x, y));
+            }
+        }
+    }
+    show_on_top(h);
+}
+
+/// Wakes the bubble's page before it is sent a correction.
+pub fn prepare_proposal(app: &AppHandle) {
+    set_webview_visible(app, PROPOSAL, true);
+}
+
+pub fn hide_proposal(app: &AppHandle) {
+    if let Some(h) = proposal_hwnd(app) {
+        unsafe {
+            let _ = ShowWindow(h, SW_HIDE);
+        }
+    }
+    set_webview_visible(app, PROPOSAL, false);
+}
+
+/// Width of the correction bubble's window (logical pixels).
+const PROPOSAL_WIDTH: f64 = 480.0;
+
+/// Makes the pill non-activating and click-through, and the correction
+/// bubble non-activating. Called once at startup.
 pub fn setup(app: &AppHandle) {
+    if let Some(h) = proposal_hwnd(app) {
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
+        }
+    }
     let Some(w) = app.get_webview_window(LABEL) else { return };
     let _ = w.set_ignore_cursor_events(true);
     if let Some(h) = hwnd(app) {

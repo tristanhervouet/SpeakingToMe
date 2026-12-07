@@ -261,6 +261,53 @@ pub fn replace(span: &crate::caret::Span, new: &str, ours: &[isize]) -> Result<b
     paste_now(new, window).map(|()| true)
 }
 
+/// Applies corrections to the text around the cursor. `old` is the text
+/// the changes were computed on, the cursor `caret` characters into it.
+/// Each change is selected exactly (see [`crate::caret::select_span`]) and
+/// pasted over, from the last to the first so the positions stay right.
+/// Stops at the first one that cannot be selected; returns how many were made.
+pub fn apply_changes(
+    old: &str,
+    caret: usize,
+    changes: &[voice_core::sentence::Change],
+    ours: &[isize],
+) -> Result<usize, String> {
+    refocus_target(ours);
+    if target_blocks_input() {
+        return Ok(0);
+    }
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    let previous = snapshot();
+    let mut text: Vec<char> = old.chars().collect();
+    let mut caret = caret;
+    let mut done = 0;
+    for c in changes.iter().rev() {
+        let span = crate::caret::Span {
+            start: c.start as i32 - caret as i32,
+            end: c.end as i32 - caret as i32,
+            old: c.old.clone(),
+            left: text[..caret].iter().collect(),
+            right: text[caret..].iter().collect(),
+        };
+        if !crate::caret::select_span(&span) {
+            break;
+        }
+        set_clipboard_text(&c.new)?;
+        send_ctrl_v();
+        // The app must have pasted before the next change is looked for.
+        std::thread::sleep(Duration::from_millis(220));
+        text.splice(c.start..c.end, c.new.chars());
+        caret = c.start + c.new.chars().count();
+        done += 1;
+    }
+    std::thread::sleep(Duration::from_millis(250));
+    if let Some(prev) = previous {
+        restore(&prev);
+    }
+    *LAST.lock().unwrap() = Some(LastPaste { window, at: Instant::now(), ends_with_space: false });
+    Ok(done)
+}
+
 fn paste_now(text: &str, window: isize) -> Result<(), String> {
     let previous = snapshot();
     set_clipboard_text(text)?;
@@ -281,6 +328,38 @@ fn paste_now(text: &str, window: isize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Manual check of the correction shortcut's reading and selection, on
+    /// bench/field-test.html opened with ?f=two&v=...&sel=0-40 (a selection)
+    /// or &at=10 (the sentence at the cursor), with a made-up correction:
+    /// `STM_PROBE_ID=two STM_PROBE_ANSWER=... cargo test correct_probe -- --ignored --nocapture`.
+    /// Selects the words to change, pastes nothing.
+    #[test]
+    #[ignore]
+    fn correct_probe() {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId};
+        let id = std::env::var("STM_PROBE_ID").unwrap_or_else(|_| "two".into());
+        let answer = std::env::var("STM_PROBE_ANSWER").expect("STM_PROBE_ANSWER");
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+            let cond = uia
+                .CreatePropertyCondition(UIA_AutomationIdPropertyId, &windows::Win32::System::Variant::VARIANT::from(windows::core::BSTR::from(id.as_str())))
+                .unwrap();
+            let el = uia.GetRootElement().unwrap().FindFirst(TreeScope_Descendants, &cond).expect("element not found");
+            let (sentence, selection) = crate::caret::correction_target_in(&el).expect("nothing to correct");
+            println!("selection {selection}: {:?} | {:?}", sentence.left, sentence.right);
+            println!("proofread ok: {}", sentence.proofread_ok(&answer));
+            let e = sentence.edit(&answer);
+            println!("edit: {e:?}");
+            if selection {
+                println!("collapsed: {}", crate::caret::collapse_selection_in(&el, &sentence.left));
+            }
+            let span = crate::caret::Span { start: e.start, end: e.end, old: e.old, left: sentence.left, right: sentence.right };
+            println!("selected: {}", crate::caret::select_span_in(&el, &span));
+        }
+    }
 
     /// Manual check of a sentence rewritten as a whole, on bench/field-test.html
     /// opened with ?f=two&v=Le%20rapport%20est%20pr%C3%AAt.%20Merci.&at=10 :

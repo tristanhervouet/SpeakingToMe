@@ -6,7 +6,8 @@ import { t, type Key } from "./i18n";
 export function costOf(u: Usage, p: Prices): { mistral: number; gemini: number; total: number } {
   const mistral =
     (u.mistral_audio_ms / 60_000) * p.mistral_stt_per_min +
-    (u.mistral_in * p.mistral_in + u.mistral_out * p.mistral_out) / 1e6;
+    (u.mistral_in * p.mistral_in + u.mistral_out * p.mistral_out) / 1e6 +
+    ((u.mistral_small_in ?? 0) * p.mistral_small_in + (u.mistral_small_out ?? 0) * p.mistral_small_out) / 1e6;
   const gemini = (u.gemini_in * p.gemini_in + u.gemini_out * p.gemini_out) / 1e6;
   return { mistral, gemini, total: mistral + gemini };
 }
@@ -29,6 +30,8 @@ const PRICE_FIELDS: { key: keyof Prices; label: Key; unit: Key }[] = [
   { key: "mistral_out", label: "price_mistral_out", unit: "price_per_m" },
   { key: "gemini_in", label: "price_gemini_in", unit: "price_per_m" },
   { key: "gemini_out", label: "price_gemini_out", unit: "price_per_m" },
+  { key: "mistral_small_in", label: "price_mistral_small_in", unit: "price_per_m" },
+  { key: "mistral_small_out", label: "price_mistral_small_out", unit: "price_per_m" },
 ];
 
 /** Statistics card: what the dictations cost, and the prices used. */

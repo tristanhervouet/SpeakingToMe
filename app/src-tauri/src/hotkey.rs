@@ -38,6 +38,11 @@ pub enum HotkeyEvent {
     Escape,
     /// Click on the floating button (sent by the interface, not the hook).
     Toggle,
+    /// The correction shortcut was pressed.
+    Correct,
+    /// Apply, or ignore, the correction shown in the bubble (its buttons).
+    CorrectApply,
+    CorrectDismiss,
 }
 
 /// A key (or mouse button) with the modifiers that must be held with it.
@@ -112,6 +117,24 @@ static MODS_DOWN: AtomicU32 = AtomicU32::new(0);
 static ESCAPE_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Key (or button) whose release must be swallowed because its press was.
 static EAT_UP: AtomicU32 = AtomicU32::new(0);
+/// The correction shortcut: 0 when there is none.
+static CORRECT_VK: AtomicU32 = AtomicU32::new(0);
+static CORRECT_MODS: AtomicU32 = AtomicU32::new(0);
+static CORRECT_HELD: AtomicBool = AtomicBool::new(false);
+/// The correction bubble shows: typing or clicking elsewhere closes it.
+static PROPOSAL_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_proposal_open(open: bool) {
+    PROPOSAL_OPEN.store(open, Ordering::Relaxed);
+}
+
+/// The user typed or clicked elsewhere: the text may have moved.
+fn user_input() {
+    crate::insert::note_user_input();
+    if PROPOSAL_OPEN.swap(false, Ordering::Relaxed) {
+        send(HotkeyEvent::CorrectDismiss);
+    }
+}
 
 /// Shortcut recording from the settings: the next key combination is
 /// returned instead of being handled.
@@ -137,6 +160,20 @@ pub fn set_shortcut(s: &Shortcut) {
     TRIGGER_MODS.store(s.mods(), Ordering::Relaxed);
     TRIGGER_COMBO.store(!s.is_single_modifier(), Ordering::Relaxed);
     HELD.store(false, Ordering::Relaxed);
+}
+
+/// The correction shortcut. A modifier alone is refused: it would fire
+/// with every Ctrl+C.
+pub fn set_correct_shortcut(s: Option<&Shortcut>) {
+    let s = s.filter(|s| s.vk != 0 && !s.is_single_modifier());
+    CORRECT_VK.store(s.map_or(0, |s| s.vk), Ordering::Relaxed);
+    CORRECT_MODS.store(s.map_or(0, |s| s.mods()), Ordering::Relaxed);
+    CORRECT_HELD.store(false, Ordering::Relaxed);
+}
+
+/// True for a shortcut that [`set_correct_shortcut`] accepts.
+pub fn valid_correct_shortcut(s: &Shortcut) -> bool {
+    s.vk != 0 && !s.is_single_modifier()
 }
 
 fn send(e: HotkeyEvent) {
@@ -245,6 +282,24 @@ fn on_key(vk: u32, scan: u32, down: bool) -> bool {
         return true;
     }
 
+    let correct = CORRECT_VK.load(Ordering::Relaxed);
+    if correct != 0 && vk == correct {
+        if down {
+            if CORRECT_HELD.load(Ordering::Relaxed) {
+                return true; // auto-repeat
+            }
+            if MODS_DOWN.load(Ordering::Relaxed) == CORRECT_MODS.load(Ordering::Relaxed) {
+                CORRECT_HELD.store(true, Ordering::Relaxed);
+                // A dictation shortcut held with it is not a dictation.
+                mark_other();
+                send(HotkeyEvent::Correct);
+                return true;
+            }
+        } else if CORRECT_HELD.swap(false, Ordering::Relaxed) {
+            return true;
+        }
+    }
+
     let trigger = TRIGGER_VK.load(Ordering::Relaxed);
     if !TRIGGER_COMBO.load(Ordering::Relaxed) {
         // A modifier on its own: watch it, never swallow it.
@@ -299,9 +354,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         if k.dwExtraInfo != OWN_INPUT_MARK {
             let swallow = match wparam.0 as u32 {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
-                    // Typing (other than the shortcut) moves the cursor.
-                    if modifier_bit(k.vkCode) == 0 && k.vkCode != TRIGGER_VK.load(Ordering::Relaxed) {
-                        crate::insert::note_user_input();
+                    // Typing (other than the shortcuts and Escape) moves the cursor.
+                    if modifier_bit(k.vkCode) == 0
+                        && k.vkCode != TRIGGER_VK.load(Ordering::Relaxed)
+                        && k.vkCode != CORRECT_VK.load(Ordering::Relaxed)
+                        && k.vkCode != VK_ESCAPE
+                    {
+                        user_input();
                     }
                     on_key(k.vkCode, k.scanCode, true)
                 }
@@ -337,7 +396,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 // microphone menu) moves the cursor, and cancels a held
                 // dictation; a click on them does neither.
                 if !over_our_window(m.pt) {
-                    crate::insert::note_user_input();
+                    user_input();
                     mark_other();
                 }
                 false
@@ -460,6 +519,34 @@ mod tests {
         assert!(on_key(VK_XBUTTON2, 0, true));
         assert!(on_key(VK_XBUTTON2, 0, false));
         assert_eq!(drain(), [HotkeyEvent::Pressed, HotkeyEvent::Released { clean: true }]);
+
+        // Correction shortcut Ctrl+Shift+C, with Left Ctrl as dictation key:
+        // swallowed, and the dictation press is cancelled.
+        set_shortcut(&Shortcut::key(VK_LCONTROL));
+        set_correct_shortcut(Some(&Shortcut { vk: VK_C, ctrl: true, shift: true, ..Default::default() }));
+        on_key(VK_LCONTROL, 0x1D, true);
+        on_key(0xA0, 0x2A, true);
+        assert!(on_key(VK_C, 0x2E, true));
+        assert!(on_key(VK_C, 0x2E, true));
+        assert!(on_key(VK_C, 0x2E, false));
+        on_key(0xA0, 0x2A, false);
+        on_key(VK_LCONTROL, 0x1D, false);
+        assert_eq!(
+            drain(),
+            [HotkeyEvent::Pressed, HotkeyEvent::Cancelled, HotkeyEvent::Correct, HotkeyEvent::Released { clean: false }]
+        );
+        // Ctrl+C alone still copies.
+        on_key(VK_LCONTROL, 0x1D, true);
+        assert!(!on_key(VK_C, 0x2E, true));
+        on_key(VK_C, 0x2E, false);
+        on_key(VK_LCONTROL, 0x1D, false);
+        assert!(!drain().contains(&HotkeyEvent::Correct));
+        // A modifier alone is refused.
+        set_correct_shortcut(Some(&Shortcut::key(VK_RCONTROL)));
+        on_key(VK_RCONTROL, 0x1D, true);
+        on_key(VK_RCONTROL, 0x1D, false);
+        assert!(drain().is_empty());
+        set_correct_shortcut(None);
 
         // Recording a shortcut: Ctrl+Shift+D, then Right Shift alone.
         let (ctx, crx) = mpsc::channel();

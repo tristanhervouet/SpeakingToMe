@@ -13,13 +13,14 @@ import DictionaryPage from "./Dictionary";
 import History from "./History";
 import Insights, { StatStrip } from "./Insights";
 import StylesPage from "./Styles";
+import CorrectionPage from "./Correction";
 import SyncSettings from "./Sync";
 import { listen } from "@tauri-apps/api/event";
 import { UpdateBanner, UpdateCheck } from "./Updates";
 import { useAutoUpdateCheck } from "./updater";
 import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
 
-type Page = "home" | "insights" | "dictionary" | "styles" | "settings";
+type Page = "home" | "insights" | "dictionary" | "styles" | "correction" | "settings";
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -85,7 +86,7 @@ export default function App() {
           <span>{t("app_name")}</span>
         </div>
         <nav>
-          {(["home", "insights", "dictionary", "styles", "settings"] as Page[]).map((p) => (
+          {(["home", "insights", "dictionary", "styles", "correction", "settings"] as Page[]).map((p) => (
             <button key={p} className={page === p ? "on" : ""} onClick={() => setPage(p)}>
               {t(`nav_${p}` as Key)}
             </button>
@@ -106,6 +107,7 @@ export default function App() {
         {page === "insights" && <Insights settings={settings} save={save} />}
         {page === "dictionary" && <DictionaryPage />}
         {page === "styles" && <StylesPage settings={settings} save={save} />}
+        {page === "correction" && <CorrectionPage settings={settings} save={save} />}
         {page === "settings" && (
           <SettingsPage settings={settings} keys={keys} refreshKeys={refreshKeys} save={save} />
         )}

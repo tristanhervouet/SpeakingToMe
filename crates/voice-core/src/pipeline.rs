@@ -24,6 +24,8 @@ pub struct DictationSettings {
     pub surrounding: Option<Surrounding>,
     /// Rewrite the whole sentence the cursor is in (level 2).
     pub rewrite_sentence: bool,
+    /// The user's own style instructions for this kind of app.
+    pub instructions: String,
 }
 
 impl DictationSettings {
@@ -36,6 +38,7 @@ impl DictationSettings {
             context: self.context,
             surrounding: self.surrounding.clone(),
             rewrite_sentence: self.rewrite_sentence,
+            instructions: self.instructions.clone(),
         }
     }
 }

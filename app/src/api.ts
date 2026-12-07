@@ -6,6 +6,7 @@ export interface CategoryStyle {
   /** Read the text already in the field so the dictation fits in. */
   use_field_text?: boolean;
   rewrite_sentence?: boolean;
+  instructions?: string;
 }
 
 export const CATEGORIES = ["email", "messaging", "ai", "document", "other"] as const;
@@ -41,6 +42,8 @@ export interface Prices {
   mistral_out: number;
   gemini_in: number;
   gemini_out: number;
+  mistral_small_in: number;
+  mistral_small_out: number;
 }
 
 /** What the voice services consumed (see history.rs). */
@@ -51,6 +54,8 @@ export interface Usage {
   mistral_out: number;
   gemini_in: number;
   gemini_out: number;
+  mistral_small_in: number;
+  mistral_small_out: number;
 }
 
 export interface Settings {
@@ -58,6 +63,7 @@ export interface Settings {
   appearance: string;
   microphone: string;
   trigger: string;
+  correct_shortcut?: Shortcut | null;
   custom_shortcut: Shortcut | null;
   hold_ms: number;
   dictation_language: string;
@@ -94,7 +100,7 @@ export interface AppInfo {
 }
 
 export interface DictationState {
-  state: "idle" | "listening" | "handsfree" | "processing" | "error";
+  state: "idle" | "listening" | "handsfree" | "processing" | "correcting" | "error" | "info";
   message: string;
 }
 
@@ -178,6 +184,8 @@ export const api = {
   toggleDictation: () => invoke<void>("toggle_dictation"),
   pillState: () => invoke<DictationState>("pill_state"),
   pillAnswer: (n: number) => invoke<void>("pill_answer", { n }),
+  proposalReady: (height: number) => invoke<void>("proposal_ready", { height }),
+  proposalAnswer: (apply: boolean) => invoke<void>("proposal_answer", { apply }),
   pillBox: (x: number, y: number, width: number, height: number) => invoke<void>("pill_box", { x, y, width, height }),
   menuSize: (width: number, height: number) => invoke<void>("menu_size", { width, height }),
   micInUse: () => invoke<string | null>("mic_in_use"),

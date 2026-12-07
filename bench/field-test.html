@@ -19,13 +19,15 @@
     }
     el.focus();
     const at = q.get("at") || "end";
+    // ?sel=start-end: select that part instead.
+    const sel = (q.get("sel") || "").split("-").map(Number);
     if (el.setSelectionRange) {
       const n = at === "end" ? el.value.length : Number(at);
-      el.setSelectionRange(n, n);
+      if (sel.length === 2) el.setSelectionRange(sel[0], sel[1]); else el.setSelectionRange(n, n);
     } else {
       const node = el.firstChild, r = document.createRange();
       const n = at === "end" ? node.length : Number(at);
-      r.setStart(node, n); r.collapse(true);
+      if (sel.length === 2) { r.setStart(node, sel[0]); r.setEnd(node, sel[1]); } else { r.setStart(node, n); r.collapse(true); }
       getSelection().removeAllRanges(); getSelection().addRange(r);
     }
   </script>

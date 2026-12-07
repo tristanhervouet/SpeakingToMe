@@ -12,7 +12,57 @@ function describe(key: string): string {
   return i < 0 ? text : text.slice(i + 1).trim();
 }
 
-/** Style and correction level per kind of app, and the category of each app. */
+/** Longest instructions, as in the settings (MAX_INSTRUCTIONS). */
+const MAX_INSTRUCTIONS = 600;
+
+/** The user's own instructions for one kind of app: a link, then a text box. */
+function Instructions({ name, value, onSave }: { name: string; value: string; onSave: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const close = () => {
+    setOpen(false);
+    if (draft.trim() !== value) onSave(draft.trim());
+  };
+  if (!open) {
+    return (
+      <div className="instr">
+        {value ? (
+          <button className="instr-set" onClick={() => setOpen(true)} title={t("instr_edit")}>
+            <span className="instr-label">{t("instr_title")}</span>
+            <span className="instr-text">{value}</span>
+          </button>
+        ) : (
+          <button className="link" onClick={() => setOpen(true)}>
+            + {t("instr_add")}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="instr">
+      <textarea
+        autoFocus
+        rows={3}
+        maxLength={MAX_INSTRUCTIONS}
+        aria-label={`${name} · ${t("instr_title")}`}
+        placeholder={t("instr_placeholder")}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={close}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setDraft(value);
+            setOpen(false);
+          }
+        }}
+      />
+      <div className="hint">{t("instr_hint")}</div>
+    </div>
+  );
+}
+
+/** Writing style per kind of app, and the category of each app. */
 export default function StylesPage({
   settings,
   save,
@@ -45,60 +95,83 @@ export default function StylesPage({
       <section className="card">
         <h1>{t("styles_title")}</h1>
         <p className="muted">{t("styles_intro")}</p>
-        <div className="cat-grid">
+        <div className="set-table">
+          <div className="set-head">
+            <span>{t("col_app")}</span>
+            <span>{t("style")}</span>
+            <span>{t("level")}</span>
+          </div>
           {CATEGORIES.map((cat) => {
             const cs = settings.styles[cat] ?? { style: "formal", level: "clean" };
             return (
-              <div key={cat} className="cat-card">
-                <div className="cat-name">{catName(cat)}</div>
-                <div className="hint">{t(`cat_${cat}_ex` as Key)}</div>
-                <label className="field compact">
-                  <span>{t("style")}</span>
-                  <select value={cs.style} onChange={(e) => setStyle(cat, { style: e.target.value })}>
-                    {STYLES.map((s) => (
-                      <option key={s} value={s}>
-                        {t(`short_${s}` as Key)}
-                      </option>
-                    ))}
-                  </select>
-                  <small className="hint">{describe(`style_${cs.style}`)}</small>
-                </label>
-                <label className="field compact">
-                  <span>{t("level")}</span>
-                  <select value={cs.level} onChange={(e) => setStyle(cat, { level: e.target.value })}>
-                    {LEVELS.map((l) => (
-                      <option key={l} value={l}>
-                        {t(`short_${l}` as Key)}
-                      </option>
-                    ))}
-                  </select>
-                  <small className="hint">{describe(`level_${cs.level}`)}</small>
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={!!cs.use_field_text}
-                    onChange={(e) => setStyle(cat, { use_field_text: e.target.checked })}
-                  />
-                  <span>{t("field_text_opt")}</span>
-                </label>
-                {cs.use_field_text && cs.level !== "raw" && (
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={!!cs.rewrite_sentence}
-                      onChange={(e) => setStyle(cat, { rewrite_sentence: e.target.checked })}
-                    />
-                    <span>{t("sentence_opt")}</span>
-                  </label>
-                )}
+              <div key={cat} className="set-row">
+                <div>
+                  <div className="cat-name">{catName(cat)}</div>
+                  <div className="hint">{t(`cat_${cat}_ex` as Key)}</div>
+                </div>
+                <select
+                  className="choice"
+                  aria-label={`${catName(cat)} · ${t("style")}`}
+                  value={cs.style}
+                  onChange={(e) => setStyle(cat, { style: e.target.value })}
+                >
+                  {STYLES.map((s) => (
+                    <option key={s} value={s}>
+                      {t(`short_${s}` as Key)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="choice"
+                  aria-label={`${catName(cat)} · ${t("level")}`}
+                  value={cs.level}
+                  onChange={(e) => setStyle(cat, { level: e.target.value })}
+                >
+                  {LEVELS.map((l) => (
+                    <option key={l} value={l}>
+                      {t(`short_${l}` as Key)}
+                    </option>
+                  ))}
+                </select>
+                <Instructions
+                  key={`${cat}:${cs.instructions ?? ""}`}
+                  name={catName(cat)}
+                  value={cs.instructions ?? ""}
+                  onSave={(instructions) => setStyle(cat, { instructions })}
+                />
               </div>
             );
           })}
         </div>
-        <p className="hint">{t("field_text_hint")}</p>
-        <p className="hint">{t("sentence_hint")}</p>
         {error && <div className="error">{error}</div>}
+      </section>
+
+      <section className="card">
+        <h2>{t("styles_legend")}</h2>
+        <div className="legend-cols">
+          <div>
+            <h3 className="legend-title">{t("style")}</h3>
+            <dl className="legend">
+              {STYLES.map((s) => (
+                <div key={s}>
+                  <dt>{t(`short_${s}` as Key)}</dt>
+                  <dd>{describe(`style_${s}`)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <div>
+            <h3 className="legend-title">{t("level")}</h3>
+            <dl className="legend">
+              {LEVELS.map((l) => (
+                <div key={l}>
+                  <dt>{t(`short_${l}` as Key)}</dt>
+                  <dd>{describe(`level_${l}`)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
       </section>
 
       <section className="card">
@@ -111,7 +184,7 @@ export default function StylesPage({
             {apps.map((a) => (
               <li key={a.exe} className="app-row">
                 <span className="app-name">{a.exe}</span>
-                <select value={a.category} onChange={(e) => setCategory(a.exe, e.target.value)}>
+                <select className="choice" value={a.category} onChange={(e) => setCategory(a.exe, e.target.value)}>
                   <option value="auto">
                     {t(a.is_browser ? "apps_by_site" : "apps_auto", { cat: catName(a.detected) })}
                   </option>

@@ -7,11 +7,13 @@ import App from "./App";
 import Bubble from "./Bubble";
 import Menu from "./Menu";
 import Pill from "./Pill";
+import Proposal from "./Proposal";
 
-// The pill, the floating button and the microphone menu load the same page
-// with #pill / #bubble / #menu.
+// The pill, the floating button, the microphone menu and the correction
+// bubble load the same page with #pill / #bubble / #menu / #proposal.
 const view = window.location.hash;
-const Root = view === "#pill" ? Pill : view === "#bubble" ? Bubble : view === "#menu" ? Menu : App;
+const Root =
+  view === "#pill" ? Pill : view === "#bubble" ? Bubble : view === "#menu" ? Menu : view === "#proposal" ? Proposal : App;
 
 // Made-up data for the README screenshots (dev server only, see demo.ts).
 const demo = import.meta.env.DEV && location.search.includes("demo") ? import("./demo") : Promise.resolve();

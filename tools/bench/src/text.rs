@@ -234,8 +234,9 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
         context: None,
         surrounding: None,
         rewrite_sentence: false,
+        instructions: String::new(),
     };
-    let correct_system = prompt::correct_system(None, &vocabulary);
+    let correct_system = prompt::correct_system(None, &vocabulary, "");
     let (dictation, correction, sentence) = load(&args.cases, args.filter.as_deref())?;
     anyhow::ensure!(
         !dictation.is_empty() || !correction.is_empty() || !sentence.is_empty(),

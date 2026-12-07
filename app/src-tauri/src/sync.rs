@@ -405,7 +405,7 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
                         &format!(
                             "INSERT INTO dictation (id, created_at, app, category, language, raw_text, final_text, audio_ms,
                                  words, corrections, total_ms, updated_at, deleted, {})
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?14, ?15, ?16, ?17, ?18)",
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                             crate::history::usage_cols()
                         ),
                         params![
@@ -426,7 +426,9 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
                             u.mistral_in,
                             u.mistral_out,
                             u.gemini_in,
-                            u.gemini_out
+                            u.gemini_out,
+                            u.mistral_small_in,
+                            u.mistral_small_out
                         ],
                     )
                     .map_err(e)?;
@@ -447,7 +449,7 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
             tx.execute(
                 &format!(
                     "INSERT INTO remote_stats (device, day, category, dictations, words, audio_ms, corrections, {})
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                     crate::history::usage_cols()
                 ),
                 params![
@@ -463,11 +465,13 @@ fn merge(state: &AppState, remotes: &[Snapshot]) -> Result<bool, String> {
                     u.mistral_in,
                     u.mistral_out,
                     u.gemini_in,
-                    u.gemini_out
+                    u.gemini_out,
+                    u.mistral_small_in,
+                    u.mistral_small_out
                 ],
             )
             .map_err(e)?;
-            after += s.words + s.dictations + u.mistral_in + u.gemini_in;
+            after += s.words + s.dictations + u.mistral_in + u.gemini_in + u.mistral_small_in;
         }
         changed |= before != after;
     }

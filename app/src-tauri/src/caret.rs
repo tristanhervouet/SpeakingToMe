@@ -155,6 +155,59 @@ pub fn text_around(max_before: i32, max_after: i32) -> Option<(String, String)> 
     unsafe { read_around(&focused_element()?, max_before, max_after) }
 }
 
+/// Longest selection the correction shortcut works on.
+const MAX_SELECTION: i32 = 4000;
+
+/// What the correction shortcut works on: the selected text (true), or else
+/// the sentence at the cursor (false). `None` when the field cannot be read,
+/// is a password field, or the selection is too long.
+pub fn correction_target() -> Option<(voice_core::sentence::Sentence, bool)> {
+    unsafe { correction_target_in(&focused_element()?) }
+}
+
+/// [`correction_target`] in a given field.
+pub(crate) unsafe fn correction_target_in(el: &IUIAutomationElement) -> Option<(voice_core::sentence::Sentence, bool)> {
+    use voice_core::prompt::Surrounding;
+    use voice_core::sentence::Sentence;
+    unsafe {
+        // Also refuses password fields. A selection counts as the cursor.
+        let (before, after) = read_around(el, 1500, 300)?;
+        let selected = clean_text(&caret_range(el)?.GetText(MAX_SELECTION + 1).ok()?.to_string());
+        if !selected.trim().is_empty() {
+            if selected.chars().count() > MAX_SELECTION as usize {
+                crate::log!("correct: selection too long");
+                return None;
+            }
+            return Some((Sentence { left: selected, right: String::new(), before, after }, true));
+        }
+        Sentence::find(&Surrounding::new(&before, &after, 1500, 300)).map(|s| (s, false))
+    }
+}
+
+/// Puts the cursor at the end of the selection, if it still holds `expected`,
+/// so that the part to correct can then be selected with [`select_span`].
+pub fn collapse_selection(expected: &str) -> bool {
+    unsafe { focused_element().is_some_and(|el| collapse_selection_in(&el, expected)) }
+}
+
+/// [`collapse_selection`] in a given field.
+pub(crate) fn collapse_selection_in(el: &IUIAutomationElement, expected: &str) -> bool {
+    unsafe {
+        let collapse = || -> Option<()> {
+            let caret = caret_range(el)?;
+            if clean_text(&caret.GetText(-1).ok()?.to_string()) != expected {
+                crate::log!("correct: the selection changed");
+                return None;
+            }
+            caret.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &caret, TextPatternRangeEndpoint_End).ok()?;
+            caret.Select().ok()?;
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            Some(())
+        };
+        collapse().is_some()
+    }
+}
+
 /// A part of the field to replace, around the cursor.
 #[derive(Debug, Clone)]
 pub struct Span {

@@ -16,6 +16,14 @@ pub struct Sentence {
     pub after: String,
 }
 
+/// Words of a text, lowercase, without the punctuation around them.
+fn words(t: &str) -> Vec<String> {
+    t.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
 /// The smallest change that turns the field's sentence into the new one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
@@ -122,12 +130,6 @@ impl Sentence {
     /// a few words (agreement, a word the speaker corrects), not rewrite the
     /// sentence or add things that were not said.
     pub fn keeps_existing(&self, new: &str, transcript: &str) -> bool {
-        let words = |t: &str| -> Vec<String> {
-            t.split_whitespace()
-                .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
-                .filter(|w| !w.is_empty())
-                .collect()
-        };
         let old = words(&self.old());
         let mut new_words = words(new);
         let mut missing = 0;
@@ -141,6 +143,25 @@ impl Sentence {
         }
         let said = words(transcript).len();
         !new.trim().is_empty() && missing <= 3.max(old.len() / 3) && new_words.len() <= said + 3
+    }
+
+    /// True if `new` is a proofread version of the field's text: at most a
+    /// third of its words changed (three in a short text), so a model that
+    /// answers the text or rewrites it is refused.
+    pub fn proofread_ok(&self, new: &str) -> bool {
+        let old = words(&self.old());
+        let mut new_words = words(new);
+        let mut missing = 0;
+        for w in &old {
+            match new_words.iter().position(|n| n == w) {
+                Some(i) => {
+                    new_words.swap_remove(i);
+                }
+                None => missing += 1,
+            }
+        }
+        let allowed = 3.max(old.len() / 3);
+        !new.trim().is_empty() && missing <= allowed && new_words.len() <= allowed
     }
 
     /// The smallest replacement from the field's sentence to `new`.
@@ -172,12 +193,173 @@ impl Sentence {
     }
 }
 
+/// One correction in a text: characters `start..end` of the old text
+/// (counted in characters) become `new`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub start: usize,
+    pub end: usize,
+    pub old: String,
+    pub new: String,
+}
+
+/// More separate changes than this are replaced as one block.
+const MAX_CHANGES: usize = 8;
+
+/// Words, and each other character on its own, as character ranges.
+fn tokens(t: &[char]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        let start = i;
+        if t[i].is_alphanumeric() {
+            while i < t.len() && t[i].is_alphanumeric() {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+        out.push((start, i));
+    }
+    out
+}
+
+/// The corrections that turn `old` into `new`, word by word, in order.
+/// Two changes only separated by spaces or punctuation make one; a change
+/// that only removes text takes the word before it along, so that it can
+/// be pasted. Past [`MAX_CHANGES`], one block from the first to the last.
+pub fn changes(old: &str, new: &str) -> Vec<Change> {
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let (ta, tb) = (tokens(&a), tokens(&b));
+    let text = |v: &[char], r: (usize, usize)| -> String { v[r.0..r.1].iter().collect() };
+    let (sa, sb): (Vec<String>, Vec<String>) =
+        (ta.iter().map(|&r| text(&a, r)).collect(), tb.iter().map(|&r| text(&b, r)).collect());
+    // Longest common subsequence of the tokens.
+    let (n, m) = (sa.len(), sb.len());
+    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if sa[i] == sb[j] { lcs[i + 1][j + 1] + 1 } else { lcs[i + 1][j].max(lcs[i][j + 1]) };
+        }
+    }
+    // Runs of differing tokens: (old tokens i0..i1, new tokens j0..j1).
+    let mut hunks: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && sa[i] == sb[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let (i0, j0) = (i, j);
+        while (i < n || j < m) && !(i < n && j < m && sa[i] == sb[j]) {
+            if j >= m || (i < n && lcs[i + 1][j] >= lcs[i][j + 1]) {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        hunks.push((i0, i, j0, j));
+    }
+    // Join changes separated only by spaces or punctuation.
+    let mut joined: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for h in hunks {
+        if let Some(last) = joined.last_mut() {
+            let gap = &sa[last.1..h.0];
+            if gap.iter().all(|t| !t.chars().any(char::is_alphanumeric)) && gap.iter().map(|t| t.len()).sum::<usize>() <= 3 {
+                last.1 = h.1;
+                last.3 = h.3;
+                continue;
+            }
+        }
+        joined.push(h);
+    }
+    if joined.len() > MAX_CHANGES {
+        let (first, last) = (joined[0], joined[joined.len() - 1]);
+        joined = vec![(first.0, last.1, first.2, last.3)];
+    }
+    // Token ranges to character ranges.
+    let pos = |t: &[(usize, usize)], len: usize, k: usize| if k < t.len() { t[k].0 } else { len };
+    let end = |t: &[(usize, usize)], k0: usize, k1: usize, len: usize| if k1 > k0 { t[k1 - 1].1 } else { pos(t, len, k0) };
+    joined
+        .into_iter()
+        .map(|(mut i0, i1, mut j0, j1)| {
+            // Only a removal: take the token before along (both sides have it).
+            if j1 == j0 && i0 > 0 && j0 > 0 {
+                i0 -= 1;
+                j0 -= 1;
+            }
+            let (s, e) = (pos(&ta, a.len(), i0), end(&ta, i0, i1, a.len()));
+            let (ns, ne) = (pos(&tb, b.len(), j0), end(&tb, j0, j1, b.len()));
+            Change { start: s, end: e, old: a[s..e].iter().collect(), new: b[ns..ne].iter().collect() }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn field(before: &str, after: &str) -> Surrounding {
         Surrounding { before: before.into(), after: after.into() }
+    }
+
+    #[test]
+    fn splits_a_correction_into_separate_changes() {
+        let c = changes(
+            "Les chiffre du trimestre sont meilleur que prévu.",
+            "Les chiffres du trimestre sont meilleurs que prévu.",
+        );
+        let pairs: Vec<_> = c.iter().map(|c| (c.old.as_str(), c.new.as_str())).collect();
+        assert_eq!(pairs, [("chiffre", "chiffres"), ("meilleur", "meilleurs")]);
+        assert_eq!((c[0].start, c[0].end), (4, 11));
+        // Applied from the last to the first, the positions stay right.
+        let mut t: Vec<char> = "Les chiffre du trimestre sont meilleur que prévu.".chars().collect();
+        for c in c.iter().rev() {
+            t.splice(c.start..c.end, c.new.chars());
+        }
+        assert_eq!(t.iter().collect::<String>(), "Les chiffres du trimestre sont meilleurs que prévu.");
+    }
+
+    #[test]
+    fn a_removal_takes_the_word_before() {
+        let c = changes("Je pense que que tu as raison", "Je pense que tu as raison");
+        assert_eq!(c.len(), 1);
+        assert!(!c[0].new.is_empty());
+        let mut t: Vec<char> = "Je pense que que tu as raison".chars().collect();
+        t.splice(c[0].start..c[0].end, c[0].new.chars());
+        assert_eq!(t.iter().collect::<String>(), "Je pense que tu as raison");
+    }
+
+    #[test]
+    fn punctuation_next_to_a_word_joins_it() {
+        let c = changes("bonjour ca va", "Bonjour, ça va");
+        let pairs: Vec<_> = c.iter().map(|c| (c.old.as_str(), c.new.as_str())).collect();
+        assert_eq!(pairs, [("bonjour ca", "Bonjour, ça")]);
+        assert!(changes("Rien à changer.", "Rien à changer.").is_empty());
+    }
+
+    #[test]
+    fn many_changes_become_one_block() {
+        let old = "a b c d e f g h i j k l m n o p q r s t";
+        let new = "A b C d E f G h I j K l M n O p Q r S t";
+        let c = changes(old, new);
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].start, c[0].old.as_str(), c[0].new.as_str()), (0, "a b c d e f g h i j k l m n o p q r s", "A b C d E f G h I j K l M n O p Q r S"));
+    }
+
+    #[test]
+    fn proofreading_may_fix_words_not_rewrite() {
+        let s = Sentence {
+            left: "Les chiffre du trimestre sont meilleur que prévu, on va pouvoir les montrer demain.".into(),
+            right: String::new(),
+            before: String::new(),
+            after: String::new(),
+        };
+        assert!(s.proofread_ok("Les chiffres du trimestre sont meilleurs que prévu, on va pouvoir les montrer demain."));
+        // An answer instead of a correction.
+        assert!(!s.proofread_ok("Voici le texte corrigé : les résultats trimestriels dépassent les prévisions."));
+        assert!(!s.proofread_ok(""));
     }
 
     #[test]

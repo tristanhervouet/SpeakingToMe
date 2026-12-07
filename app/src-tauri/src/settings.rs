@@ -23,7 +23,13 @@ pub struct CategoryStyle {
     /// into and replace it in the field, not just insert the new words.
     #[serde(default)]
     pub rewrite_sentence: bool,
+    /// The user's own style instructions ("tutoyer", "sign with Tristan"...).
+    #[serde(default)]
+    pub instructions: String,
 }
+
+/// Longest custom instructions kept, in characters.
+pub const MAX_INSTRUCTIONS: usize = 600;
 
 /// API prices used to estimate costs, in US dollars. The providers do not
 /// expose the bill to an API key, so costs are computed from what each
@@ -39,11 +45,22 @@ pub struct Prices {
     /// Gemini, per million tokens (the audio counts as input).
     pub gemini_in: f64,
     pub gemini_out: f64,
+    /// Mistral Small (the correction shortcut), per million tokens.
+    pub mistral_small_in: f64,
+    pub mistral_small_out: f64,
 }
 
 impl Default for Prices {
     fn default() -> Self {
-        Self { mistral_stt_per_min: 0.0035, mistral_in: 1.5, mistral_out: 7.5, gemini_in: 0.75, gemini_out: 3.75 }
+        Self {
+            mistral_stt_per_min: 0.0035,
+            mistral_in: 1.5,
+            mistral_out: 7.5,
+            gemini_in: 0.75,
+            gemini_out: 3.75,
+            mistral_small_in: 0.15,
+            mistral_small_out: 0.6,
+        }
     }
 }
 
@@ -60,6 +77,8 @@ pub struct Settings {
     pub trigger: String,
     /// The user's own shortcut, used when `trigger` is "custom".
     pub custom_shortcut: Option<Shortcut>,
+    /// Shortcut that corrects the selection, or the sentence at the cursor.
+    pub correct_shortcut: Option<Shortcut>,
     /// How long the shortcut must be held before a dictation starts (ms).
     pub hold_ms: u32,
     /// Language spoken: auto, or an ISO 639-1 code (fr, en, es...).
@@ -120,6 +139,7 @@ impl Default for Settings {
             microphone: String::new(),
             trigger: "lctrl".into(),
             custom_shortcut: None,
+            correct_shortcut: Some(Shortcut { vk: 0x43, ctrl: true, shift: true, key_name: hotkey::key_name(0x43), ..Default::default() }),
             hold_ms: 300,
             dictation_language: "auto".into(),
             favorite_languages: vec!["auto".into(), "fr".into(), "en".into()],
@@ -228,6 +248,9 @@ impl Settings {
         keep(&mut self.language, &["auto", "fr", "en"], "auto");
         keep(&mut self.appearance, &["auto", "light", "dark"], "auto");
         keep(&mut self.trigger, &["lctrl", "rctrl", "ralt", "custom"], "lctrl");
+        if self.correct_shortcut.as_ref().is_some_and(|s| !hotkey::valid_correct_shortcut(s)) {
+            self.correct_shortcut = None;
+        }
         if self.trigger == "custom" && self.custom_shortcut.as_ref().is_none_or(|s| s.vk == 0) {
             self.trigger = "lctrl".into();
         }
@@ -266,9 +289,12 @@ impl Settings {
                 level: default_level.into(),
                 use_field_text: false,
                 rewrite_sentence: false,
+                instructions: String::new(),
             });
             keep(&mut entry.style, &["formal", "casual", "very-casual"], default_style);
             keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
+            let text = entry.instructions.trim();
+            entry.instructions = text.chars().take(MAX_INSTRUCTIONS).collect();
         }
         let d = Prices::default();
         for (v, default) in [
@@ -277,6 +303,8 @@ impl Settings {
             (&mut self.prices.mistral_out, d.mistral_out),
             (&mut self.prices.gemini_in, d.gemini_in),
             (&mut self.prices.gemini_out, d.gemini_out),
+            (&mut self.prices.mistral_small_in, d.mistral_small_in),
+            (&mut self.prices.mistral_small_out, d.mistral_small_out),
         ] {
             if !v.is_finite() || *v < 0.0 || *v > 1000.0 {
                 *v = default;
