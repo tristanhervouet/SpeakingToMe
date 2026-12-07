@@ -13,6 +13,10 @@
     // ?f=one|two|three&at=end|<offset>: focus that field and put the cursor there.
     const q = new URLSearchParams(location.search);
     const el = document.getElementById(q.get("f") || "one");
+    // ?v=...: start with this text in the field.
+    if (q.get("v") !== null) {
+      if (el.setSelectionRange) el.value = q.get("v"); else el.textContent = q.get("v");
+    }
     el.focus();
     const at = q.get("at") || "end";
     if (el.setSelectionRange) {

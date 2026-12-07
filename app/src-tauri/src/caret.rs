@@ -144,7 +144,7 @@ fn win32_caret() -> Option<RECT> {
 /// Line breaks as "\n", without the placeholders some apps put for images
 /// and other embedded objects.
 fn clean_text(s: &str) -> String {
-    s.replace("\r\n", "\n").replace('\r', "\n").replace(['\u{fffc}', '\u{200b}'], "")
+    s.replace("\r\n", "\n").replace('\r', "\n").replace(voice_core::prompt::is_invisible, "")
 }
 
 /// Text of the focused field before and after the cursor (a selection
@@ -155,7 +155,78 @@ pub fn text_around(max_before: i32, max_after: i32) -> Option<(String, String)> 
     unsafe { read_around(&focused_element()?, max_before, max_after) }
 }
 
-unsafe fn read_around(el: &IUIAutomationElement, max_before: i32, max_after: i32) -> Option<(String, String)> {
+/// A part of the field to replace, around the cursor.
+#[derive(Debug, Clone)]
+pub struct Span {
+    /// Characters from the cursor (negative: before it).
+    pub start: i32,
+    pub end: i32,
+    /// What it must hold now.
+    pub old: String,
+    /// The field's text right before and after the cursor when the dictation
+    /// started: if it changed since, nothing is selected.
+    pub left: String,
+    pub right: String,
+}
+
+/// Selects `span` in the focused field, after checking that the field has
+/// not changed since the dictation started and that the selection holds
+/// exactly the expected text. False (and nothing selected): the caller
+/// inserts at the cursor instead. Call it off the UI thread.
+pub fn select_span(span: &Span) -> bool {
+    unsafe { focused_element().is_some_and(|el| try_select(&el, span).is_some()) }
+}
+
+/// [`select_span`] in a given field (tests).
+#[cfg(test)]
+pub fn select_span_in(el: &IUIAutomationElement, span: &Span) -> bool {
+    unsafe { try_select(el, span).is_some() }
+}
+
+unsafe fn try_select(el: &IUIAutomationElement, span: &Span) -> Option<()> {
+    unsafe {
+        let caret = caret_range(el)?;
+        // A selection made since: the user wants it replaced, not the sentence.
+        if !caret.GetText(-1).ok()?.is_empty() {
+            return None;
+        }
+        let (before, after) = read_around(el, span.left.chars().count() as i32 + 20, span.right.chars().count() as i32 + 20)?;
+        if !before.ends_with(&span.left) || !after.starts_with(&span.right) {
+            crate::log!("replace: the field changed, inserting instead");
+            return None;
+        }
+        let range = caret.Clone().ok()?;
+        // Widen outwards first, so neither end crosses the other.
+        let moves = if span.start < 0 {
+            [(TextPatternRangeEndpoint_Start, span.start), (TextPatternRangeEndpoint_End, span.end)]
+        } else {
+            [(TextPatternRangeEndpoint_End, span.end), (TextPatternRangeEndpoint_Start, span.start)]
+        };
+        for (endpoint, count) in moves {
+            if count != 0 && range.MoveEndpointByUnit(endpoint, TextUnit_Character, count).ok()? != count {
+                crate::log!("replace: could not reach the sentence");
+                return None;
+            }
+        }
+        if clean_text(&range.GetText(-1).ok()?.to_string()) != span.old {
+            crate::log!("replace: unexpected text in the range");
+            return None;
+        }
+        range.Select().ok()?;
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        // Check what the app really selected.
+        let selected = caret_range(el).and_then(|r| r.GetText(-1).ok()).map(|t| clean_text(&t.to_string()));
+        if selected.as_deref() != Some(span.old.as_str()) {
+            crate::log!("replace: the selection did not take");
+            // Put the cursor back where it was, for the insertion.
+            let _ = caret.Select();
+            return None;
+        }
+        Some(())
+    }
+}
+
+pub(crate) unsafe fn read_around(el: &IUIAutomationElement, max_before: i32, max_after: i32) -> Option<(String, String)> {
     unsafe {
         if el.CurrentIsPassword().ok()?.as_bool() {
             return None;

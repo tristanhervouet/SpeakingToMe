@@ -82,11 +82,22 @@ export default function StylesPage({
                   />
                   <span>{t("field_text_opt")}</span>
                 </label>
+                {cs.use_field_text && cs.level !== "raw" && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!!cs.rewrite_sentence}
+                      onChange={(e) => setStyle(cat, { rewrite_sentence: e.target.checked })}
+                    />
+                    <span>{t("sentence_opt")}</span>
+                  </label>
+                )}
               </div>
             );
           })}
         </div>
         <p className="hint">{t("field_text_hint")}</p>
+        <p className="hint">{t("sentence_hint")}</p>
         {error && <div className="error">{error}</div>}
       </section>
 

@@ -144,6 +144,9 @@ const en = {
   field_text_opt: "Follow on from the text already written",
   field_text_hint:
     "“Follow on from the text already written”: the text around the cursor is sent with the dictation so it fits in: capital letters, agreement, names already written. Never kept, never read in password fields.",
+  sentence_opt: "Rewrite the whole sentence (agreement, words to fix)",
+  sentence_hint:
+    "“Rewrite the whole sentence”: the sentence you dictate into is rewritten and replaced in the field, for instance to fix an agreement made wrong by the new words. If it cannot be replaced safely, the dictation is simply inserted.",
   apps_title: "Your apps",
   apps_intro: "Apps you dictated into. Change a category if the automatic choice is wrong.",
   apps_empty: "Apps appear here after your first dictations.",
@@ -444,6 +447,9 @@ const fr: Dict = {
   field_text_opt: "Enchaîner avec le texte déjà écrit",
   field_text_hint:
     "« Enchaîner avec le texte déjà écrit » : le texte autour du curseur est envoyé avec la dictée pour qu'elle s'enchaîne : majuscules, accords, noms déjà écrits. Jamais conservé, jamais lu dans les champs de mot de passe.",
+  sentence_opt: "Réécrire toute la phrase (accords, mots à corriger)",
+  sentence_hint:
+    "« Réécrire toute la phrase » : la phrase dans laquelle vous dictez est réécrite et remplacée dans le champ, par exemple pour corriger un accord que les nouveaux mots rendent faux. Si elle ne peut pas être remplacée sans risque, la dictée est simplement insérée.",
   apps_title: "Vos applications",
   apps_intro: "Les applications où vous avez dicté. Changez la catégorie si le choix automatique ne convient pas.",
   apps_empty: "Les applications apparaissent ici après vos premières dictées.",

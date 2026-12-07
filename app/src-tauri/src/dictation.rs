@@ -291,6 +291,7 @@ fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
         context: Context::parse(category),
         // Filled in once the field has been read.
         surrounding: None,
+        rewrite_sentence: false,
     }
 }
 
@@ -486,8 +487,12 @@ fn finish(app: &AppHandle, st: &AppState) {
     let category = category_for(st, target.as_ref());
     crate::log!("category: {category}");
     let mut settings = dictation_settings(st, &category);
-    let wants_field = target.as_ref().is_some_and(|a| a.field_text_allowed())
-        && st.settings.lock().unwrap().styles.get(&category).is_some_and(|c| c.use_field_text);
+    let (wants_field, wants_sentence) = {
+        let s = st.settings.lock().unwrap();
+        let cs = s.styles.get(&category).filter(|c| c.use_field_text);
+        let allowed = target.as_ref().is_some_and(|a| a.field_text_allowed()) && cs.is_some();
+        (allowed, allowed && cs.is_some_and(|c| c.rewrite_sentence) && settings.level != Level::Raw)
+    };
     let window = target.as_ref().map(|a| a.window);
     let app_name = target.map(|a| a.exe);
     let pipelines = engine.pipelines(&keys);
@@ -504,9 +509,11 @@ fn finish(app: &AppHandle, st: &AppState) {
             None
         };
         settings.surrounding = field.as_ref().map(|f| f.surrounding.clone());
+        // Rewriting the sentence replaces text in the field: only with text read from it.
+        settings.rewrite_sentence = wants_sentence && field.as_ref().is_some_and(|f| f.from_field);
         let mut last_error = "E:no_key";
         let mut outcome = None;
-        for p in pipelines.iter() {
+        for (i, p) in pipelines.iter().enumerate() {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
                     crate::log!(
@@ -517,7 +524,7 @@ fn finish(app: &AppHandle, st: &AppState) {
                         r.final_text.chars().count(),
                         r.usage
                     );
-                    outcome = Some((r, p.name()));
+                    outcome = Some((r, p.name(), i));
                     break;
                 }
                 Err(e) => {
@@ -531,11 +538,51 @@ fn finish(app: &AppHandle, st: &AppState) {
             crate::log!("result dropped: cancelled with Escape");
             return;
         }
-        let Some((r, pipeline)) = outcome else {
+        let Some((mut r, pipeline, used)) = outcome else {
             return show_error(&app, &st.engine, last_error.into());
         };
         if r.final_text.trim().is_empty() {
             return show_error(&app, &st.engine, "E:silence".into());
+        }
+        let ours = crate::our_windows(&app);
+        // Level 2: the whole sentence came back rewritten; replace what changed in it.
+        let mut replaced = false;
+        if let Some(sentence) = r.sentence.take() {
+            let edit = sentence.edit(&r.final_text);
+            if !sentence.keeps_existing(&r.final_text, &r.raw) {
+                crate::log!("sentence refused: too different from the field");
+            } else if edit.new == edit.old {
+                crate::log!("sentence unchanged");
+            } else {
+                let span = caret::Span {
+                    start: edit.start,
+                    end: edit.end,
+                    old: edit.old,
+                    left: sentence.left.clone(),
+                    right: sentence.right.clone(),
+                };
+                let ours = ours.clone();
+                replaced = tauri::async_runtime::spawn_blocking(move || insert::replace(&span, &edit.new, &ours))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+                    .inspect_err(|e| crate::log!("replace: {e}"))
+                    .unwrap_or(false);
+                crate::log!("sentence replaced: {replaced}");
+            }
+            if !replaced {
+                // Insert the dictation at the cursor instead (level 1).
+                settings.rewrite_sentence = false;
+                match pipelines[used].rewrite(&r.raw, &settings).await {
+                    Ok((text, usage)) => {
+                        r.final_text = text;
+                        r.usage += usage;
+                    }
+                    Err(e) => {
+                        crate::log!("rewrite again failed: {e}");
+                        r.final_text = r.raw.clone();
+                    }
+                }
+            }
         }
         // The field's text is known: add the spaces that join the dictation to it.
         let text = match field.as_ref().filter(|f| f.from_field) {
@@ -548,10 +595,13 @@ fn finish(app: &AppHandle, st: &AppState) {
         if let Some(w) = window {
             st.engine.remember(w, &r.final_text);
         }
-        let ours = crate::our_windows(&app);
-        let pasted = tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+        let pasted = if replaced {
+            Ok(())
+        } else {
+            tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+        };
         crate::log!("paste: {pasted:?}");
         let total_ms = start.elapsed().as_millis() as u64;
         let id = {

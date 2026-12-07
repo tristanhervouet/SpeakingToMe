@@ -246,9 +246,24 @@ pub fn paste(text: &str, ours: &[isize]) -> Result<(), String> {
         return Err("E:elevated".into());
     }
     let window = unsafe { GetForegroundWindow() }.0 as isize;
-    let text = join_with_previous(text, window);
+    paste_now(&join_with_previous(text, window), window)
+}
+
+/// Selects `span` in the focused field and pastes `new` over it (a sentence
+/// rewritten as a whole). Returns false, having changed nothing, when that
+/// part of the field cannot be selected exactly.
+pub fn replace(span: &crate::caret::Span, new: &str, ours: &[isize]) -> Result<bool, String> {
+    refocus_target(ours);
+    if target_blocks_input() || !crate::caret::select_span(span) {
+        return Ok(false);
+    }
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    paste_now(new, window).map(|()| true)
+}
+
+fn paste_now(text: &str, window: isize) -> Result<(), String> {
     let previous = snapshot();
-    set_clipboard_text(&text)?;
+    set_clipboard_text(text)?;
     send_ctrl_v();
     // The target app reads the clipboard asynchronously: wait before restoring.
     std::thread::sleep(Duration::from_millis(450));
@@ -266,6 +281,47 @@ pub fn paste(text: &str, ours: &[isize]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Manual check of a sentence rewritten as a whole, on bench/field-test.html
+    /// opened with ?f=two&v=Le%20rapport%20est%20pr%C3%AAt.%20Merci.&at=10 :
+    /// `STM_PROBE_ID=two cargo test replace_probe -- --ignored --nocapture`.
+    /// Pastes nothing unless the foreground window is that test page.
+    #[test]
+    #[ignore]
+    fn replace_probe() {
+        use voice_core::prompt::Surrounding;
+        use voice_core::sentence::Sentence;
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_AutomationIdPropertyId};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+        let id = std::env::var("STM_PROBE_ID").unwrap_or_else(|_| "two".into());
+        let answer = std::env::var("STM_PROBE_ANSWER").unwrap_or_else(|_| "Le rapport et les annexes sont prêts.".into());
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+            let cond = uia
+                .CreatePropertyCondition(UIA_AutomationIdPropertyId, &windows::Win32::System::Variant::VARIANT::from(windows::core::BSTR::from(id.as_str())))
+                .unwrap();
+            let el = uia.GetRootElement().unwrap().FindFirst(TreeScope_Descendants, &cond).expect("element not found");
+            el.SetFocus().unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            let (before, after) = crate::caret::read_around(&el, 1500, 300).expect("field not read");
+            let sentence = Sentence::find(&Surrounding::new(&before, &after, 1500, 300)).expect("no sentence");
+            println!("sentence: {:?} | {:?}", sentence.left, sentence.right);
+            let e = sentence.edit(&answer);
+            println!("edit: {e:?}");
+            let span = crate::caret::Span { start: e.start, end: e.end, old: e.old, left: sentence.left, right: sentence.right };
+            println!("expected field: {:?}", format!("{}{}{}", &before[..before.len() - span.left.len()], answer, &after[span.right.len()..]));
+            // Only the selection: the paste is a real Ctrl+V, sent to the
+            // foreground window, so it is checked by hand.
+            println!("selected: {}", crate::caret::select_span_in(&el, &span));
+            let mut title = [0u16; 256];
+            let n = GetWindowTextW(GetForegroundWindow(), &mut title) as usize;
+            if String::from_utf16_lossy(&title[..n]).starts_with("Field test") && std::env::var("STM_PROBE_PASTE").is_ok() {
+                println!("replaced: {:?}", replace(&span, &e.new, &[]));
+            }
+        }
+    }
 
     #[test]
     fn joins_consecutive_dictations() {

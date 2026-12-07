@@ -5,6 +5,7 @@ export interface CategoryStyle {
   level: string;
   /** Read the text already in the field so the dictation fits in. */
   use_field_text?: boolean;
+  rewrite_sentence?: boolean;
 }
 
 export const CATEGORIES = ["email", "messaging", "ai", "document", "other"] as const;

@@ -85,6 +85,7 @@ pub async fn execute(args: &RunArgs) -> anyhow::Result<(String, PathBuf)> {
         dictionary,
         context: None,
         surrounding: None,
+        rewrite_sentence: false,
     };
 
     let samples = load_samples(&args.samples, args.filter.as_deref())?;

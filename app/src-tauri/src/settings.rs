@@ -19,6 +19,10 @@ pub struct CategoryStyle {
     /// (sent to the provider with the dictation, never stored).
     #[serde(default)]
     pub use_field_text: bool,
+    /// With `use_field_text`: rewrite the whole sentence being dictated
+    /// into and replace it in the field, not just insert the new words.
+    #[serde(default)]
+    pub rewrite_sentence: bool,
 }
 
 /// API prices used to estimate costs, in US dollars. The providers do not
@@ -261,6 +265,7 @@ impl Settings {
                 style: default_style.into(),
                 level: default_level.into(),
                 use_field_text: false,
+                rewrite_sentence: false,
             });
             keep(&mut entry.style, &["formal", "casual", "very-casual"], default_style);
             keep(&mut entry.level, &["raw", "clean", "rewrite"], default_level);
@@ -310,5 +315,6 @@ mod tests {
         let s = s.sanitize();
         assert!(s.styles["email"].use_field_text);
         assert!(!s.styles["other"].use_field_text);
+        assert!(!s.styles["email"].rewrite_sentence);
     }
 }

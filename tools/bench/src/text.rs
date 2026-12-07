@@ -57,6 +57,8 @@ enum Mode {
     WithContext,
     /// Proofreading of existing text.
     Correct,
+    /// Dictation in the middle of a sentence, rewritten as a whole (level 2).
+    Sentence,
 }
 
 impl Mode {
@@ -65,6 +67,7 @@ impl Mode {
             Self::Blind => "dictée sans contexte",
             Self::WithContext => "dictée avec contexte",
             Self::Correct => "correction",
+            Self::Sentence => "réécriture de phrase",
         }
     }
 }
@@ -85,7 +88,7 @@ fn str_of(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or_default().to_string()
 }
 
-fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<Case>)> {
+fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<Case>, Vec<Case>)> {
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?,
     )?;
@@ -118,7 +121,21 @@ fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<
         })
         .filter(keep)
         .collect();
-    Ok((dictation, correction))
+    let sentence = v["sentence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| Case {
+            name: str_of(c, "name"),
+            tag: str_of(c, "tag"),
+            surrounding: Some(Surrounding::new(&str_of(c, "before"), &str_of(c, "after"), 1500, 300)),
+            raw: str_of(c, "raw"),
+            expected: str_of(c, "expected"),
+            accept: accepted(c),
+        })
+        .filter(keep)
+        .collect();
+    Ok((dictation, correction, sentence))
 }
 
 /// `gemini` uses the Gemini model from `.env`; any other name is a Mistral model.
@@ -172,6 +189,10 @@ async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec,
     let start = Instant::now();
     let result = match mode {
         Mode::Correct => model.complete(correct_system, &prompt::correct_user(&case.raw)).await,
+        Mode::Sentence => {
+            let spec = RewriteSpec { surrounding: case.surrounding.clone(), rewrite_sentence: true, ..spec.clone() };
+            model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &case.raw)).await
+        }
         Mode::Blind | Mode::WithContext => {
             let spec = RewriteSpec {
                 surrounding: if mode == Mode::WithContext { case.surrounding.clone() } else { None },
@@ -188,6 +209,10 @@ async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec,
                 let text = prompt::clean_model_output(&c.text);
                 match (mode, &case.surrounding) {
                     (Mode::WithContext, Some(s)) => s.insertion(&text),
+                    (Mode::Sentence, Some(s)) => match voice_core::sentence::Sentence::find(s) {
+                        Some(sentence) => sentence.trim_context(&text),
+                        None => text,
+                    },
                     _ => text,
                 }
             })
@@ -208,10 +233,15 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
         vocabulary: vocabulary.clone(),
         context: None,
         surrounding: None,
+        rewrite_sentence: false,
     };
     let correct_system = prompt::correct_system(None, &vocabulary);
-    let (dictation, correction) = load(&args.cases, args.filter.as_deref())?;
-    anyhow::ensure!(!dictation.is_empty() || !correction.is_empty(), "no case in {}", args.cases.display());
+    let (dictation, correction, sentence) = load(&args.cases, args.filter.as_deref())?;
+    anyhow::ensure!(
+        !dictation.is_empty() || !correction.is_empty() || !sentence.is_empty(),
+        "no case in {}",
+        args.cases.display()
+    );
 
     // One task per model and mode, the cases of a task one after the other.
     let mut tasks = Vec::new();
@@ -221,6 +251,7 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
             (Mode::Blind, &dictation),
             (Mode::WithContext, &dictation),
             (Mode::Correct, &correction),
+            (Mode::Sentence, &sentence),
         ] {
             if cases.is_empty() {
                 continue;
@@ -243,7 +274,7 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
         runs.push(t.await?);
     }
 
-    let report = build_report(&args, &dictation, &correction, &runs);
+    let report = build_report(&args, &dictation, &correction, &sentence, &runs);
     std::fs::create_dir_all(&args.out)?;
     let path = args.out.join(format!("text-{}.md", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     std::fs::write(&path, &report)?;
@@ -253,17 +284,22 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], runs: &[Run]) -> String {
-    let cases_of = |mode: Mode| if mode == Mode::Correct { correction } else { dictation };
+fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], sentence: &[Case], runs: &[Run]) -> String {
+    let cases_of = |mode: Mode| match mode {
+        Mode::Correct => correction,
+        Mode::Sentence => sentence,
+        Mode::Blind | Mode::WithContext => dictation,
+    };
     let mut md = String::new();
     let _ = writeln!(md, "# Speaking To Me — bench texte\n");
     let _ = writeln!(
         md,
-        "{} · style {} · {} cas de dictée, {} cas de correction\n",
+        "{} · style {} · {} cas de dictée, {} cas de correction, {} cas de réécriture de phrase\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M"),
         args.style,
         dictation.len(),
-        correction.len()
+        correction.len(),
+        sentence.len()
     );
     let _ = writeln!(md, "## Résumé\n");
     let _ = writeln!(
@@ -308,12 +344,17 @@ fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], runs: 
     }
 
     let _ = writeln!(md, "\n## Détail\n");
-    for mode in [Mode::WithContext, Mode::Correct] {
+    for mode in [Mode::WithContext, Mode::Correct, Mode::Sentence] {
         let cases = cases_of(mode);
         if cases.is_empty() {
             continue;
         }
-        let _ = writeln!(md, "### {}\n", if mode == Mode::Correct { "Correction" } else { "Dictée" });
+        let title = match mode {
+            Mode::Correct => "Correction",
+            Mode::Sentence => "Réécriture de phrase",
+            _ => "Dictée",
+        };
+        let _ = writeln!(md, "### {title}\n");
         for (i, case) in cases.iter().enumerate() {
             let _ = writeln!(md, "#### {} ({})\n", case.name, case.tag);
             if let Some(s) = &case.surrounding {
@@ -331,7 +372,13 @@ fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], runs: 
                     Ok(t) => ("❌", t.clone()),
                     Err(e) => ("⚠️", format!("ERREUR {e}")),
                 };
-                let label = if mode == Mode::Correct { String::new() } else { format!(", {}", r.mode.label()) };
+                let label = if mode == Mode::WithContext { format!(", {}", r.mode.label()) } else { String::new() };
+                // Level 2: would the app have used this sentence, or fallen back to inserting?
+                let guard = match (&a.text, mode, case.surrounding.as_ref().and_then(voice_core::sentence::Sentence::find)) {
+                    (Ok(t), Mode::Sentence, Some(s)) if !s.keeps_existing(t, &case.raw) => " (refusée par le garde-fou)",
+                    _ => "",
+                };
+                let label = format!("{label}{guard}");
                 let _ = writeln!(md, "- {mark} {}{label} : `{}`", r.model, text.replace('\n', "⏎"));
             }
             let _ = writeln!(md);
