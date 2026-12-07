@@ -23,7 +23,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MAPVK_VK_TO_V
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, SetWindowsHookExW, WH_KEYBOARD_LL,
     WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint, GetWindowThreadProcessId, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint, GetAncestor, GA_ROOT, GetWindowThreadProcessId, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -376,7 +376,9 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 fn over_our_window(pt: windows::Win32::Foundation::POINT) -> bool {
-    let h = unsafe { WindowFromPoint(pt) };
+    // The page inside a window is drawn by a WebView2 process of its own:
+    // its top-level window is the one that is ours.
+    let h = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
     pid == std::process::id()

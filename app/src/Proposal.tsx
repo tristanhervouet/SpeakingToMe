@@ -77,7 +77,7 @@ export default function Proposal() {
         {more > 0 && <div className="proposal-more">{t("proposal_more", { n: String(more) })}</div>}
         <div className="proposal-actions">
           <button className="ghost" onClick={() => answer(false)}>
-            {t("proposal_ignore")} <kbd className="small">{t("key_esc")}</kbd>
+            {t("proposal_quit")}
           </button>
           <button className="primary" onClick={() => answer(true)}>
             {t("proposal_apply")}

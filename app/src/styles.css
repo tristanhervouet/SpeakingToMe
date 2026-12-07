@@ -335,8 +335,8 @@ body.proposal-body, body.proposal-body #root { background: transparent; overflow
 .proposal-list ins { text-decoration: none; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 3px; }
 .proposal-more { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .proposal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.proposal-actions button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; }
-kbd.small { font-size: 11px; min-width: 0; padding: 1px 6px; border-width: 1px; box-shadow: none; }
+.proposal-actions button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; line-height: 18px; }
+kbd.small { font-size: 11px; line-height: 16px; min-width: 0; padding: 0 6px; border-width: 1px; box-shadow: none; }
 kbd.small.on-primary { color: var(--accent-fg); background: transparent; border-color: color-mix(in srgb, var(--accent-fg) 60%, transparent); }
 .pill-wrap { height: 100%; display: grid; place-items: center; }
 .pill {
