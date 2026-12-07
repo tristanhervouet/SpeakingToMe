@@ -5,10 +5,12 @@
 //!   cargo run -p bench -- record rdv-mardi
 //!   cargo run -p bench -- models
 //!   cargo run -p bench -- run --pipelines mistral,fireworks,gemini,gemini-1shot
+//!   cargo run -p bench -- text --models mistral-medium-latest,mistral-small-latest
 
 mod providers;
 mod record;
 mod run;
+mod text;
 mod ui;
 
 use std::path::PathBuf;
@@ -74,6 +76,25 @@ enum Command {
         #[arg(long, default_value = "bench/results")]
         out: PathBuf,
     },
+    /// Text-only cases (no audio): dictation with and without the field's text,
+    /// and proofreading of existing text.
+    Text {
+        /// Comma-separated Mistral model names, or `gemini`.
+        #[arg(long, default_value = "mistral-medium-latest,mistral-small-latest")]
+        models: String,
+        /// formal, casual or very-casual.
+        #[arg(long, default_value = "formal")]
+        style: String,
+        /// Only cases whose name contains this text.
+        #[arg(long)]
+        filter: Option<String>,
+        #[arg(long, default_value = "bench/text-cases.json")]
+        cases: PathBuf,
+        #[arg(long, default_value = "bench/dictionary.txt")]
+        dictionary: PathBuf,
+        #[arg(long, default_value = "bench/results")]
+        out: PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -86,6 +107,9 @@ async fn main() -> anyhow::Result<()> {
         Command::Devices => record::list_devices(),
         Command::Record { name, device, dir } => record::record(&name, device.as_deref(), &dir),
         Command::Models => providers::list_models().await,
+        Command::Text { models, style, filter, cases, dictionary, out } => {
+            text::run(text::TextArgs { models, style, filter, cases, dictionary, out }).await
+        }
         Command::Run {
             pipelines,
             lang,

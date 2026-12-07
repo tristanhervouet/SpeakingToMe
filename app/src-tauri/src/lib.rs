@@ -177,6 +177,9 @@ pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Sett
         let r = if new.autostart { al.enable() } else { al.disable() };
         r.map_err(|_| "E:autostart".to_string())?;
     }
+    if new.correct_shortcut != old.correct_shortcut {
+        hotkey::set_correct_shortcut(new.correct_shortcut.as_ref());
+    }
     if new.shortcut() != old.shortcut() {
         hotkey::set_shortcut(&new.shortcut());
     }
@@ -279,7 +282,20 @@ fn toggle_dictation(app: AppHandle) {
 /// Our windows that a click can activate: the focus must go back to the
 /// app the user is typing in.
 pub(crate) fn our_windows(app: &AppHandle) -> Vec<isize> {
-    bubble::raw_hwnd(app).into_iter().chain(menu::raw_hwnd(app)).collect()
+    let proposal = app.get_webview_window("proposal").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
+    bubble::raw_hwnd(app).into_iter().chain(menu::raw_hwnd(app)).chain(proposal).collect()
+}
+
+/// The correction bubble's page is drawn, `height` logical pixels high.
+#[tauri::command]
+fn proposal_ready(app: AppHandle, height: f64) {
+    dictation::show_proposal(&app, height);
+}
+
+/// Buttons of the correction bubble.
+#[tauri::command]
+fn proposal_answer(apply: bool) {
+    hotkey::inject(if apply { hotkey::HotkeyEvent::CorrectApply } else { hotkey::HotkeyEvent::CorrectDismiss });
 }
 
 /// Where the visible pill is inside its window (logical pixels).
@@ -412,6 +428,7 @@ pub fn run() {
                 crate::log!("start with Windows was missing, restored: {}", r.is_ok());
             }
             let shortcut = settings.shortcut();
+            hotkey::set_correct_shortcut(settings.correct_shortcut.as_ref());
             let state = Arc::new(AppState {
                 dir,
                 db: Mutex::new(conn),
@@ -463,6 +480,8 @@ pub fn run() {
             toggle_dictation,
             pill_state,
             pill_answer,
+            proposal_ready,
+            proposal_answer,
             pill_box,
             menu_size,
             mic_in_use,

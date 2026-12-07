@@ -95,16 +95,17 @@ export default function Pill() {
             {langChip}
           </>
         )}
-        {state.state === "processing" && (
+        {(state.state === "processing" || state.state === "correcting") && (
           <>
             <div className="dots">
               <span />
               <span />
               <span />
             </div>
-            <span className="pill-label">{t("processing")}</span>
+            <span className="pill-label">{t(state.state === "correcting" ? "correcting" : "processing")}</span>
           </>
         )}
+        {state.state === "info" && <span className="pill-label">{errorText(state.message)}</span>}
         {state.state === "error" && <span className="pill-label err">{errorText(state.message)}</span>}
       </div>
     </div>

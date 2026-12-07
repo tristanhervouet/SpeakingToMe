@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window, recording pill, floating button and microphone menu",
+  "description": "Main window, recording pill, floating button, microphone menu and correction bubble",
   "windows": [
     "main",
     "pill",
     "bubble",
-    "micmenu"
+    "micmenu",
+    "proposal"
   ],
   "permissions": [
     "core:default",

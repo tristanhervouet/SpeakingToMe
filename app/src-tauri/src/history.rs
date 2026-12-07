@@ -25,10 +25,22 @@ pub struct Usage {
     pub mistral_out: i64,
     pub gemini_in: i64,
     pub gemini_out: i64,
+    /// Mistral Small (the correction shortcut), priced apart.
+    pub mistral_small_in: i64,
+    pub mistral_small_out: i64,
 }
 
 /// The `Usage` columns, in the order of the struct.
-const USAGE_COLS: [&str; 6] = ["priced", "mistral_audio_ms", "mistral_in", "mistral_out", "gemini_in", "gemini_out"];
+const USAGE_COLS: [&str; 8] = [
+    "priced",
+    "mistral_audio_ms",
+    "mistral_in",
+    "mistral_out",
+    "gemini_in",
+    "gemini_out",
+    "mistral_small_in",
+    "mistral_small_out",
+];
 
 impl Usage {
     pub fn of(provider: &str, u: voice_core::providers::Usage) -> Self {
@@ -36,15 +48,25 @@ impl Usage {
         match provider {
             "mistral" => Self { priced: 1, mistral_audio_ms: a, mistral_in: i, mistral_out: o, ..Self::default() },
             "gemini" => Self { priced: 1, gemini_in: i, gemini_out: o, ..Self::default() },
+            "mistral-small" => Self { priced: 1, mistral_small_in: i, mistral_small_out: o, ..Self::default() },
             _ => Self::default(),
         }
     }
 
-    fn values(&self) -> [i64; 6] {
-        [self.priced, self.mistral_audio_ms, self.mistral_in, self.mistral_out, self.gemini_in, self.gemini_out]
+    fn values(&self) -> [i64; 8] {
+        [
+            self.priced,
+            self.mistral_audio_ms,
+            self.mistral_in,
+            self.mistral_out,
+            self.gemini_in,
+            self.gemini_out,
+            self.mistral_small_in,
+            self.mistral_small_out,
+        ]
     }
 
-    /// Reads the six columns starting at `first`.
+    /// Reads the eight columns starting at `first`.
     pub(crate) fn from_row(r: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
         Ok(Self {
             priced: r.get(first)?,
@@ -53,6 +75,8 @@ impl Usage {
             mistral_out: r.get(first + 3)?,
             gemini_in: r.get(first + 4)?,
             gemini_out: r.get(first + 5)?,
+            mistral_small_in: r.get(first + 6)?,
+            mistral_small_out: r.get(first + 7)?,
         })
     }
 }
@@ -157,7 +181,7 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
     let u = d.usage.values();
     conn.execute(
         &format!("UPDATE daily_stats SET {} WHERE day = ?1 AND category = ?2", add.join(", ")),
-        params![local_day(now), d.category, u[0], u[1], u[2], u[3], u[4], u[5]],
+        params![local_day(now), d.category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
     )?;
     if !keep_history {
         return Ok(None);
@@ -183,9 +207,26 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
     let set = USAGE_COLS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 2)).collect::<Vec<_>>();
     conn.execute(
         &format!("UPDATE dictation SET {} WHERE id = ?1", set.join(", ")),
-        params![id, u[0], u[1], u[2], u[3], u[4], u[5]],
+        params![id, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
     )?;
     Ok(Some(id))
+}
+
+/// Counts what a correction consumed in today's statistics, without
+/// counting a dictation (the costs include it, the dictation counts do not).
+pub fn record_usage(conn: &Connection, category: &str, usage: Usage) -> rusqlite::Result<()> {
+    let day = local_day(now_ms());
+    conn.execute(
+        "INSERT INTO daily_stats (day, category) VALUES (?1, ?2) ON CONFLICT(day, category) DO NOTHING",
+        params![day, category],
+    )?;
+    let add = USAGE_COLS.iter().enumerate().map(|(i, c)| format!("{c} = {c} + ?{}", i + 3)).collect::<Vec<_>>();
+    let u = Usage { priced: 0, ..usage }.values();
+    conn.execute(
+        &format!("UPDATE daily_stats SET {} WHERE day = ?1 AND category = ?2", add.join(", ")),
+        params![day, category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
+    )?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -410,6 +451,13 @@ mod tests {
         clear(&c).unwrap();
         assert!(list(&c, "", None, 50).unwrap().is_empty());
         assert_eq!(stats(&c).unwrap().words, 4);
+        // A correction adds to the costs, not to the dictations.
+        let small = Usage::of("mistral-small", voice_core::providers::Usage { audio_ms: 0, input_tokens: 400, output_tokens: 30 });
+        record_usage(&c, "email", small).unwrap();
+        record_usage(&c, "document", small).unwrap();
+        let s = stats(&c).unwrap();
+        assert_eq!((s.dictations, s.usage_total.priced), (2, 2));
+        assert_eq!((s.usage_total.mistral_small_in, s.usage_total.mistral_small_out), (800, 60));
     }
 
     #[test]

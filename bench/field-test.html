@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Field test</title></head>
+<body style="font-family: sans-serif; padding: 20px">
+  <p>PAGE TEXT BEFORE THE FIELD. This paragraph belongs to the page, not to the field, and must never be read as the field's text.</p>
+  <input id="one" style="width: 600px" value="Standard delivery to Canada takes ">
+  <p>PAGE TEXT BETWEEN THE FIELDS.</p>
+  <textarea id="two" rows="3" style="width: 600px">More data, smarter assistant</textarea>
+  <p>PAGE TEXT BETWEEN THE FIELDS AGAIN.</p>
+  <div id="three" contenteditable="true" style="border: 1px solid #888; padding: 6px; width: 600px">On se voit mardi pour la réunion.</div>
+  <p>PAGE TEXT AFTER THE FIELDS. More page text that is not part of any field.</p>
+  <script>
+    // ?f=one|two|three&at=end|<offset>: focus that field and put the cursor there.
+    const q = new URLSearchParams(location.search);
+    const el = document.getElementById(q.get("f") || "one");
+    // ?v=...: start with this text in the field.
+    if (q.get("v") !== null) {
+      if (el.setSelectionRange) el.value = q.get("v"); else el.textContent = q.get("v");
+    }
+    el.focus();
+    const at = q.get("at") || "end";
+    // ?sel=start-end: select that part instead.
+    const sel = (q.get("sel") || "").split("-").map(Number);
+    if (el.setSelectionRange) {
+      const n = at === "end" ? el.value.length : Number(at);
+      if (sel.length === 2) el.setSelectionRange(sel[0], sel[1]); else el.setSelectionRange(n, n);
+    } else {
+      const node = el.firstChild, r = document.createRange();
+      const n = at === "end" ? node.length : Number(at);
+      if (sel.length === 2) { r.setStart(node, sel[0]); r.setEnd(node, sel[1]); } else { r.setStart(node, n); r.collapse(true); }
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+    }
+  </script>
+</body>
+</html>

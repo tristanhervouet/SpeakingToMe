@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
+    GetCursorPos, GetWindowRect, IsWindowVisible, SW_HIDE, ShowWindow,
 };
 
 use crate::{bubble, pill};
@@ -172,9 +172,7 @@ pub fn resize(app: &AppHandle, width: f64, height: f64) {
     let y = if anchor.bottom + gap + mh <= bottom { anchor.bottom + gap } else { (anchor.top - gap - mh).max(top) };
     let x = (cx - mw / 2).clamp(left, (right - mw).max(left));
     let _ = w.set_position(PhysicalPosition::new(x, y));
-    unsafe {
-        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-    }
+    pill::show_on_top(h);
 }
 
 fn close(app: &AppHandle) {

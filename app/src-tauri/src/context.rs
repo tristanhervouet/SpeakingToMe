@@ -6,6 +6,13 @@ use serde::Serialize;
 
 pub const CATEGORIES: [&str; 5] = ["email", "messaging", "ai", "document", "other"];
 
+/// Apps whose fields are never read, even when the option is on: password
+/// managers (their password fields are skipped anyway, but not the rest).
+const NO_FIELD_TEXT: [&str; 11] = [
+    "1password", "bitwarden", "keepass", "keepassxc", "dashlane", "lastpass", "enpass", "keeperpasswordmanager",
+    "roboform", "nordpass", "proton pass",
+];
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ActiveApp {
     /// Executable name without extension, lowercase ("outlook", "chrome").
@@ -13,6 +20,16 @@ pub struct ActiveApp {
     pub category: &'static str,
     /// True for browsers: the category comes from the site, not the app.
     pub is_browser: bool,
+    /// The foreground window, to recognise the next dictation into it.
+    #[serde(skip)]
+    pub window: isize,
+}
+
+impl ActiveApp {
+    /// Whether the text of its fields may be read (when the user allows it).
+    pub fn field_text_allowed(&self) -> bool {
+        !NO_FIELD_TEXT.contains(&self.exe.as_str())
+    }
 }
 
 const BROWSERS: [&str; 10] =
@@ -89,7 +106,7 @@ pub fn active_app() -> Option<ActiveApp> {
         let n = GetWindowTextW(hwnd, &mut title) as usize;
         let title = String::from_utf16_lossy(&title[..n.min(512)]);
         let (category, is_browser) = classify(&exe, &title);
-        Some(ActiveApp { exe, category, is_browser })
+        Some(ActiveApp { exe, category, is_browser, window: hwnd.0 as isize })
     }
 }
 

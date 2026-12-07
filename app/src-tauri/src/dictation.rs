@@ -14,7 +14,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use voice_core::audio::{self, AudioClip};
 use voice_core::pipeline::{DictationSettings, Pipeline};
-use voice_core::prompt::{Context, Level, Style};
+use voice_core::prompt::{self, Context, Level, Style, Surrounding};
+use voice_core::providers::ChatModel;
+use voice_core::sentence::Change;
 use voice_core::providers::gemini::Gemini;
 use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
 
@@ -30,9 +32,17 @@ const DOUBLE_TAP: Duration = Duration::from_millis(400);
 /// A forgotten hands-free dictation stops by itself.
 const MAX_RECORDING: Duration = Duration::from_secs(60);
 
+/// Text read on each side of the cursor (about 500 tokens in all).
+const BEFORE_CHARS: usize = 1500;
+const AFTER_CHARS: usize = 300;
+/// Earlier dictations into the same window stand in for a field that cannot be read.
+const RECENT_FOR: Duration = Duration::from_secs(5 * 60);
+
 pub const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
 pub const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";
 pub const GEMINI_MODEL: &str = "gemini-flash-latest";
+/// Proofreading: as good as Medium on the bench, ten times cheaper.
+pub const MISTRAL_CORRECT_MODEL: &str = "mistral-small-latest";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -69,6 +79,77 @@ pub struct Engine {
     last_tap: Mutex<Option<Instant>>,
     /// Built from the API keys, reused so HTTP connections stay warm.
     pipelines: Mutex<Option<Arc<Vec<Pipeline>>>>,
+    /// Text around the cursor, read when a recording starts: (session, text).
+    /// `None` inside: nothing could be read. Kept in memory only.
+    field: Mutex<Option<(u64, Option<FieldText>)>>,
+    /// The last dictations into one window, for fields that cannot be read.
+    recent: Mutex<Option<Recent>>,
+    /// A correction shown in the bubble, waiting to be applied or ignored.
+    proposal: Mutex<Option<Proposal>>,
+}
+
+/// A correction shown in the bubble.
+struct Proposal {
+    id: u64,
+    /// The text it was computed on, with the cursor `caret` characters in.
+    old: String,
+    caret: usize,
+    /// The text was selected (the selection is still on while the bubble shows).
+    selection: bool,
+    changes: Vec<Change>,
+    target: Option<caret::Target>,
+    shown: bool,
+}
+
+/// What the bubble shows of each change, with a little of the text around it.
+#[derive(Serialize, Clone)]
+struct ShownChange {
+    before: String,
+    old: String,
+    new: String,
+    after: String,
+}
+
+/// Up to this many characters of context on each side of a change.
+const CONTEXT_CHARS: usize = 28;
+
+fn shown_change(old: &str, c: &Change) -> ShownChange {
+    let chars: Vec<char> = old.chars().collect();
+    let from = c.start.saturating_sub(CONTEXT_CHARS);
+    let mut before: String = chars[from..c.start].iter().collect();
+    if from > 0 {
+        // Cut on a word: drop the partial word at the start.
+        before = match before.find(char::is_whitespace) {
+            Some(i) => format!("…{}", before[i..].trim_start()),
+            None => format!("…{before}"),
+        };
+        if c.start > 0 && chars[c.start - 1].is_whitespace() {
+            before.push(' ');
+        }
+    }
+    let to = (c.end + CONTEXT_CHARS).min(chars.len());
+    let mut after: String = chars[c.end..to].iter().collect();
+    if to < chars.len() {
+        if let Some(i) = after.rfind(char::is_whitespace) {
+            after.truncate(i);
+        }
+        after.push('…');
+    }
+    ShownChange { before, old: c.old.clone(), new: c.new.clone(), after }
+}
+
+#[derive(Debug, Clone)]
+struct FieldText {
+    surrounding: Surrounding,
+    /// Read from the field itself (else rebuilt from the last dictations,
+    /// and the exact spacing around the cursor is unknown).
+    from_field: bool,
+}
+
+struct Recent {
+    window: isize,
+    at: Instant,
+    text: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -102,7 +183,73 @@ impl Engine {
             cancelled: AtomicU64::new(0),
             last_tap: Mutex::new(None),
             pipelines: Mutex::new(None),
+            field: Mutex::new(None),
+            recent: Mutex::new(None),
+            proposal: Mutex::new(None),
         }
+    }
+
+    /// Reads the text around the cursor for session `id` (call it off the UI thread).
+    fn read_field(&self, id: u64, app: &ActiveApp) {
+        let t = Instant::now();
+        let read = caret::text_around(BEFORE_CHARS as i32 + 50, AFTER_CHARS as i32 + 50).map(|(before, after)| {
+            FieldText { surrounding: Surrounding::new(&before, &after, BEFORE_CHARS, AFTER_CHARS), from_field: true }
+        });
+        let text = read.or_else(|| {
+            let recent = self.recent.lock().unwrap();
+            let r = recent.as_ref().filter(|r| r.window == app.window && r.at.elapsed() < RECENT_FOR)?;
+            Some(FieldText { surrounding: Surrounding::new(&r.text, "", BEFORE_CHARS, 0), from_field: false })
+        });
+        // Sizes only: the text itself is never logged.
+        crate::log!(
+            "field text in {} ms: {}",
+            t.elapsed().as_millis(),
+            match &text {
+                Some(f) => format!(
+                    "{} chars before, {} after{}",
+                    f.surrounding.before.chars().count(),
+                    f.surrounding.after.chars().count(),
+                    if f.from_field { "" } else { " (from the last dictations)" }
+                ),
+                None => "none".into(),
+            }
+        );
+        *self.field.lock().unwrap() = Some((id, text));
+    }
+
+    /// The text read for session `id`, waiting a little if it is still being read.
+    fn take_field(&self, id: u64) -> Option<FieldText> {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            {
+                let mut field = self.field.lock().unwrap();
+                match field.take() {
+                    Some((i, text)) if i == id => return text,
+                    Some(other) if other.0 > id => {
+                        *field = Some(other);
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Remembers a dictation pasted into `window`, for the next one.
+    fn remember(&self, window: isize, text: &str) {
+        let mut recent = self.recent.lock().unwrap();
+        let fresh = recent.as_ref().is_some_and(|r| r.window == window && r.at.elapsed() < RECENT_FOR);
+        let mut all = if fresh { recent.take().map(|r| r.text).unwrap_or_default() } else { String::new() };
+        if !all.is_empty() {
+            all.push(' ');
+        }
+        all.push_str(text);
+        let cut = all.char_indices().rev().nth(BEFORE_CHARS).map_or(0, |(i, _)| i);
+        *recent = Some(Recent { window, at: Instant::now(), text: all[cut..].to_string() });
     }
 
     /// Call after the API keys change.
@@ -180,6 +327,16 @@ fn category_for(st: &AppState, app: Option<&ActiveApp>) -> String {
     if chosen == "auto" { app.category.to_string() } else { chosen }
 }
 
+/// Whether to read the field for this app: the option of its category is on,
+/// and it is not a password manager.
+fn wants_field_text(st: &AppState, app: &ActiveApp) -> bool {
+    if !app.field_text_allowed() || !st.settings.lock().unwrap().styles.values().any(|c| c.use_field_text) {
+        return false;
+    }
+    let category = category_for(st, Some(app));
+    st.settings.lock().unwrap().styles.get(&category).is_some_and(|c| c.use_field_text)
+}
+
 fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
     let s = st.settings.lock().unwrap();
     let cs = s.styles.get(category).or_else(|| s.styles.get("other"));
@@ -189,6 +346,10 @@ fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
         language: (s.dictation_language != "auto").then(|| s.dictation_language.clone()),
         dictionary: st.dictionary.lock().unwrap().clone(),
         context: Context::parse(category),
+        // Filled in once the field has been read.
+        surrounding: None,
+        rewrite_sentence: false,
+        instructions: cs.map(|c| c.instructions.clone()).unwrap_or_default(),
     }
 }
 
@@ -215,10 +376,15 @@ fn go_idle(app: &AppHandle, engine: &Engine) {
 /// Shows an error in the pill for a moment, unless a new dictation starts.
 fn show_error(app: &AppHandle, engine: &Engine, message: String) {
     crate::log!("error shown: {message}");
+    show_message(app, engine, "error", message);
+}
+
+/// Shows a message in the pill for a moment ("error" or "info").
+fn show_message(app: &AppHandle, engine: &Engine, state: &'static str, message: String) {
     engine.set_phase(Phase::Idle);
     hotkey::set_escape_active(false);
     let id = engine.session.load(Ordering::Relaxed);
-    emit_state(app, "error", message);
+    emit_state(app, state, message);
     pill::show(app);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -283,6 +449,12 @@ fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str
         let target = caret::find();
         crate::log!("input field: {} in {} ms", describe(&target), t.elapsed().as_millis());
         pill::set_target(target);
+        let st = app.state::<Arc<AppState>>();
+        if let Phase::Recording { app: Some(target_app), .. } = st.engine.phase()
+            && wants_field_text(&st, &target_app)
+        {
+            st.engine.read_field(id, &target_app);
+        }
         std::thread::sleep(delay.saturating_sub(t.elapsed()));
         let st = app.state::<Arc<AppState>>();
         let Phase::Recording { mode, error: None, .. } = st.engine.phase() else { return };
@@ -377,15 +549,34 @@ fn finish(app: &AppHandle, st: &AppState) {
     emit_state(app, "processing", "");
     let category = category_for(st, target.as_ref());
     crate::log!("category: {category}");
-    let settings = dictation_settings(st, &category);
+    let mut settings = dictation_settings(st, &category);
+    let (wants_field, wants_sentence) = {
+        let s = st.settings.lock().unwrap();
+        let cs = s.styles.get(&category).filter(|c| c.use_field_text);
+        let allowed = target.as_ref().is_some_and(|a| a.field_text_allowed()) && cs.is_some();
+        (allowed, allowed && cs.is_some_and(|c| c.rewrite_sentence) && settings.level != Level::Raw)
+    };
+    let window = target.as_ref().map(|a| a.window);
     let app_name = target.map(|a| a.exe);
     let pipelines = engine.pipelines(&keys);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
+        let field = if wants_field {
+            let a = app.clone();
+            tauri::async_runtime::spawn_blocking(move || a.state::<Arc<AppState>>().engine.take_field(id))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        settings.surrounding = field.as_ref().map(|f| f.surrounding.clone());
+        // Rewriting the sentence replaces text in the field: only with text read from it.
+        settings.rewrite_sentence = wants_sentence && field.as_ref().is_some_and(|f| f.from_field);
         let mut last_error = "E:no_key";
         let mut outcome = None;
-        for p in pipelines.iter() {
+        for (i, p) in pipelines.iter().enumerate() {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
                     crate::log!(
@@ -396,7 +587,7 @@ fn finish(app: &AppHandle, st: &AppState) {
                         r.final_text.chars().count(),
                         r.usage
                     );
-                    outcome = Some((r, p.name()));
+                    outcome = Some((r, p.name(), i));
                     break;
                 }
                 Err(e) => {
@@ -410,17 +601,70 @@ fn finish(app: &AppHandle, st: &AppState) {
             crate::log!("result dropped: cancelled with Escape");
             return;
         }
-        let Some((r, pipeline)) = outcome else {
+        let Some((mut r, pipeline, used)) = outcome else {
             return show_error(&app, &st.engine, last_error.into());
         };
         if r.final_text.trim().is_empty() {
             return show_error(&app, &st.engine, "E:silence".into());
         }
-        let text = r.final_text.clone();
         let ours = crate::our_windows(&app);
-        let pasted = tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+        // Level 2: the whole sentence came back rewritten; replace what changed in it.
+        let mut replaced = false;
+        if let Some(sentence) = r.sentence.take() {
+            let edit = sentence.edit(&r.final_text);
+            if !sentence.keeps_existing(&r.final_text, &r.raw) {
+                crate::log!("sentence refused: too different from the field");
+            } else if edit.new == edit.old {
+                crate::log!("sentence unchanged");
+            } else {
+                let span = caret::Span {
+                    start: edit.start,
+                    end: edit.end,
+                    old: edit.old,
+                    left: sentence.left.clone(),
+                    right: sentence.right.clone(),
+                };
+                let ours = ours.clone();
+                replaced = tauri::async_runtime::spawn_blocking(move || insert::replace(&span, &edit.new, &ours))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+                    .inspect_err(|e| crate::log!("replace: {e}"))
+                    .unwrap_or(false);
+                crate::log!("sentence replaced: {replaced}");
+            }
+            if !replaced {
+                // Insert the dictation at the cursor instead (level 1).
+                settings.rewrite_sentence = false;
+                match pipelines[used].rewrite(&r.raw, &settings).await {
+                    Ok((text, usage)) => {
+                        r.final_text = text;
+                        r.usage += usage;
+                    }
+                    Err(e) => {
+                        crate::log!("rewrite again failed: {e}");
+                        r.final_text = r.raw.clone();
+                    }
+                }
+            }
+        }
+        // The field's text is known: add the spaces that join the dictation to it.
+        let text = match field.as_ref().filter(|f| f.from_field) {
+            Some(f) => {
+                let (before, after) = f.surrounding.spacing(&r.final_text);
+                format!("{before}{}{after}", r.final_text)
+            }
+            None => r.final_text.clone(),
+        };
+        if let Some(w) = window {
+            st.engine.remember(w, &r.final_text);
+        }
+        let pasted = if replaced {
+            Ok(())
+        } else {
+            tauri::async_runtime::spawn_blocking(move || insert::paste(&text, &ours))
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+        };
         crate::log!("paste: {pasted:?}");
         let total_ms = start.elapsed().as_millis() as u64;
         let id = {
@@ -543,6 +787,9 @@ fn on_cancelled(app: &AppHandle, st: &AppState) {
 }
 
 fn on_escape(app: &AppHandle, st: &AppState) {
+    if st.engine.proposal.lock().unwrap().is_some() {
+        return answer_proposal(app, st, false);
+    }
     match st.engine.phase() {
         Phase::Recording { .. } => {
             crate::log!("cancelled with Escape");
@@ -555,6 +802,182 @@ fn on_escape(app: &AppHandle, st: &AppState) {
         }
         _ => {}
     }
+}
+
+/// The correction shortcut: proofreads the selection, or else the sentence
+/// at the cursor, and replaces only the words that change.
+fn on_correct(app: &AppHandle, st: &AppState) {
+    // Pressed again while the bubble shows: apply.
+    if st.engine.proposal.lock().unwrap().is_some() {
+        return answer_proposal(app, st, true);
+    }
+    if st.engine.phase() != Phase::Idle {
+        crate::log!("correct ignored: busy");
+        return;
+    }
+    let keys = st.keys.lock().unwrap().clone();
+    if !keys.any() {
+        return show_error(app, &st.engine, "E:no_key".into());
+    }
+    if context::active_app().is_some_and(|a| !a.field_text_allowed()) {
+        return show_message(app, &st.engine, "info", "E:no_text".into());
+    }
+    let id = st.engine.session.fetch_add(1, Ordering::Relaxed) + 1;
+    st.engine.set_phase(Phase::Processing { id });
+    emit_state(app, "correcting", "");
+    pill::show(app);
+    let vocabulary = st.dictionary.lock().unwrap().vocabulary();
+    let language = {
+        let s = st.settings.lock().unwrap();
+        (s.dictation_language != "auto").then(|| s.dictation_language.clone())
+    };
+    let category = category_for(st, context::active_app().as_ref());
+    let instructions = {
+        let s = st.settings.lock().unwrap();
+        s.styles.get(&category).map(|c| c.instructions.clone()).unwrap_or_default()
+    };
+    let mut models: Vec<Arc<dyn ChatModel>> = Vec::new();
+    if !keys.mistral.is_empty() {
+        models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CORRECT_MODEL)));
+    }
+    if !keys.gemini.is_empty() {
+        models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let found = tauri::async_runtime::spawn_blocking(|| (caret::correction_target(), caret::find())).await.ok();
+        let st = app.state::<Arc<AppState>>();
+        let (found, target) = found.unwrap_or((None, None));
+        let Some((sentence, selection)) = found else {
+            return show_message(&app, &st.engine, "info", "E:no_text".into());
+        };
+        let old = sentence.old();
+        crate::log!("correct: {} chars, selection {selection}", old.chars().count());
+        let system = prompt::correct_system(language.as_deref(), &vocabulary, &instructions);
+        let user = prompt::correct_user(old.trim());
+        let mut answer = None;
+        let mut last_error = "E:no_key";
+        for m in &models {
+            match m.complete(&system, &user).await {
+                Ok(out) => {
+                    crate::log!("{} ok, usage {:?}", m.name(), out.usage);
+                    let provider = if m.name().starts_with("Mistral") { "mistral-small" } else { "gemini" };
+                    let usage = crate::history::Usage::of(provider, out.usage);
+                    let conn = st.db.lock().unwrap();
+                    if let Err(e) = crate::history::record_usage(&conn, &category, usage) {
+                        crate::log!("correct: usage not counted: {e}");
+                    }
+                    answer = Some(prompt::clean_model_output(&out.text));
+                    break;
+                }
+                Err(e) => {
+                    crate::log!("{} failed: {e}", m.name());
+                    last_error = e.code();
+                }
+            }
+        }
+        let Some(answer) = answer else {
+            return show_error(&app, &st.engine, last_error.into());
+        };
+        // Keep the spaces around the text as they are in the field.
+        let lead = &old[..old.len() - old.trim_start().len()];
+        let trail = &old[old.trim_end().len()..];
+        let new = format!("{lead}{}{trail}", answer.trim());
+        if new == old {
+            crate::log!("correct: no mistake");
+            return show_message(&app, &st.engine, "info", "I:no_mistake".into());
+        }
+        if !sentence.proofread_ok(&new) {
+            crate::log!("correct: refused, the answer changes too much");
+            return show_error(&app, &st.engine, "E:correct_refused".into());
+        }
+        let changes = voice_core::sentence::changes(&old, &new);
+        if changes.is_empty() {
+            return show_message(&app, &st.engine, "info", "I:no_mistake".into());
+        }
+        if st.engine.session.load(Ordering::Relaxed) != id || st.engine.cancelled.load(Ordering::Relaxed) == id {
+            crate::log!("correct: dropped, something else started");
+            return;
+        }
+        crate::log!("correct: {} change(s) shown", changes.len());
+        let shown: Vec<ShownChange> = changes.iter().map(|c| shown_change(&old, c)).collect();
+        let caret = sentence.left.chars().count();
+        *st.engine.proposal.lock().unwrap() =
+            Some(Proposal { id, old, caret, selection, changes, target, shown: false });
+        // The pill makes way for the bubble; Escape now closes the bubble.
+        pill::hide(&app);
+        emit_state(&app, "idle", "");
+        hotkey::set_escape_active(true);
+        hotkey::set_proposal_open(true);
+        pill::prepare_proposal(&app);
+        let _ = app.emit_to("proposal", "correction-proposal", shown);
+        // If the page does not report its size, show it anyway; ignore it after a while.
+        let a = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1500));
+            show_proposal(&a, PROPOSAL_HEIGHT);
+            std::thread::sleep(PROPOSAL_TIMEOUT);
+            let st = a.state::<Arc<AppState>>();
+            if st.engine.proposal.lock().unwrap().as_ref().is_some_and(|p| p.id == id) {
+                crate::log!("correct: bubble ignored for too long");
+                hotkey::inject(HotkeyEvent::CorrectDismiss);
+            }
+        });
+    });
+}
+
+/// Default height of the correction bubble, when its page does not say.
+const PROPOSAL_HEIGHT: f64 = 180.0;
+/// A correction not answered within this time is dropped.
+const PROPOSAL_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// The bubble's page is drawn (or late): show it next to the field, once.
+pub fn show_proposal(app: &AppHandle, height: f64) {
+    let st = app.state::<Arc<AppState>>();
+    let target = {
+        let mut p = st.engine.proposal.lock().unwrap();
+        match p.as_mut() {
+            Some(p) if !p.shown => {
+                p.shown = true;
+                p.target
+            }
+            _ => return,
+        }
+    };
+    pill::show_proposal(app, target, height.clamp(80.0, 520.0));
+}
+
+/// Applies the correction shown in the bubble, or drops it.
+fn answer_proposal(app: &AppHandle, st: &AppState, apply: bool) {
+    let Some(p) = st.engine.proposal.lock().unwrap().take() else { return };
+    pill::hide_proposal(app);
+    hotkey::set_proposal_open(false);
+    hotkey::set_escape_active(false);
+    if !apply {
+        crate::log!("correct: ignored");
+        return go_idle(app, &st.engine);
+    }
+    let ours = crate::our_windows(app);
+    let total = p.changes.len();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let done = tauri::async_runtime::spawn_blocking(move || {
+            if p.selection && !caret::collapse_selection(&p.old) {
+                return Ok(0);
+            }
+            insert::apply_changes(&p.old, p.caret, &p.changes, &ours)
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        crate::log!("correct: applied {done:?} of {total}");
+        let st = app.state::<Arc<AppState>>();
+        match done {
+            Ok(n) if n == total => go_idle(&app, &st.engine),
+            Ok(0) => show_error(&app, &st.engine, "E:text_changed".into()),
+            Ok(_) => show_error(&app, &st.engine, "E:correct_partly".into()),
+            Err(e) => show_error(&app, &st.engine, e),
+        }
+    });
 }
 
 /// Floating button click.
@@ -579,6 +1002,9 @@ pub fn run_loop(app: AppHandle, rx: Receiver<HotkeyEvent>) {
                     HotkeyEvent::Released { clean } => on_released(&app, &st, clean),
                     HotkeyEvent::Escape => on_escape(&app, &st),
                     HotkeyEvent::Toggle => on_toggle(&app, &st),
+                    HotkeyEvent::Correct => on_correct(&app, &st),
+                    HotkeyEvent::CorrectApply => answer_proposal(&app, &st, true),
+                    HotkeyEvent::CorrectDismiss => answer_proposal(&app, &st, false),
                 }
             }
         })

@@ -11,7 +11,7 @@ const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const styles = {
-  email: { style: "formal", level: "clean" },
+  email: { style: "formal", level: "clean", instructions: "Vouvoyer, signer « Claire », pas de points d'exclamation." },
   messaging: { style: "casual", level: "clean" },
   ai: { style: "casual", level: "clean" },
   document: { style: "formal", level: "clean" },
@@ -24,6 +24,7 @@ const settings = {
   microphone: "",
   trigger: "lctrl",
   custom_shortcut: null,
+  correct_shortcut: { vk: 0x43, ctrl: true, shift: true, alt: false, win: false, key_name: "C" },
   hold_ms: 300,
   dictation_language: "auto",
   favorite_languages: ["auto", "fr", "en"],
@@ -38,7 +39,15 @@ const settings = {
   button_opacity: 50,
   button_position: null,
   history: "forever",
-  prices: { mistral_stt_per_min: 0.0035, mistral_in: 1.5, mistral_out: 7.5, gemini_in: 0.75, gemini_out: 3.75 },
+  prices: {
+    mistral_stt_per_min: 0.0035,
+    mistral_in: 1.5,
+    mistral_out: 7.5,
+    gemini_in: 0.75,
+    gemini_out: 3.75,
+    mistral_small_in: 0.15,
+    mistral_small_out: 0.6,
+  },
 };
 
 /** Consumption of `n` dictations of about 10 s through Mistral. */
@@ -49,6 +58,8 @@ const usage = (n: number, gemini = 0) => ({
   mistral_out: n * 60,
   gemini_in: gemini * 1200,
   gemini_out: gemini * 70,
+  mistral_small_in: n * 40,
+  mistral_small_out: n * 3,
 });
 
 const fr = settings.language === "fr";
@@ -154,8 +165,10 @@ let callbacks = 0;
   transformCallback: () => ++callbacks,
   unregisterCallback: () => {},
   convertFileSrc: (p: string) => p,
-  invoke: async (cmd: string) => {
+  invoke: async (cmd: string, args?: { settings?: unknown }) => {
     if (cmd === "plugin:event|listen") return ++callbacks;
+    // Keep what the page saves, so switches and lists can be tried.
+    if (cmd === "set_settings" && args?.settings) answers.get_settings = answers.set_settings = args.settings;
     return cmd in answers ? answers[cmd] : null;
   },
 };

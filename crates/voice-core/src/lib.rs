@@ -10,5 +10,6 @@ pub mod metrics;
 pub mod pipeline;
 pub mod prompt;
 pub mod providers;
+pub mod sentence;
 
 pub use error::{Error, Result};

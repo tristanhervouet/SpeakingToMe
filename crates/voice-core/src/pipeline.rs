@@ -5,7 +5,8 @@ use std::time::Instant;
 
 use crate::audio::AudioClip;
 use crate::dictionary::Dictionary;
-use crate::prompt::{self, Context, Level, RewriteSpec, Style};
+use crate::prompt::{self, Context, Level, RewriteSpec, Style, Surrounding};
+use crate::sentence::Sentence;
 use crate::providers::gemini::Gemini;
 use crate::providers::{ChatModel, TranscribeOptions, Transcriber, Usage};
 use crate::Result;
@@ -19,6 +20,12 @@ pub struct DictationSettings {
     pub dictionary: Dictionary,
     /// Kind of app the text goes to, when known.
     pub context: Option<Context>,
+    /// Text already in the field around the cursor, when it could be read.
+    pub surrounding: Option<Surrounding>,
+    /// Rewrite the whole sentence the cursor is in (level 2).
+    pub rewrite_sentence: bool,
+    /// The user's own style instructions for this kind of app.
+    pub instructions: String,
 }
 
 impl DictationSettings {
@@ -29,6 +36,9 @@ impl DictationSettings {
             language: self.language.clone(),
             vocabulary: self.dictionary.vocabulary(),
             context: self.context,
+            surrounding: self.surrounding.clone(),
+            rewrite_sentence: self.rewrite_sentence,
+            instructions: self.instructions.clone(),
         }
     }
 }
@@ -46,12 +56,24 @@ pub struct DictationResult {
     /// Provider that did the work ("mistral", "gemini"...) and what it consumed.
     pub provider: &'static str,
     pub usage: Usage,
+    /// Level 2: `final_text` is this sentence rewritten as a whole.
+    pub sentence: Option<Sentence>,
 }
 
 /// Short lowercase key of a provider, from a model name such as "Mistral voxtral".
 fn provider_key(name: &str) -> &'static str {
     let n = name.to_ascii_lowercase();
     ["mistral", "gemini", "fireworks"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
+}
+
+/// Without the text the model copied from the field, if it did.
+fn strip_repeats(spec: &RewriteSpec, text: &str) -> String {
+    match &spec.surrounding {
+        // A whole sentence starts with the field's words on purpose.
+        Some(_) if let Some(sentence) = spec.sentence() => sentence.trim_context(text),
+        Some(s) => s.insertion(text),
+        None => text.to_string(),
+    }
 }
 
 impl DictationResult {
@@ -90,6 +112,19 @@ impl Pipeline {
         }
     }
 
+    /// Rewrites a transcript again, without the audio: the fallback when a
+    /// sentence rewritten as a whole (level 2) is refused.
+    pub async fn rewrite(&self, raw: &str, settings: &DictationSettings) -> Result<(String, Usage)> {
+        let spec = settings.spec();
+        let model: &dyn ChatModel = match self {
+            Self::TwoStep { rewriter, .. } => rewriter.as_ref(),
+            Self::GeminiOneShot(g) => g.as_ref(),
+        };
+        let out = model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, raw)).await?;
+        let text = strip_repeats(&spec, &prompt::clean_model_output(&out.text));
+        Ok((settings.dictionary.apply(&text).0, out.usage))
+    }
+
     pub async fn run(&self, clip: &AudioClip, settings: &DictationSettings) -> Result<DictationResult> {
         let spec = settings.spec();
         match self {
@@ -112,10 +147,10 @@ impl Pipeline {
                     transcript.text.clone()
                 } else {
                     let out = rewriter
-                        .complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&transcript.text))
+                        .complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &transcript.text))
                         .await?;
                     usage += out.usage;
-                    prompt::clean_model_output(&out.text)
+                    strip_repeats(&spec, &prompt::clean_model_output(&out.text))
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 
@@ -129,12 +164,13 @@ impl Pipeline {
                     dictionary_fixes,
                     provider: provider_key(&transcriber.name()),
                     usage,
+                    sentence: spec.sentence(),
                 })
             }
             Self::GeminiOneShot(gemini) => {
                 let start = Instant::now();
                 let answer = gemini.dictate(clip, &spec).await?;
-                let out = prompt::clean_model_output(&answer.text);
+                let out = strip_repeats(&spec, &prompt::clean_model_output(&answer.text));
                 let stt_ms = start.elapsed().as_millis() as u64;
                 let (final_text, dictionary_fixes) = settings.dictionary.apply(&out);
                 Ok(DictationResult {
@@ -146,6 +182,7 @@ impl Pipeline {
                     dictionary_fixes,
                     provider: "gemini",
                     usage: answer.usage,
+                    sentence: spec.sentence(),
                 })
             }
         }
