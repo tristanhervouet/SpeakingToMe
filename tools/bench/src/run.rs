@@ -87,6 +87,7 @@ pub async fn execute(args: &RunArgs) -> anyhow::Result<(String, PathBuf)> {
         surrounding: None,
         rewrite_sentence: false,
         instructions: String::new(),
+        voice_commands: true,
     };
 
     let samples = load_samples(&args.samples, args.filter.as_deref())?;

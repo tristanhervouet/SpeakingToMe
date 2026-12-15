@@ -432,3 +432,10 @@ button.menu-lang.on:hover:not(:disabled) { background: #14b8a6; }
 }
 .lang-fav.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .lang-fav input { display: none; }
+
+/* The spoken commands, in the dictation settings. */
+.commands-list {
+  margin: 4px 0;
+  line-height: 1.6;
+  color: var(--fg);
+}

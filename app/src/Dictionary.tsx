@@ -6,7 +6,7 @@ import { errorText, t } from "./i18n";
 type Kind = DictEntry["kind"];
 
 /** The user's dictionary: terms to spell right, and automatic replacements. */
-export default function DictionaryPage() {
+export default function DictionaryPage({ voiceCommands }: { voiceCommands: boolean }) {
   const [entries, setEntries] = useState<DictEntry[]>([]);
   const [kind, setKind] = useState<Kind>("term");
   const [source, setSource] = useState("");
@@ -125,6 +125,19 @@ export default function DictionaryPage() {
               <DictRow key={e.id} entry={e} onChange={refresh} />
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>{t("dict_commands_title")}</h2>
+        {voiceCommands ? (
+          <>
+            <p className="muted">{t("dict_commands_intro")}</p>
+            <p className="commands-list">{t("voice_commands_list")}</p>
+            <p className="hint">{t("voice_commands_note")}</p>
+          </>
+        ) : (
+          <p className="muted">{t("dict_commands_off")}</p>
         )}
       </section>
     </div>

@@ -146,7 +146,9 @@ fn restore(snap: &Snapshot) {
 fn set_clipboard_text(text: &str) -> Result<(), String> {
     let _clip = clipboard_win::Clipboard::new_attempts(10).map_err(|e| format!("E:clipboard:{e}"))?;
     clipboard_win::raw::empty().map_err(|e| format!("E:clipboard:{e}"))?;
-    clipboard_win::raw::set_string(text).map_err(|e| format!("E:clipboard:{e}"))?;
+    // Windows text uses CRLF line breaks: some fields drop a lone LF.
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    clipboard_win::raw::set_string(&text).map_err(|e| format!("E:clipboard:{e}"))?;
     if let Some(id) = clipboard_win::register_format(EXCLUDE_FORMAT) {
         let _ = clipboard_win::raw::set_without_clear(id.get(), &[0u8]);
     }

@@ -26,6 +26,8 @@ pub struct DictationSettings {
     pub rewrite_sentence: bool,
     /// The user's own style instructions for this kind of app.
     pub instructions: String,
+    /// Read spoken formatting commands ("à la ligne", "virgule").
+    pub voice_commands: bool,
 }
 
 impl DictationSettings {
@@ -39,8 +41,31 @@ impl DictationSettings {
             surrounding: self.surrounding.clone(),
             rewrite_sentence: self.rewrite_sentence,
             instructions: self.instructions.clone(),
+            voice_commands: self.voice_commands,
         }
     }
+}
+
+/// What the rewrite model receives: the transcript, with the spoken commands
+/// the tables are sure of already applied (the model handles the rest).
+fn model_input(spec: &RewriteSpec, raw: &str, language: Option<&str>) -> String {
+    if spec.voice_commands { crate::commands::apply(raw, language) } else { raw.to_string() }
+}
+
+/// The model's answer with the line breaks that were dictated: a single
+/// break stays single, and a break said at the very start or end of the
+/// dictation (lost when the answer is trimmed) is put back.
+fn with_dictated_breaks(spec: &RewriteSpec, raw: &str, input: &str, text: String, language: Option<&str>) -> String {
+    if !spec.voice_commands || text.is_empty() {
+        return text;
+    }
+    let text = crate::commands::keep_breaks(input, &text);
+    // A sentence rewritten as a whole (level 2) replaces text already in the field.
+    if spec.sentence().is_some() {
+        return text;
+    }
+    let (lead, trail) = crate::commands::edge_breaks(raw, language);
+    format!("{lead}{text}{trail}")
 }
 
 #[derive(Debug, Clone)]
@@ -122,17 +147,20 @@ impl Pipeline {
     /// sentence rewritten as a whole (level 2) is refused.
     pub async fn rewrite(&self, raw: &str, settings: &DictationSettings) -> Result<(String, &'static str, Usage)> {
         let spec = settings.spec();
+        let language = settings.language.as_deref();
+        let input = model_input(&spec, raw, language);
         let (text, provider, usage) = match self {
             Self::TwoStep { rewriters, .. } => {
-                let (text, provider, usage, _) = rewrite_with(rewriters, &spec, raw).await?;
+                let (text, provider, usage, _) = rewrite_with(rewriters, &spec, &input).await?;
                 (text, provider, usage)
             }
             Self::GeminiOneShot(g) => {
-                let out = g.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, raw)).await?;
+                let out = g.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &input)).await?;
                 (out.text, "gemini", out.usage)
             }
         };
         let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
+        let text = with_dictated_breaks(&spec, raw, &input, text, language);
         Ok((settings.dictionary.apply(&text).0, provider, usage))
     }
 
@@ -155,13 +183,20 @@ impl Pipeline {
                 let start = Instant::now();
                 let mut usage = vec![(provider_key(&transcriber.name()), transcript.usage)];
                 let mut failures = Vec::new();
+                let language = settings.language.as_deref().or(transcript.language.as_deref());
                 let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() || rewriters.is_empty() {
-                    transcript.text.clone()
+                    if spec.voice_commands {
+                        crate::commands::apply(&transcript.text, language)
+                    } else {
+                        transcript.text.clone()
+                    }
                 } else {
-                    let (text, provider, u, failed) = rewrite_with(rewriters, &spec, &transcript.text).await?;
+                    let input = model_input(&spec, &transcript.text, language);
+                    let (text, provider, u, failed) = rewrite_with(rewriters, &spec, &input).await?;
                     usage.push((provider, u));
                     failures = failed;
-                    strip_repeats(&spec, &prompt::clean_model_output(&text))
+                    let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
+                    with_dictated_breaks(&spec, &transcript.text, &input, text, language)
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 

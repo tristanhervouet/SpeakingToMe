@@ -106,7 +106,7 @@ export default function App() {
           />
         )}
         {page === "insights" && <Insights settings={settings} save={save} />}
-        {page === "dictionary" && <DictionaryPage />}
+        {page === "dictionary" && <DictionaryPage voiceCommands={settings.voice_commands} />}
         {page === "styles" && <StylesPage settings={settings} save={save} />}
         {page === "correction" && <CorrectionPage settings={settings} save={save} />}
         {page === "settings" && (
@@ -355,6 +355,19 @@ function SettingsPage({
           </div>
           <small className="hint">{t("fav_langs_hint")}</small>
         </div>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.voice_commands}
+            onChange={(e) => set("voice_commands", e.target.checked)}
+          />
+          <span>
+            {t("voice_commands_opt")}
+            <small className="hint block">{t("voice_commands_hint")}</small>
+            <small className="hint block commands-list">{t("voice_commands_list")}</small>
+            <small className="hint block">{t("voice_commands_note")}</small>
+          </span>
+        </label>
       </section>
 
       <section className="card">

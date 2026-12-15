@@ -33,12 +33,13 @@ export function useStats() {
   return { stats, error };
 }
 
-/** The three numbers shown on the home page. */
+/** The four numbers shown on the home page. */
 export function StatStrip() {
   const { stats } = useStats();
   if (!stats || stats.dictations === 0) return null;
   return (
     <div className="stat-strip">
+      <Tile value={duration(stats.minutes_saved)} label={t("stat_saved")} />
       <Tile value={fmt(stats.words_this_week)} label={t("stat_week")} />
       <Tile value={fmt(stats.wpm)} label={t("stat_wpm")} />
       <Tile value={`${stats.current_streak} 🔥`} label={t("stat_streak")} />

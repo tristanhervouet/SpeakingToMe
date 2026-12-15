@@ -79,6 +79,7 @@ export interface Settings {
   quiet_playback: boolean;
   dictation_sounds: boolean;
   insert_effect: boolean;
+  voice_commands: boolean;
   floating_button: boolean;
   button_size: string;
   button_opacity: number;

@@ -4,6 +4,7 @@
 //! (Tauri) and later by the Android keyboard (through UniFFI).
 
 pub mod audio;
+pub mod commands;
 pub mod dictionary;
 mod error;
 pub mod metrics;

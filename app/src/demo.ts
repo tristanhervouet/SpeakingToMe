@@ -37,6 +37,7 @@ const settings = {
   quiet_playback: true,
   dictation_sounds: false,
   insert_effect: true,
+  voice_commands: true,
   floating_button: true,
   button_size: "medium",
   button_opacity: 50,

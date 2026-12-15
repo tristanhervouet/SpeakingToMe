@@ -36,6 +36,8 @@ struct Case {
     expected: String,
     /// Other answers that are also right (a choice the expected text does not settle).
     accept: Vec<String>,
+    /// Spoken language, for the fallback command tables.
+    lang: Option<String>,
 }
 
 impl Case {
@@ -59,6 +61,8 @@ enum Mode {
     Correct,
     /// Dictation in the middle of a sentence, rewritten as a whole (level 2).
     Sentence,
+    /// Dictation with spoken formatting commands ("à la ligne", "virgule").
+    Commands,
 }
 
 impl Mode {
@@ -68,6 +72,7 @@ impl Mode {
             Self::WithContext => "dictée avec contexte",
             Self::Correct => "correction",
             Self::Sentence => "réécriture de phrase",
+            Self::Commands => "commandes vocales",
         }
     }
 }
@@ -88,7 +93,7 @@ fn str_of(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or_default().to_string()
 }
 
-fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<Case>, Vec<Case>)> {
+fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<Cases> {
     let v: Value = serde_json::from_str(
         &std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?,
     )?;
@@ -104,6 +109,7 @@ fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<
             raw: str_of(c, "raw"),
             expected: str_of(c, "expected"),
             accept: accepted(c),
+            lang: None,
         })
         .filter(keep)
         .collect();
@@ -118,6 +124,7 @@ fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<
             raw: str_of(c, "text"),
             expected: str_of(c, "expected"),
             accept: accepted(c),
+            lang: None,
         })
         .filter(keep)
         .collect();
@@ -132,11 +139,48 @@ fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<
             raw: str_of(c, "raw"),
             expected: str_of(c, "expected"),
             accept: accepted(c),
+            lang: None,
         })
         .filter(keep)
         .collect();
-    Ok((dictation, correction, sentence))
+    let commands = v["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| Case {
+            name: str_of(c, "name"),
+            tag: str_of(c, "tag"),
+            surrounding: None,
+            raw: str_of(c, "raw"),
+            expected: str_of(c, "expected"),
+            accept: accepted(c),
+            lang: c["lang"].as_str().map(String::from),
+        })
+        .filter(keep)
+        .collect();
+    Ok(Cases { dictation, correction, sentence, commands })
 }
+
+struct Cases {
+    dictation: Vec<Case>,
+    correction: Vec<Case>,
+    sentence: Vec<Case>,
+    commands: Vec<Case>,
+}
+
+impl Cases {
+    fn of(&self, mode: Mode) -> &[Case] {
+        match mode {
+            Mode::Correct => &self.correction,
+            Mode::Sentence => &self.sentence,
+            Mode::Commands => &self.commands,
+            Mode::Blind | Mode::WithContext => &self.dictation,
+        }
+    }
+}
+
+/// The fallback tables, without a model: what the raw level writes.
+const TABLES: &str = "tables (secours)";
 
 /// `gemini` and the `azure*` names use the models from `.env`; any other
 /// name is a Mistral model.
@@ -192,6 +236,12 @@ fn plain(s: &str) -> String {
     s.trim().replace(['’', 'ʼ'], "'").replace(['\u{a0}', '\u{202f}'], " ")
 }
 
+/// The transcript sent to the model: in the commands series, as the app does,
+/// with the commands the tables are sure of already applied.
+fn commands_input(mode: Mode, case: &Case) -> String {
+    if mode == Mode::Commands { voice_core::commands::apply(&case.raw, case.lang.as_deref()) } else { case.raw.clone() }
+}
+
 async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec, correct_system: &str) -> Answer {
     let start = Instant::now();
     let result = match mode {
@@ -200,12 +250,13 @@ async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec,
             let spec = RewriteSpec { surrounding: case.surrounding.clone(), rewrite_sentence: true, ..spec.clone() };
             model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &case.raw)).await
         }
-        Mode::Blind | Mode::WithContext => {
+        Mode::Blind | Mode::WithContext | Mode::Commands => {
             let spec = RewriteSpec {
                 surrounding: if mode == Mode::WithContext { case.surrounding.clone() } else { None },
+                voice_commands: spec.voice_commands || mode == Mode::Commands,
                 ..spec.clone()
             };
-            model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &case.raw)).await
+            model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &commands_input(mode, case))).await
         }
     };
     Answer {
@@ -220,6 +271,12 @@ async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec,
                         Some(sentence) => sentence.trim_context(&text),
                         None => text,
                     },
+                    // As the app does: the dictated line breaks are kept.
+                    (Mode::Commands, _) => {
+                        let text = voice_core::commands::keep_breaks(&commands_input(mode, case), &text);
+                        let (lead, trail) = voice_core::commands::edge_breaks(&case.raw, case.lang.as_deref());
+                        format!("{lead}{text}{trail}")
+                    }
                     _ => text,
                 }
             })
@@ -242,30 +299,24 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
         surrounding: None,
         rewrite_sentence: false,
         instructions: String::new(),
+        // BENCH_VOICE_COMMANDS=1: the commands rule in every series, as in the app.
+        voice_commands: std::env::var("BENCH_VOICE_COMMANDS").is_ok(),
     };
     let correct_system = prompt::correct_system(None, &vocabulary, "");
-    let (dictation, correction, sentence) = load(&args.cases, args.filter.as_deref())?;
-    anyhow::ensure!(
-        !dictation.is_empty() || !correction.is_empty() || !sentence.is_empty(),
-        "no case in {}",
-        args.cases.display()
-    );
+    let cases = load(&args.cases, args.filter.as_deref())?;
+    const MODES: [Mode; 5] = [Mode::Blind, Mode::WithContext, Mode::Correct, Mode::Sentence, Mode::Commands];
+    anyhow::ensure!(MODES.iter().any(|&m| !cases.of(m).is_empty()), "no case in {}", args.cases.display());
 
     // One task per model and mode, the cases of a task one after the other.
     let mut tasks = Vec::new();
     for name in args.models.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let model = chat(name)?;
-        for (mode, cases) in [
-            (Mode::Blind, &dictation),
-            (Mode::WithContext, &dictation),
-            (Mode::Correct, &correction),
-            (Mode::Sentence, &sentence),
-        ] {
-            if cases.is_empty() {
+        for mode in MODES {
+            if cases.of(mode).is_empty() {
                 continue;
             }
             let (model, cases, spec, correct_system, name) =
-                (model.clone(), cases.clone(), spec.clone(), correct_system.clone(), name.to_string());
+                (model.clone(), cases.of(mode).to_vec(), spec.clone(), correct_system.clone(), name.to_string());
             tasks.push(tokio::spawn(async move {
                 let mut answers = Vec::new();
                 for case in &cases {
@@ -278,11 +329,23 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
     }
     eprintln!("Running {} series...", tasks.len());
     let mut runs = Vec::new();
+    if !cases.commands.is_empty() {
+        let answers = cases
+            .commands
+            .iter()
+            .map(|c| Answer {
+                text: Ok(voice_core::commands::apply(&c.raw, c.lang.as_deref())),
+                ms: 0,
+                usage: Usage::default(),
+            })
+            .collect();
+        runs.push(Run { model: TABLES.into(), mode: Mode::Commands, answers });
+    }
     for t in tasks {
         runs.push(t.await?);
     }
 
-    let report = build_report(&args, &dictation, &correction, &sentence, &runs);
+    let report = build_report(&args, &cases, &runs);
     std::fs::create_dir_all(&args.out)?;
     let path = args.out.join(format!("text-{}.md", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     std::fs::write(&path, &report)?;
@@ -292,22 +355,20 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], sentence: &[Case], runs: &[Run]) -> String {
-    let cases_of = |mode: Mode| match mode {
-        Mode::Correct => correction,
-        Mode::Sentence => sentence,
-        Mode::Blind | Mode::WithContext => dictation,
-    };
+fn build_report(args: &TextArgs, all: &Cases, runs: &[Run]) -> String {
+    let cases_of = |mode: Mode| all.of(mode);
+    let (dictation, correction, sentence) = (&all.dictation, &all.correction, &all.sentence);
     let mut md = String::new();
     let _ = writeln!(md, "# Speaking To Me — bench texte\n");
     let _ = writeln!(
         md,
-        "{} · style {} · {} cas de dictée, {} cas de correction, {} cas de réécriture de phrase\n",
+        "{} · style {} · {} cas de dictée, {} cas de correction, {} cas de réécriture de phrase, {} cas de commandes vocales\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M"),
         args.style,
         dictation.len(),
         correction.len(),
-        sentence.len()
+        sentence.len(),
+        all.commands.len()
     );
     let _ = writeln!(md, "## Résumé\n");
     let _ = writeln!(
@@ -352,7 +413,7 @@ fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], senten
     }
 
     let _ = writeln!(md, "\n## Détail\n");
-    for mode in [Mode::WithContext, Mode::Correct, Mode::Sentence] {
+    for mode in [Mode::WithContext, Mode::Correct, Mode::Sentence, Mode::Commands] {
         let cases = cases_of(mode);
         if cases.is_empty() {
             continue;
@@ -360,6 +421,7 @@ fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], senten
         let title = match mode {
             Mode::Correct => "Correction",
             Mode::Sentence => "Réécriture de phrase",
+            Mode::Commands => "Commandes vocales",
             _ => "Dictée",
         };
         let _ = writeln!(md, "### {title}\n");
@@ -369,9 +431,9 @@ fn build_report(args: &TextArgs, dictation: &[Case], correction: &[Case], senten
                 let _ = writeln!(md, "- champ : `{}`‸`{}`", s.before.replace('\n', "⏎"), s.after.replace('\n', "⏎"));
             }
             let _ = writeln!(md, "- {} : `{}`", if mode == Mode::Correct { "texte" } else { "transcription" }, case.raw);
-            let _ = writeln!(md, "- **attendu** : `{}`", case.expected);
+            let _ = writeln!(md, "- **attendu** : `{}`", case.expected.replace('\n', "⏎"));
             for a in &case.accept {
-                let _ = writeln!(md, "- accepté aussi : `{a}`");
+                let _ = writeln!(md, "- accepté aussi : `{}`", a.replace('\n', "⏎"));
             }
             for r in runs.iter().filter(|r| r.mode == mode || (mode == Mode::WithContext && r.mode == Mode::Blind)) {
                 let Some(a) = r.answers.get(i) else { continue };

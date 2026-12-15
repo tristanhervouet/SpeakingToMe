@@ -389,6 +389,7 @@ fn dictation_settings(st: &AppState, category: &str) -> DictationSettings {
         surrounding: None,
         rewrite_sentence: false,
         instructions: cs.map(|c| c.instructions.clone()).unwrap_or_default(),
+        voice_commands: s.voice_commands,
     }
 }
 
