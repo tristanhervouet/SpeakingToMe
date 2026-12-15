@@ -90,6 +90,42 @@ export default function ActivationSettings({
         </span>
       </label>
 
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.quiet_playback}
+          onChange={(e) => set("quiet_playback", e.target.checked)}
+        />
+        <span>
+          {t("quiet_playback_opt")}
+          <small className="hint block">{t("quiet_playback_hint")}</small>
+        </span>
+      </label>
+
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.dictation_sounds}
+          onChange={(e) => set("dictation_sounds", e.target.checked)}
+        />
+        <span>
+          {t("dictation_sounds_opt")}
+          <small className="hint block">{t("dictation_sounds_hint")}</small>
+        </span>
+      </label>
+
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.insert_effect}
+          onChange={(e) => set("insert_effect", e.target.checked)}
+        />
+        <span>
+          {t("insert_effect_opt")}
+          <small className="hint block">{t("insert_effect_hint")}</small>
+        </span>
+      </label>
+
       <h2 className="sub">{t("s_button")}</h2>
       <label className="check">
         <input

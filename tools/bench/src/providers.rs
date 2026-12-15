@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, bail};
 use serde_json::Value;
 use voice_core::pipeline::Pipeline;
+use voice_core::providers::azure_speech::MaiTranscriber;
 use voice_core::providers::gemini::Gemini;
 use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
 use voice_core::providers::{ChatModel, Transcriber};
@@ -55,6 +56,21 @@ pub fn transcriber(name: &str) -> anyhow::Result<Arc<dyn Transcriber>> {
             mistral_key()?,
             var("MISTRAL_STT_SMALL_MODEL", "voxtral-small-transcribe-3"),
         )),
+        "mai" | "mai-2.5" => Arc::new(MaiTranscriber::new(
+            key("AZURE_SPEECH_ENDPOINT")?,
+            key("AZURE_SPEECH_KEY")?,
+            var("MAI_STT_MODEL", "MAI-Transcribe-2.5"),
+        )),
+        "mai-asia" => Arc::new(MaiTranscriber::new(
+            key("AZURE_SPEECH_ASIA_ENDPOINT")?,
+            key("AZURE_SPEECH_ASIA_KEY")?,
+            var("MAI_STT_MODEL", "MAI-Transcribe-2.5"),
+        )),
+        "mai-2" => Arc::new(MaiTranscriber::new(
+            key("AZURE_SPEECH_ENDPOINT")?,
+            key("AZURE_SPEECH_KEY")?,
+            "MAI-Transcribe-2",
+        )),
         "gemini" => gemini()?,
         "gemini-transcribe" => Arc::new(Gemini::new(
             gemini_key()?,
@@ -62,7 +78,7 @@ pub fn transcriber(name: &str) -> anyhow::Result<Arc<dyn Transcriber>> {
             None,
         )),
         other => bail!(
-            "unknown speech-to-text provider '{other}' (mistral, voxtral-small, fireworks, gemini, gemini-transcribe)"
+            "unknown speech-to-text provider '{other}' (mistral, voxtral-small, fireworks, mai, mai-asia, mai-2, gemini, gemini-transcribe)"
         ),
     })
 }
@@ -77,8 +93,34 @@ pub fn chat(name: &str) -> anyhow::Result<Arc<dyn ChatModel>> {
             fireworks_key()?,
             var("FIREWORKS_CHAT_MODEL", "accounts/fireworks/models/inkling-2-mini"),
         )),
+        "mistral-small" => Arc::new(OpenAiChat::mistral(
+            mistral_key()?,
+            var("MISTRAL_SMALL_CHAT_MODEL", "mistral-small-latest"),
+        )),
+        "azure" => Arc::new(OpenAiChat::azure(
+            &key("AZURE_SPEECH_ENDPOINT")?,
+            key("AZURE_SPEECH_KEY")?,
+            var("AZURE_CHAT_DEPLOYMENT", "gpt-5.4-mini"),
+        )),
+        "azure-asia" => Arc::new(OpenAiChat::azure(
+            &key("AZURE_SPEECH_ASIA_ENDPOINT")?,
+            key("AZURE_SPEECH_ASIA_KEY")?,
+            var("AZURE_CHAT_DEPLOYMENT", "gpt-5.4-mini"),
+        )),
+        "azure-luna" => Arc::new(OpenAiChat::azure(
+            &key("AZURE_SPEECH_ENDPOINT")?,
+            key("AZURE_SPEECH_KEY")?,
+            var("AZURE_LUNA_DEPLOYMENT", "gpt-6-luna"),
+        )),
+        "azure-luna-asia" => Arc::new(OpenAiChat::azure(
+            &key("AZURE_SPEECH_ASIA_ENDPOINT")?,
+            key("AZURE_SPEECH_ASIA_KEY")?,
+            var("AZURE_LUNA_DEPLOYMENT", "gpt-6-luna"),
+        )),
         "gemini" => gemini()?,
-        other => bail!("unknown chat provider '{other}' (mistral, fireworks, gemini)"),
+        other => bail!(
+            "unknown chat provider '{other}' (mistral, mistral-small, azure, azure-asia, azure-luna, azure-luna-asia, fireworks, gemini)"
+        ),
     })
 }
 
@@ -91,7 +133,7 @@ pub fn pipeline(spec: &str) -> anyhow::Result<Pipeline> {
     let (stt, llm) = spec.split_once('+').unwrap_or((spec, spec));
     Ok(Pipeline::TwoStep {
         transcriber: transcriber(stt.trim())?,
-        rewriter: chat(llm.trim())?,
+        rewriters: vec![chat(llm.trim())?],
     })
 }
 

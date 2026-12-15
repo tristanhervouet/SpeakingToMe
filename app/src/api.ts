@@ -37,6 +37,7 @@ export interface Shortcut {
 }
 
 export interface Prices {
+  azure_stt_per_min: number;
   mistral_stt_per_min: number;
   mistral_in: number;
   mistral_out: number;
@@ -56,6 +57,7 @@ export interface Usage {
   gemini_out: number;
   mistral_small_in: number;
   mistral_small_out: number;
+  azure_audio_ms?: number;
 }
 
 export interface Settings {
@@ -74,18 +76,35 @@ export interface Settings {
   autostart: boolean;
   onboarded: boolean;
   hands_free: boolean;
+  quiet_playback: boolean;
+  dictation_sounds: boolean;
+  insert_effect: boolean;
   floating_button: boolean;
   button_size: string;
   button_opacity: number;
   button_position: [number, number] | null;
   history: string;
   prices: Prices;
+  /** Speech engines in the order they are tried (see STT_ENGINES). */
+  stt_order: string[];
+  /** Rewrite models in the order they are tried (see REWRITE_ENGINES). */
+  rewrite_order: string[];
+  /** Engines turned off: "stt:voxtral", "rewrite:gemini"... */
+  engines_off: string[];
 }
+
+export const STT_ENGINES = ["mai", "voxtral", "gemini"] as const;
+export const REWRITE_ENGINES = ["mistral", "gemini"] as const;
 
 export interface KeyStatus {
   mistral: boolean;
   gemini: boolean;
+  /** Regions with an Azure Speech key. */
+  azure: string[];
 }
+
+/** At least one service can be used. */
+export const hasAnyKey = (k: KeyStatus) => k.mistral || k.gemini || k.azure.length > 0;
 
 export interface Microphones {
   devices: string[];
@@ -94,9 +113,8 @@ export interface Microphones {
 
 export interface AppInfo {
   version: string;
-  stt_model: string;
-  chat_model: string;
-  fallback_model: string;
+  /** Model behind each engine: "stt:mai", "rewrite:gemini"... */
+  models: Record<string, string>;
 }
 
 export interface DictationState {
@@ -159,7 +177,7 @@ export interface DictationResult {
   pipeline: string;
 }
 
-export type Provider = "mistral" | "gemini";
+export type Provider = "mistral" | "gemini" | "azure";
 
 export const api = {
   /** The windows can load before the app state is ready: retry until it answers. */
@@ -176,7 +194,8 @@ export const api = {
   setSettings: (settings: Settings) => invoke<Settings>("set_settings", { settings }),
   keyStatus: () => invoke<KeyStatus>("key_status"),
   setApiKey: (provider: Provider, key: string) => invoke<void>("set_api_key", { provider, key }),
-  removeApiKey: (provider: Provider) => invoke<void>("remove_api_key", { provider }),
+  /** `provider` is "mistral", "gemini" or "azure:<region>". */
+  removeApiKey: (provider: string) => invoke<void>("remove_api_key", { provider }),
   listMicrophones: () => invoke<Microphones>("list_microphones"),
   micTestStart: (microphone: string) => invoke<string>("mic_test_start", { microphone }),
   micTestStop: () => invoke<void>("mic_test_stop"),
@@ -217,6 +236,7 @@ export const api = {
 export const KEY_URLS: Record<Provider, string> = {
   mistral: "https://console.mistral.ai/api-keys",
   gemini: "https://aistudio.google.com/app/apikey",
+  azure: "https://portal.azure.com/#create/Microsoft.CognitiveServicesAIFoundry",
 };
 
 export function applyTheme(appearance: string) {

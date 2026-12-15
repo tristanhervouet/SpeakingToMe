@@ -16,6 +16,7 @@ use voice_core::audio::{self, AudioClip};
 use voice_core::pipeline::{DictationSettings, Pipeline};
 use voice_core::prompt::{self, Context, Level, Style, Surrounding};
 use voice_core::providers::ChatModel;
+use voice_core::providers::azure_speech::{MAI_MODEL, MaiTranscriber};
 use voice_core::sentence::Change;
 use voice_core::providers::gemini::Gemini;
 use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
@@ -24,6 +25,7 @@ use crate::audio::Recorder;
 use crate::context::{self, ActiveApp};
 use crate::hotkey::{self, HotkeyEvent};
 use crate::secrets::Keys;
+use crate::settings::Settings;
 use crate::db;
 use crate::{AppState, caret, insert, pill};
 
@@ -77,8 +79,9 @@ pub struct Engine {
     cancelled: AtomicU64,
     /// End of the last short tap, to detect a double tap.
     last_tap: Mutex<Option<Instant>>,
-    /// Built from the API keys, reused so HTTP connections stay warm.
-    pipelines: Mutex<Option<Arc<Vec<Pipeline>>>>,
+    /// Built from the API keys and the engine order (its signature first),
+    /// reused so HTTP connections stay warm.
+    pipelines: Mutex<Option<(String, Arc<Vec<Pipeline>>)>>,
     /// Text around the cursor, read when a recording starts: (session, text).
     /// `None` inside: nothing could be read. Kept in memory only.
     field: Mutex<Option<(u64, Option<FieldText>)>>,
@@ -257,13 +260,35 @@ impl Engine {
         *self.pipelines.lock().unwrap() = None;
     }
 
-    fn pipelines(&self, keys: &Keys) -> Arc<Vec<Pipeline>> {
+    fn pipelines(&self, keys: &Keys, settings: &Settings) -> Arc<Vec<Pipeline>> {
+        let (stt, rewrite) = (settings.stt_engines(), settings.rewrite_engines());
+        let signature = format!("{stt:?}{rewrite:?}");
         let mut cache = self.pipelines.lock().unwrap();
-        cache.get_or_insert_with(|| Arc::new(build_pipelines(keys))).clone()
+        match cache.as_ref() {
+            Some((s, p)) if *s == signature => p.clone(),
+            _ => {
+                let p = Arc::new(build_pipelines(keys, &stt, &rewrite));
+                crate::log!("pipelines: {:?}", p.iter().map(Pipeline::name).collect::<Vec<_>>());
+                *cache = Some((signature, p.clone()));
+                p
+            }
+        }
     }
 
     fn set_phase(&self, p: Phase) {
-        *self.phase.lock().unwrap() = p;
+        let mut phase = self.phase.lock().unwrap();
+        let was = matches!(*phase, Phase::Recording { .. });
+        let is = matches!(p, Phase::Recording { .. });
+        let hands_free = matches!(p, Phase::Recording { mode: Mode::HandsFree, .. });
+        *phase = p;
+        // Music and other sounds go quiet while dictating: at once for
+        // hands-free, once the hold time is reached for a held key (see
+        // watch_recording), so a short press of the key changes nothing.
+        if hands_free {
+            crate::media::quiet();
+        } else if was && !is {
+            crate::media::restore();
+        }
     }
 
     fn phase(&self) -> Phase {
@@ -300,23 +325,37 @@ impl Engine {
     }
 }
 
-/// Mistral first (fastest and most accurate in the bench), Gemini as fallback.
-fn build_pipelines(keys: &Keys) -> Vec<Pipeline> {
-    let mut out = Vec::new();
-    if !keys.mistral.is_empty() {
-        out.push(Pipeline::TwoStep {
-            transcriber: Arc::new(OpenAiTranscriber::mistral(keys.mistral.clone(), MISTRAL_STT_MODEL)),
-            rewriter: Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CHAT_MODEL)),
-        });
-    }
-    if !keys.gemini.is_empty() {
-        out.push(Pipeline::GeminiOneShot(Arc::new(Gemini::new(
-            keys.gemini.clone(),
-            GEMINI_MODEL,
-            Some("minimal".into()),
-        ))));
-    }
-    out
+/// One pipeline per speech engine, in the user's order; each tries the
+/// rewrite models in the user's order. Engines without a key are skipped.
+fn build_pipelines(keys: &Keys, stt: &[&str], rewrite: &[&str]) -> Vec<Pipeline> {
+    let gemini = (!keys.gemini.is_empty())
+        .then(|| Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+    let rewriters: Vec<Arc<dyn ChatModel>> = rewrite
+        .iter()
+        .filter_map(|e| -> Option<Arc<dyn ChatModel>> {
+            match *e {
+                "mistral" if !keys.mistral.is_empty() => {
+                    Some(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CHAT_MODEL)))
+                }
+                "gemini" => gemini.clone().map(|g| g as Arc<dyn ChatModel>),
+                _ => None,
+            }
+        })
+        .collect();
+    stt.iter()
+        .filter_map(|e| match *e {
+            "mai" if !keys.azure.is_empty() => Some(Pipeline::TwoStep {
+                transcriber: Arc::new(MaiTranscriber::regions(&keys.azure_pairs(), MAI_MODEL)),
+                rewriters: rewriters.clone(),
+            }),
+            "voxtral" if !keys.mistral.is_empty() => Some(Pipeline::TwoStep {
+                transcriber: Arc::new(OpenAiTranscriber::mistral(keys.mistral.clone(), MISTRAL_STT_MODEL)),
+                rewriters: rewriters.clone(),
+            }),
+            "gemini" => gemini.clone().map(Pipeline::GeminiOneShot),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The category to use for this app: the user's choice, or the detected one.
@@ -463,9 +502,15 @@ fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str
         }
         emit_state(&app, if mode == Mode::HandsFree { "handsfree" } else { "listening" }, note);
         pill::show(&app);
+        crate::media::quiet();
+        // Released in between: the end of the recording may have come first.
+        if !is_recording(&st.engine, id) {
+            crate::media::restore();
+        }
         let keys = st.keys.lock().unwrap().clone();
         if keys.any() {
-            let pipelines = st.engine.pipelines(&keys);
+            let settings = st.settings.lock().unwrap().clone();
+            let pipelines = st.engine.pipelines(&keys, &settings);
             tauri::async_runtime::spawn(async move {
                 if let Some(p) = pipelines.first() {
                     p.warm().await;
@@ -558,7 +603,10 @@ fn finish(app: &AppHandle, st: &AppState) {
     };
     let window = target.as_ref().map(|a| a.window);
     let app_name = target.map(|a| a.exe);
-    let pipelines = engine.pipelines(&keys);
+    let pipelines = engine.pipelines(&keys, &st.settings.lock().unwrap().clone());
+    if pipelines.is_empty() {
+        return show_error(app, engine, "E:no_engine".into());
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
@@ -579,6 +627,9 @@ fn finish(app: &AppHandle, st: &AppState) {
         for (i, p) in pipelines.iter().enumerate() {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
+                    for f in &r.failures {
+                        crate::log!("{f}");
+                    }
                     crate::log!(
                         "{} ok: stt {} ms, rewrite {} ms, {} chars, usage {:?}",
                         p.name(),
@@ -636,9 +687,9 @@ fn finish(app: &AppHandle, st: &AppState) {
                 // Insert the dictation at the cursor instead (level 1).
                 settings.rewrite_sentence = false;
                 match pipelines[used].rewrite(&r.raw, &settings).await {
-                    Ok((text, usage)) => {
+                    Ok((text, provider, usage)) => {
                         r.final_text = text;
-                        r.usage += usage;
+                        r.usage.push((provider, usage));
                     }
                     Err(e) => {
                         crate::log!("rewrite again failed: {e}");
@@ -681,7 +732,7 @@ fn finish(app: &AppHandle, st: &AppState) {
                     text: &r.final_text,
                     audio_ms: clip.duration_ms,
                     total_ms,
-                    usage: crate::history::Usage::of(r.provider, r.usage),
+                    usage: crate::history::Usage::of_all(&r.usage),
                 },
                 keep,
             )
@@ -836,12 +887,19 @@ fn on_correct(app: &AppHandle, st: &AppState) {
         let s = st.settings.lock().unwrap();
         s.styles.get(&category).map(|c| c.instructions.clone()).unwrap_or_default()
     };
+    // The rewrite order of the settings, with Mistral Small for Mistral.
+    let order: Vec<String> = st.settings.lock().unwrap().rewrite_engines().iter().map(|e| e.to_string()).collect();
     let mut models: Vec<Arc<dyn ChatModel>> = Vec::new();
-    if !keys.mistral.is_empty() {
-        models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CORRECT_MODEL)));
-    }
-    if !keys.gemini.is_empty() {
-        models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+    for e in &order {
+        match e.as_str() {
+            "mistral" if !keys.mistral.is_empty() => {
+                models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CORRECT_MODEL)))
+            }
+            "gemini" if !keys.gemini.is_empty() => {
+                models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))))
+            }
+            _ => {}
+        }
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

@@ -91,6 +91,17 @@ textarea.try { width: 100%; min-height: 90px; resize: vertical; line-height: 1.5
 .key-name { font-weight: 600; margin-bottom: 2px; }
 .key-row { display: flex; gap: 8px; align-items: center; }
 .key-row input, .key-row select { flex: 1; min-width: 0; }
+.region-row { margin-bottom: 6px; }
+
+/* Order of the engines */
+.engines .hint { margin: 0 0 10px; }
+.engine-list { margin-bottom: 14px; }
+.engine-title { font-weight: 600; margin-bottom: 6px; }
+.engine-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: var(--field); margin-bottom: 4px; }
+.engine-row.unused .engine-name > span { opacity: 0.55; }
+.engine-rank { width: 18px; text-align: center; font-weight: 700; color: var(--accent); }
+.engine-name { flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.engine-row button.icon { padding: 2px 9px; }
 .mic { display: flex; flex-direction: column; gap: 8px; }
 .meter { height: 8px; border-radius: 99px; background: var(--field); overflow: hidden; opacity: 0.5; }
 .meter.on { opacity: 1; }
@@ -321,6 +332,27 @@ body.pill-body, body.pill-body #root { background: transparent; }
 
 /* Correction bubble (its own transparent window, never focused) */
 body.proposal-body, body.proposal-body #root { background: transparent; overflow: hidden; }
+
+/* Effect over the text just inserted (its own transparent, click-through window) */
+html:has(body.flash-body), body.flash-body, body.flash-body #root { background: transparent; overflow: hidden; }
+.flash-mark { position: absolute; box-sizing: content-box; margin: -1px -2px; padding: 1px 2px; border-radius: 4px; pointer-events: none; opacity: 0; }
+.flash-insert { background: rgba(124, 108, 255, 0.34); animation: flash-fade 900ms ease-out forwards; }
+.flash-new { background: rgba(29, 158, 117, 0.36); animation: flash-fade 900ms ease-out forwards; }
+.flash-old { background: rgba(226, 75, 74, 0.22); animation: flash-old 420ms ease-out forwards; }
+.flash-old::after {
+  content: ""; position: absolute; left: 2px; top: 50%; height: 2px; width: 0; border-radius: 1px;
+  background: rgba(200, 50, 50, 0.85); animation: flash-strike 150ms ease-out forwards;
+}
+.flash-caret {
+  margin: -3px -10px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(124, 108, 255, 0.4); animation: flash-fade 700ms ease-out forwards;
+}
+@keyframes flash-fade { 0% { opacity: 0; } 8% { opacity: 1; } 35% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes flash-old { 0% { opacity: 0; } 25% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes flash-strike { to { width: calc(100% - 4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .flash-insert, .flash-new, .flash-caret { animation-duration: 600ms; }
+}
 .proposal-wrap { padding: 8px; }
 .proposal {
   background: var(--glass-strong); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);

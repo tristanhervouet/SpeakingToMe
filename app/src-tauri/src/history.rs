@@ -28,10 +28,12 @@ pub struct Usage {
     /// Mistral Small (the correction shortcut), priced apart.
     pub mistral_small_in: i64,
     pub mistral_small_out: i64,
+    /// Azure MAI-Transcribe, billed by the minute of audio.
+    pub azure_audio_ms: i64,
 }
 
 /// The `Usage` columns, in the order of the struct.
-const USAGE_COLS: [&str; 8] = [
+const USAGE_COLS: [&str; 9] = [
     "priced",
     "mistral_audio_ms",
     "mistral_in",
@@ -40,6 +42,7 @@ const USAGE_COLS: [&str; 8] = [
     "gemini_out",
     "mistral_small_in",
     "mistral_small_out",
+    "azure_audio_ms",
 ];
 
 impl Usage {
@@ -49,11 +52,37 @@ impl Usage {
             "mistral" => Self { priced: 1, mistral_audio_ms: a, mistral_in: i, mistral_out: o, ..Self::default() },
             "gemini" => Self { priced: 1, gemini_in: i, gemini_out: o, ..Self::default() },
             "mistral-small" => Self { priced: 1, mistral_small_in: i, mistral_small_out: o, ..Self::default() },
+            "azure" => Self { priced: 1, azure_audio_ms: a, ..Self::default() },
             _ => Self::default(),
         }
     }
 
-    fn values(&self) -> [i64; 8] {
+    /// One dictation that went through several providers (transcription, rewrite).
+    pub fn of_all(parts: &[(&str, voice_core::providers::Usage)]) -> Self {
+        let mut total = Self::default();
+        for (provider, u) in parts {
+            let v = Self::of(provider, *u).values();
+            let t = total.values();
+            total = Self::from_values(std::array::from_fn(|i| t[i] + v[i]));
+        }
+        Self { priced: total.priced.min(1), ..total }
+    }
+
+    fn from_values(v: [i64; 9]) -> Self {
+        Self {
+            priced: v[0],
+            mistral_audio_ms: v[1],
+            mistral_in: v[2],
+            mistral_out: v[3],
+            gemini_in: v[4],
+            gemini_out: v[5],
+            mistral_small_in: v[6],
+            mistral_small_out: v[7],
+            azure_audio_ms: v[8],
+        }
+    }
+
+    pub(crate) fn values(&self) -> [i64; 9] {
         [
             self.priced,
             self.mistral_audio_ms,
@@ -63,10 +92,11 @@ impl Usage {
             self.gemini_out,
             self.mistral_small_in,
             self.mistral_small_out,
+            self.azure_audio_ms,
         ]
     }
 
-    /// Reads the eight columns starting at `first`.
+    /// Reads the usage columns starting at `first`.
     pub(crate) fn from_row(r: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
         Ok(Self {
             priced: r.get(first)?,
@@ -77,6 +107,7 @@ impl Usage {
             gemini_out: r.get(first + 5)?,
             mistral_small_in: r.get(first + 6)?,
             mistral_small_out: r.get(first + 7)?,
+            azure_audio_ms: r.get(first + 8)?,
         })
     }
 }
@@ -181,7 +212,7 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
     let u = d.usage.values();
     conn.execute(
         &format!("UPDATE daily_stats SET {} WHERE day = ?1 AND category = ?2", add.join(", ")),
-        params![local_day(now), d.category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
+        params![local_day(now), d.category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8]],
     )?;
     if !keep_history {
         return Ok(None);
@@ -207,7 +238,7 @@ pub fn record(conn: &Connection, d: &NewDictation, keep_history: bool) -> rusqli
     let set = USAGE_COLS.iter().enumerate().map(|(i, c)| format!("{c} = ?{}", i + 2)).collect::<Vec<_>>();
     conn.execute(
         &format!("UPDATE dictation SET {} WHERE id = ?1", set.join(", ")),
-        params![id, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
+        params![id, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8]],
     )?;
     Ok(Some(id))
 }
@@ -224,7 +255,7 @@ pub fn record_usage(conn: &Connection, category: &str, usage: Usage) -> rusqlite
     let u = Usage { priced: 0, ..usage }.values();
     conn.execute(
         &format!("UPDATE daily_stats SET {} WHERE day = ?1 AND category = ?2", add.join(", ")),
-        params![day, category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]],
+        params![day, category, u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8]],
     )?;
     Ok(())
 }

@@ -138,10 +138,11 @@ fn load(path: &PathBuf, filter: Option<&str>) -> anyhow::Result<(Vec<Case>, Vec<
     Ok((dictation, correction, sentence))
 }
 
-/// `gemini` uses the Gemini model from `.env`; any other name is a Mistral model.
+/// `gemini` and the `azure*` names use the models from `.env`; any other
+/// name is a Mistral model.
 fn chat(name: &str) -> anyhow::Result<Arc<dyn ChatModel>> {
-    if name == "gemini" {
-        providers::chat("gemini")
+    if name == "gemini" || name.starts_with("azure") {
+        providers::chat(name)
     } else {
         Ok(Arc::new(OpenAiChat::mistral(providers::mistral_key()?, name)))
     }
@@ -157,6 +158,12 @@ fn price(model: &str) -> Option<(f64, f64)> {
         Some((1.5, 7.5))
     } else if m.contains("gemini") {
         Some((0.75, 3.75))
+    } else if m.starts_with("azure-luna") {
+        // gpt-6-luna, Data Zone Standard, short context (Azure retail prices, Dec. 2026).
+        Some((0.11, 0.6))
+    } else if m.starts_with("azure") {
+        // gpt-5.4-mini, Data Zone Standard (Azure retail prices, Dec. 2026).
+        Some((0.82, 4.95))
     } else {
         None
     }

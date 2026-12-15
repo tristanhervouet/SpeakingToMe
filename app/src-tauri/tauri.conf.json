@@ -67,6 +67,21 @@
         "visible": false
       },
       {
+        "label": "flash",
+        "title": "",
+        "url": "index.html#flash",
+        "width": 200,
+        "height": 100,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "visible": false
+      },
+      {
         "label": "proposal",
         "title": "Speaking To Me",
         "url": "index.html#proposal",

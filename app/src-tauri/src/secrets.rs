@@ -11,6 +11,14 @@ const FILE: &str = "keys.bin";
 pub struct Keys {
     pub mistral: String,
     pub gemini: String,
+    /// Azure Speech (MAI-Transcribe): one key per region.
+    pub azure: Vec<AzureKey>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+pub struct AzureKey {
+    pub region: String,
+    pub key: String,
 }
 
 impl Keys {
@@ -32,7 +40,18 @@ impl Keys {
     }
 
     pub fn any(&self) -> bool {
-        !self.mistral.is_empty() || !self.gemini.is_empty()
+        !self.mistral.is_empty() || !self.gemini.is_empty() || !self.azure.is_empty()
+    }
+
+    /// Adds the key of a region, replacing the one it had.
+    pub fn set_azure(&mut self, region: &str, key: String) {
+        self.azure.retain(|k| k.region != region);
+        self.azure.push(AzureKey { region: region.into(), key });
+    }
+
+    /// `(region, key)` pairs for the transcriber.
+    pub fn azure_pairs(&self) -> Vec<(String, String)> {
+        self.azure.iter().map(|k| (k.region.clone(), k.key.clone())).collect()
     }
 }
 
@@ -79,6 +98,14 @@ pub fn clean_key(raw: &str) -> String {
     k.trim_matches(|c| c == '"' || c == '\'' || c == '`').trim().to_string()
 }
 
+/// The region of an Azure Speech key, found by asking each MAI region.
+pub async fn azure_region(key: &str) -> Result<&'static str, String> {
+    voice_core::providers::azure_speech::find_region(key).await.map_err(|e| match e {
+        voice_core::Error::Api { status, .. } => format!("E:bad_key:{status}"),
+        _ => "E:network".to_string(),
+    })
+}
+
 /// Checks a key with a cheap authenticated call (model list).
 pub async fn verify(provider: &str, key: &str) -> Result<(), String> {
     let http = reqwest::Client::builder()
@@ -107,5 +134,15 @@ mod tests {
         assert_eq!(super::clean_key("  abc123 \n"), "abc123");
         assert_eq!(super::clean_key("MISTRAL_API_KEY=\"abc123\""), "abc123");
         assert_eq!(super::clean_key("'abc=123'"), "abc=123");
+    }
+
+    #[test]
+    fn one_azure_key_per_region() {
+        let mut k = super::Keys::default();
+        k.set_azure("swedencentral", "a".into());
+        k.set_azure("southeastasia", "b".into());
+        k.set_azure("swedencentral", "c".into());
+        assert_eq!(k.azure_pairs(), vec![("southeastasia".into(), "b".into()), ("swedencentral".into(), "c".into())]);
+        assert!(k.any());
     }
 }

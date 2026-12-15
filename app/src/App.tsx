@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   applyTheme,
+  hasAnyKey,
   type AppInfo,
   type KeyStatus,
   type Prices,
   type Settings,
 } from "./api";
-import { KeyField, MicPicker, TryBox } from "./components";
+import { AzureKeyField, EngineOrder, KeyField, MicPicker, TryBox } from "./components";
 import ActivationSettings, { triggerLabel as shortcutLabel } from "./Activation";
 import DictionaryPage from "./Dictionary";
 import History from "./History";
@@ -24,7 +25,7 @@ type Page = "home" | "insights" | "dictionary" | "styles" | "correction" | "sett
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [keys, setKeys] = useState<KeyStatus>({ mistral: false, gemini: false });
+  const [keys, setKeys] = useState<KeyStatus>({ mistral: false, gemini: false, azure: [] });
   const [page, setPage] = useState<Page>("home");
   const [, rerender] = useState(0);
 
@@ -131,7 +132,7 @@ function Home({
   handsFree: boolean;
   openSettings: () => void;
 }) {
-  const ready = keys.mistral || keys.gemini;
+  const ready = hasAnyKey(keys);
   return (
     <div className="page">
       {ready ? (
@@ -183,7 +184,7 @@ function Onboarding({
   triggerLabel: string;
 }) {
   const [step, setStep] = useState(1);
-  const hasKey = keys.mistral || keys.gemini;
+  const hasKey = hasAnyKey(keys);
   const finish = () => save({ ...settings, onboarded: true });
 
   return (
@@ -209,6 +210,7 @@ function Onboarding({
             <p className="muted">{t("ob_keys_text")}</p>
             <KeyField provider="mistral" saved={keys.mistral} onChange={refreshKeys} />
             <KeyField provider="gemini" saved={keys.gemini} onChange={refreshKeys} />
+            <AzureKeyField regions={keys.azure} onChange={refreshKeys} />
           </>
         )}
         {step === 2 && (
@@ -362,13 +364,14 @@ function SettingsPage({
 
       <section className="card">
         <h2>{t("s_providers")}</h2>
+        <AzureKeyField regions={keys.azure} onChange={refreshKeys} />
         <KeyField provider="mistral" saved={keys.mistral} onChange={refreshKeys} />
         <KeyField provider="gemini" saved={keys.gemini} onChange={refreshKeys} />
-        {info && (
-          <p className="hint">
-            {t("models", { stt: info.stt_model, chat: info.chat_model, fallback: info.fallback_model })}
-          </p>
-        )}
+      </section>
+
+      <section className="card">
+        <h2>{t("s_engines")}</h2>
+        <EngineOrder settings={settings} keys={keys} models={info?.models ?? {}} update={update} />
       </section>
 
       <section className="card">

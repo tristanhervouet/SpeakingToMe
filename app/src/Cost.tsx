@@ -3,13 +3,14 @@ import type { Prices, Settings, Stats, Usage } from "./api";
 import { t, type Key } from "./i18n";
 
 /** Estimated cost of what the voice services consumed, in US dollars. */
-export function costOf(u: Usage, p: Prices): { mistral: number; gemini: number; total: number } {
+export function costOf(u: Usage, p: Prices): { mistral: number; gemini: number; azure: number; total: number } {
   const mistral =
     (u.mistral_audio_ms / 60_000) * p.mistral_stt_per_min +
     (u.mistral_in * p.mistral_in + u.mistral_out * p.mistral_out) / 1e6 +
     ((u.mistral_small_in ?? 0) * p.mistral_small_in + (u.mistral_small_out ?? 0) * p.mistral_small_out) / 1e6;
   const gemini = (u.gemini_in * p.gemini_in + u.gemini_out * p.gemini_out) / 1e6;
-  return { mistral, gemini, total: mistral + gemini };
+  const azure = ((u.azure_audio_ms ?? 0) / 60_000) * (p.azure_stt_per_min ?? 0);
+  return { mistral, gemini, azure, total: mistral + gemini + azure };
 }
 
 /** "$0.42", or more decimals for small amounts ("$0.0012"). */
@@ -25,6 +26,7 @@ export function usd(n: number): string {
 }
 
 const PRICE_FIELDS: { key: keyof Prices; label: Key; unit: Key }[] = [
+  { key: "azure_stt_per_min", label: "price_azure_stt", unit: "price_per_min" },
   { key: "mistral_stt_per_min", label: "price_mistral_stt", unit: "price_per_min" },
   { key: "mistral_in", label: "price_mistral_in", unit: "price_per_m" },
   { key: "mistral_out", label: "price_mistral_out", unit: "price_per_m" },
@@ -62,7 +64,7 @@ export function CostCard({
           <Tile value={usd(month.total)} label={t("cost_month")} />
           <Tile value={usd(total.total)} label={t("cost_total")} hint={t("cost_counted", { n: priced })} />
           <Tile value={usd(total.total / priced)} label={t("cost_avg")} />
-          <Tile value={usd(total.mistral)} label={t("cost_mistral")} hint={t("cost_gemini", { v: usd(total.gemini) })} />
+          <Tile value={usd(total.mistral)} label={t("cost_mistral")} hint={t("cost_others", { g: usd(total.gemini), a: usd(total.azure) })} />
         </div>
       )}
       <button className="link bulk-toggle" onClick={() => setOpen(!open)}>

@@ -4,11 +4,13 @@ mod context;
 mod db;
 mod caret;
 mod dictation;
+mod flash;
 mod history;
 mod hotkey;
 mod i18n;
 mod insert;
 mod log;
+mod media;
 mod menu;
 mod pill;
 mod secrets;
@@ -177,6 +179,8 @@ pub(crate) fn apply_settings(app: &AppHandle, settings: Settings) -> Result<Sett
         let r = if new.autostart { al.enable() } else { al.disable() };
         r.map_err(|_| "E:autostart".to_string())?;
     }
+    media::set_enabled(new.quiet_playback, new.dictation_sounds);
+    flash::set_enabled(new.insert_effect);
     if new.correct_shortcut != old.correct_shortcut {
         hotkey::set_correct_shortcut(new.correct_shortcut.as_ref());
     }
@@ -230,12 +234,18 @@ fn reset_button_position(app: AppHandle) {
 struct KeyStatus {
     mistral: bool,
     gemini: bool,
+    /// Regions with an Azure Speech key.
+    azure: Vec<String>,
 }
 
 #[tauri::command]
 fn key_status(state: St) -> KeyStatus {
     let k = state.keys.lock().unwrap();
-    KeyStatus { mistral: !k.mistral.is_empty(), gemini: !k.gemini.is_empty() }
+    KeyStatus {
+        mistral: !k.mistral.is_empty(),
+        gemini: !k.gemini.is_empty(),
+        azure: k.azure.iter().map(|a| a.region.clone()).collect(),
+    }
 }
 
 /// Checks the key with the provider, then stores it encrypted.
@@ -245,9 +255,17 @@ async fn set_api_key(state: St<'_>, provider: String, key: String) -> Result<(),
     if key.is_empty() {
         return Err("E:empty".into());
     }
-    secrets::verify(&provider, &key).await?;
-    let mut keys = state.keys.lock().unwrap().clone();
-    keys.set(&provider, key)?;
+    let keys = if provider == "azure" {
+        let region = secrets::azure_region(&key).await?;
+        let mut keys = state.keys.lock().unwrap().clone();
+        keys.set_azure(region, key);
+        keys
+    } else {
+        secrets::verify(&provider, &key).await?;
+        let mut keys = state.keys.lock().unwrap().clone();
+        keys.set(&provider, key)?;
+        keys
+    };
     secrets::save(&state.dir, &keys)?;
     *state.keys.lock().unwrap() = keys;
     state.engine.reset_pipelines();
@@ -255,9 +273,13 @@ async fn set_api_key(state: St<'_>, provider: String, key: String) -> Result<(),
 }
 
 #[tauri::command]
+/// `provider` is "mistral", "gemini" or "azure:<region>".
 fn remove_api_key(state: St, provider: String) -> Result<(), String> {
     let mut keys = state.keys.lock().unwrap().clone();
-    keys.set(&provider, String::new())?;
+    match provider.strip_prefix("azure:") {
+        Some(region) => keys.azure.retain(|k| k.region != region),
+        None => keys.set(&provider, String::new())?,
+    }
     secrets::save(&state.dir, &keys)?;
     *state.keys.lock().unwrap() = keys;
     state.engine.reset_pipelines();
@@ -361,18 +383,22 @@ fn mic_test_stop(state: St) {
 #[derive(Serialize)]
 struct AppInfo {
     version: String,
-    stt_model: &'static str,
-    chat_model: &'static str,
-    fallback_model: &'static str,
+    /// Model behind each engine of the settings: "stt:mai", "rewrite:gemini"...
+    models: std::collections::BTreeMap<&'static str, &'static str>,
 }
 
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
-        stt_model: dictation::MISTRAL_STT_MODEL,
-        chat_model: dictation::MISTRAL_CHAT_MODEL,
-        fallback_model: dictation::GEMINI_MODEL,
+        models: [
+            ("stt:mai", voice_core::providers::azure_speech::MAI_MODEL),
+            ("stt:voxtral", dictation::MISTRAL_STT_MODEL),
+            ("stt:gemini", dictation::GEMINI_MODEL),
+            ("rewrite:mistral", dictation::MISTRAL_CHAT_MODEL),
+            ("rewrite:gemini", dictation::GEMINI_MODEL),
+        ]
+        .into(),
     }
 }
 
@@ -429,6 +455,8 @@ pub fn run() {
             }
             let shortcut = settings.shortcut();
             hotkey::set_correct_shortcut(settings.correct_shortcut.as_ref());
+            media::set_enabled(settings.quiet_playback, settings.dictation_sounds);
+            flash::set_enabled(settings.insert_effect);
             let state = Arc::new(AppState {
                 dir,
                 db: Mutex::new(conn),
@@ -441,6 +469,9 @@ pub fn run() {
             app.manage(state);
 
             pill::setup(app.handle());
+            flash::setup(app.handle());
+            #[cfg(debug_assertions)]
+            flash::start_test();
             bubble::setup(app.handle());
             menu::setup(app.handle());
             insert::start_focus_tracker();
@@ -510,6 +541,12 @@ pub fn run() {
             app_set_category,
             app_info
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Speaking To Me");
+        .build(tauri::generate_context!())
+        .expect("error while running Speaking To Me")
+        .run(|_, event| {
+            // Quitting in the middle of a dictation: give the sound back.
+            if let tauri::RunEvent::Exit = event {
+                media::restore_and_wait();
+            }
+        });
 }

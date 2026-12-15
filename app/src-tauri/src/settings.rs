@@ -37,6 +37,8 @@ pub const MAX_INSTRUCTIONS: usize = 600;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Prices {
+    /// MAI-Transcribe (Azure Speech fast transcription), per minute of audio.
+    pub azure_stt_per_min: f64,
     /// Voxtral transcription, per minute of audio.
     pub mistral_stt_per_min: f64,
     /// Mistral chat model (rewrite), per million tokens.
@@ -53,6 +55,8 @@ pub struct Prices {
 impl Default for Prices {
     fn default() -> Self {
         Self {
+            // $0.36 an hour (list price; a promotion lowers it until the end of 2026).
+            azure_stt_per_min: 0.006,
             mistral_stt_per_min: 0.0035,
             mistral_in: 1.5,
             mistral_out: 7.5,
@@ -95,6 +99,12 @@ pub struct Settings {
     pub onboarded: bool,
     /// Double-tap the key for hands-free dictation.
     pub hands_free: bool,
+    /// Pause the music and mute other sounds while dictating (on by default).
+    pub quiet_playback: bool,
+    /// A short sound when the dictation starts and ends (off by default).
+    pub dictation_sounds: bool,
+    /// A short highlight over the text just inserted or corrected (on by default).
+    pub insert_effect: bool,
     /// Show the floating microphone button.
     pub floating_button: bool,
     /// small | medium | large
@@ -113,6 +123,28 @@ pub struct Settings {
     /// Last change of the settings shared between PCs (most recent wins).
     pub settings_updated_at: i64,
     pub prices: Prices,
+    /// Speech-to-text engines, in the order they are tried (see `STT_ENGINES`).
+    pub stt_order: Vec<String>,
+    /// Chat models that rewrite the transcript, in order (see `REWRITE_ENGINES`).
+    pub rewrite_order: Vec<String>,
+    /// Engines turned off in the lists above: "stt:voxtral", "rewrite:gemini"...
+    pub engines_off: Vec<String>,
+}
+
+/// `mai`: Azure MAI-Transcribe; `voxtral`: Mistral; `gemini`: Gemini hears the
+/// audio and writes the final text in one call (no separate rewrite).
+pub const STT_ENGINES: [&str; 3] = ["mai", "voxtral", "gemini"];
+pub const REWRITE_ENGINES: [&str; 2] = ["mistral", "gemini"];
+
+/// Known engines in the saved order, each once, the missing ones at the end.
+fn ordered(saved: &[String], known: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in saved.iter().map(String::as_str).chain(known.iter().copied()) {
+        if known.contains(&e) && !out.iter().any(|o| o == e) {
+            out.push(e.to_string());
+        }
+    }
+    out
 }
 
 /// The settings that follow the user from one PC to another. The microphone,
@@ -149,6 +181,9 @@ impl Default for Settings {
             autostart: false,
             onboarded: false,
             hands_free: true,
+            quiet_playback: true,
+            dictation_sounds: false,
+            insert_effect: true,
             floating_button: true,
             button_size: "medium".into(),
             button_opacity: 50,
@@ -159,6 +194,9 @@ impl Default for Settings {
             sync_dir: String::new(),
             settings_updated_at: 0,
             prices: Prices::default(),
+            stt_order: STT_ENGINES.map(String::from).to_vec(),
+            rewrite_order: REWRITE_ENGINES.map(String::from).to_vec(),
+            engines_off: Vec::new(),
         }
     }
 }
@@ -223,6 +261,20 @@ impl Settings {
         let favs = &self.favorite_languages;
         let i = favs.iter().position(|l| *l == self.dictation_language).unwrap_or(0);
         favs.get((i + 1) % favs.len().max(1)).cloned().unwrap_or_else(|| "auto".into())
+    }
+
+    /// Speech engines to try, in order, without the ones turned off.
+    pub fn stt_engines(&self) -> Vec<&str> {
+        self.stt_order.iter().map(String::as_str).filter(|e| !self.engines_off.contains(&format!("stt:{e}"))).collect()
+    }
+
+    /// Rewrite models to try, in order, without the ones turned off.
+    pub fn rewrite_engines(&self) -> Vec<&str> {
+        self.rewrite_order
+            .iter()
+            .map(String::as_str)
+            .filter(|e| !self.engines_off.contains(&format!("rewrite:{e}")))
+            .collect()
     }
 
     /// The shortcut that starts a dictation.
@@ -298,6 +350,7 @@ impl Settings {
         }
         let d = Prices::default();
         for (v, default) in [
+            (&mut self.prices.azure_stt_per_min, d.azure_stt_per_min),
             (&mut self.prices.mistral_stt_per_min, d.mistral_stt_per_min),
             (&mut self.prices.mistral_in, d.mistral_in),
             (&mut self.prices.mistral_out, d.mistral_out),
@@ -310,6 +363,16 @@ impl Settings {
                 *v = default;
             }
         }
+        self.stt_order = ordered(&self.stt_order, &STT_ENGINES);
+        self.rewrite_order = ordered(&self.rewrite_order, &REWRITE_ENGINES);
+        let valid = |e: &String| match e.split_once(':') {
+            Some(("stt", x)) => STT_ENGINES.contains(&x),
+            Some(("rewrite", x)) => REWRITE_ENGINES.contains(&x),
+            _ => false,
+        };
+        self.engines_off.retain(valid);
+        self.engines_off.sort();
+        self.engines_off.dedup();
         self.microphone = self.microphone.trim().to_string();
         if self.device_id.is_empty() {
             self.device_id = crate::db::new_id();
@@ -333,6 +396,23 @@ mod tests {
         assert_eq!(s.styles.len(), 5);
         assert_eq!(s.styles["messaging"].style, "casual");
         assert!(!s.styles["email"].use_field_text);
+    }
+
+    #[test]
+    fn engine_order_keeps_known_engines_once() {
+        let s: Settings = serde_json::from_str(
+            r#"{"stt_order":["voxtral","whisper","voxtral"],"engines_off":["stt:mai","rewrite:x","bad"]}"#,
+        )
+        .unwrap();
+        let s = s.sanitize();
+        assert_eq!(s.stt_order, ["voxtral", "mai", "gemini"]);
+        assert_eq!(s.rewrite_order, ["mistral", "gemini"]);
+        assert_eq!(s.engines_off, ["stt:mai"]);
+        assert_eq!(s.stt_engines(), ["voxtral", "gemini"]);
+        assert_eq!(s.rewrite_engines(), ["mistral", "gemini"]);
+        // Older settings files have no order: the default one.
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.sanitize().stt_order, ["mai", "voxtral", "gemini"]);
     }
 
     #[test]

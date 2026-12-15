@@ -53,9 +53,10 @@ pub struct DictationResult {
     pub rewrite_ms: u64,
     /// Replacements made by the dictionary after the rewrite.
     pub dictionary_fixes: usize,
-    /// Provider that did the work ("mistral", "gemini"...) and what it consumed.
-    pub provider: &'static str,
-    pub usage: Usage,
+    /// What each provider consumed ("azure", "mistral", "gemini"...), in call order.
+    pub usage: Vec<(&'static str, Usage)>,
+    /// Providers that failed before one answered (for the log).
+    pub failures: Vec<String>,
     /// Level 2: `final_text` is this sentence rewritten as a whole.
     pub sentence: Option<Sentence>,
 }
@@ -63,7 +64,7 @@ pub struct DictationResult {
 /// Short lowercase key of a provider, from a model name such as "Mistral voxtral".
 fn provider_key(name: &str) -> &'static str {
     let n = name.to_ascii_lowercase();
-    ["mistral", "gemini", "fireworks"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
+    ["mistral", "gemini", "fireworks", "azure"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
 }
 
 /// Without the text the model copied from the field, if it did.
@@ -83,10 +84,11 @@ impl DictationResult {
 }
 
 pub enum Pipeline {
-    /// Speech-to-text engine, then a chat model for the rewrite.
+    /// Speech-to-text engine, then a chat model for the rewrite. The rewriters
+    /// are tried in order; with none, the transcript is used as it is.
     TwoStep {
         transcriber: Arc<dyn Transcriber>,
-        rewriter: Arc<dyn ChatModel>,
+        rewriters: Vec<Arc<dyn ChatModel>>,
     },
     /// Gemini hears the audio and writes the final text in one call.
     GeminiOneShot(Arc<Gemini>),
@@ -95,8 +97,9 @@ pub enum Pipeline {
 impl Pipeline {
     pub fn name(&self) -> String {
         match self {
-            Self::TwoStep { transcriber, rewriter } => {
-                format!("{} → {}", transcriber.name(), rewriter.name())
+            Self::TwoStep { transcriber, rewriters } => {
+                let names: Vec<String> = rewriters.iter().map(|r| r.name()).collect();
+                format!("{} → {}", transcriber.name(), names.join(" | "))
             }
             Self::GeminiOneShot(g) => format!("{} (one call)", ChatModel::name(g.as_ref())),
         }
@@ -105,30 +108,38 @@ impl Pipeline {
     /// Opens the provider connections while the user is still speaking.
     pub async fn warm(&self) {
         match self {
-            Self::TwoStep { transcriber, rewriter } => {
-                tokio::join!(transcriber.warm(), rewriter.warm());
-            }
+            Self::TwoStep { transcriber, rewriters } => match rewriters.first() {
+                Some(r) => {
+                    tokio::join!(transcriber.warm(), r.warm());
+                }
+                None => transcriber.warm().await,
+            },
             Self::GeminiOneShot(g) => g.warm_up().await,
         }
     }
 
     /// Rewrites a transcript again, without the audio: the fallback when a
     /// sentence rewritten as a whole (level 2) is refused.
-    pub async fn rewrite(&self, raw: &str, settings: &DictationSettings) -> Result<(String, Usage)> {
+    pub async fn rewrite(&self, raw: &str, settings: &DictationSettings) -> Result<(String, &'static str, Usage)> {
         let spec = settings.spec();
-        let model: &dyn ChatModel = match self {
-            Self::TwoStep { rewriter, .. } => rewriter.as_ref(),
-            Self::GeminiOneShot(g) => g.as_ref(),
+        let (text, provider, usage) = match self {
+            Self::TwoStep { rewriters, .. } => {
+                let (text, provider, usage, _) = rewrite_with(rewriters, &spec, raw).await?;
+                (text, provider, usage)
+            }
+            Self::GeminiOneShot(g) => {
+                let out = g.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, raw)).await?;
+                (out.text, "gemini", out.usage)
+            }
         };
-        let out = model.complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, raw)).await?;
-        let text = strip_repeats(&spec, &prompt::clean_model_output(&out.text));
-        Ok((settings.dictionary.apply(&text).0, out.usage))
+        let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
+        Ok((settings.dictionary.apply(&text).0, provider, usage))
     }
 
     pub async fn run(&self, clip: &AudioClip, settings: &DictationSettings) -> Result<DictationResult> {
         let spec = settings.spec();
         match self {
-            Self::TwoStep { transcriber, rewriter } => {
+            Self::TwoStep { transcriber, rewriters } => {
                 let start = Instant::now();
                 let transcript = transcriber
                     .transcribe(
@@ -142,15 +153,15 @@ impl Pipeline {
                 let stt_ms = start.elapsed().as_millis() as u64;
 
                 let start = Instant::now();
-                let mut usage = transcript.usage;
-                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() {
+                let mut usage = vec![(provider_key(&transcriber.name()), transcript.usage)];
+                let mut failures = Vec::new();
+                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() || rewriters.is_empty() {
                     transcript.text.clone()
                 } else {
-                    let out = rewriter
-                        .complete(&prompt::rewrite_system(&spec), &prompt::rewrite_user(&spec, &transcript.text))
-                        .await?;
-                    usage += out.usage;
-                    strip_repeats(&spec, &prompt::clean_model_output(&out.text))
+                    let (text, provider, u, failed) = rewrite_with(rewriters, &spec, &transcript.text).await?;
+                    usage.push((provider, u));
+                    failures = failed;
+                    strip_repeats(&spec, &prompt::clean_model_output(&text))
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 
@@ -162,8 +173,8 @@ impl Pipeline {
                     stt_ms,
                     rewrite_ms,
                     dictionary_fixes,
-                    provider: provider_key(&transcriber.name()),
                     usage,
+                    failures,
                     sentence: spec.sentence(),
                 })
             }
@@ -180,11 +191,33 @@ impl Pipeline {
                     stt_ms,
                     rewrite_ms: 0,
                     dictionary_fixes,
-                    provider: "gemini",
-                    usage: answer.usage,
+                    usage: vec![("gemini", answer.usage)],
+                    failures: Vec::new(),
                     sentence: spec.sentence(),
                 })
             }
         }
     }
+}
+
+/// Asks each chat model in turn until one answers: (text, provider, usage,
+/// the failures before it). Fails with the last error when none answers.
+async fn rewrite_with(
+    rewriters: &[Arc<dyn ChatModel>],
+    spec: &RewriteSpec,
+    raw: &str,
+) -> Result<(String, &'static str, Usage, Vec<String>)> {
+    let (system, user) = (prompt::rewrite_system(spec), prompt::rewrite_user(spec, raw));
+    let mut failures = Vec::new();
+    let mut last = crate::Error::MissingKey("rewrite");
+    for r in rewriters {
+        match r.complete(&system, &user).await {
+            Ok(out) => return Ok((out.text, provider_key(&r.name()), out.usage, failures)),
+            Err(e) => {
+                failures.push(format!("{} failed: {e}", r.name()));
+                last = e;
+            }
+        }
+    }
+    Err(last)
 }

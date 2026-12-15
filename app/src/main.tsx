@@ -5,15 +5,23 @@ import "@fontsource-variable/geist-mono";
 import "./styles.css";
 import App from "./App";
 import Bubble from "./Bubble";
+import Flash from "./Flash";
 import Menu from "./Menu";
 import Pill from "./Pill";
 import Proposal from "./Proposal";
 
-// The pill, the floating button, the microphone menu and the correction
-// bubble load the same page with #pill / #bubble / #menu / #proposal.
+// The pill, the floating button, the microphone menu, the correction
+// bubble and the insertion effect load the same page with #pill / #bubble /
+// #menu / #proposal / #flash.
 const view = window.location.hash;
-const Root =
-  view === "#pill" ? Pill : view === "#bubble" ? Bubble : view === "#menu" ? Menu : view === "#proposal" ? Proposal : App;
+const views: Record<string, () => React.JSX.Element | null> = {
+  "#pill": Pill,
+  "#bubble": Bubble,
+  "#menu": Menu,
+  "#proposal": Proposal,
+  "#flash": Flash,
+};
+const Root = views[view] ?? App;
 
 // Made-up data for the README screenshots (dev server only, see demo.ts).
 const demo = import.meta.env.DEV && location.search.includes("demo") ? import("./demo") : Promise.resolve();

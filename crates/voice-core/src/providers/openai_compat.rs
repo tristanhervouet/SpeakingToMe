@@ -199,6 +199,15 @@ impl OpenAiChat {
             model,
         )
     }
+
+    /// Azure OpenAI (Foundry) v1 API: `model` is the deployment name. No
+    /// reasoning, the rewrite has to be fast.
+    pub fn azure(endpoint: &str, api_key: impl Into<String>, deployment: impl Into<String>) -> Self {
+        let url = format!("{}/openai/v1/chat/completions", endpoint.trim_end_matches('/'));
+        let mut chat = Self::new("Azure", url, api_key, deployment);
+        chat.extra = json!({"reasoning_effort": "none"});
+        chat
+    }
 }
 
 /// `content` is a string, or a list of chunks for some models.

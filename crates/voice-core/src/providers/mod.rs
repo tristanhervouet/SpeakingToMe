@@ -1,5 +1,6 @@
 //! Provider abstraction: speech-to-text engines and chat models are interchangeable.
 
+pub mod azure_speech;
 pub mod gemini;
 pub mod openai_compat;
 

@@ -246,7 +246,7 @@ pub fn paste(text: &str, ours: &[isize]) -> Result<(), String> {
         return Err("E:elevated".into());
     }
     let window = unsafe { GetForegroundWindow() }.0 as isize;
-    paste_now(&join_with_previous(text, window), window)
+    paste_now(&join_with_previous(text, window), window, crate::flash::inserted)
 }
 
 /// Selects `span` in the focused field and pastes `new` over it (a sentence
@@ -258,7 +258,10 @@ pub fn replace(span: &crate::caret::Span, new: &str, ours: &[isize]) -> Result<b
         return Ok(false);
     }
     let window = unsafe { GetForegroundWindow() }.0 as isize;
-    paste_now(new, window).map(|()| true)
+    if crate::flash::removing() {
+        std::thread::sleep(crate::flash::STRIKE);
+    }
+    paste_now(new, window, crate::flash::replaced).map(|()| true)
 }
 
 /// Applies corrections to the text around the cursor. `old` is the text
@@ -292,10 +295,15 @@ pub fn apply_changes(
         if !crate::caret::select_span(&span) {
             break;
         }
+        if crate::flash::removing() {
+            std::thread::sleep(crate::flash::STRIKE);
+        }
         set_clipboard_text(&c.new)?;
         send_ctrl_v();
+        let pasted = Instant::now();
+        crate::flash::replaced(&c.new);
         // The app must have pasted before the next change is looked for.
-        std::thread::sleep(Duration::from_millis(220));
+        std::thread::sleep(Duration::from_millis(220).saturating_sub(pasted.elapsed()));
         text.splice(c.start..c.end, c.new.chars());
         caret = c.start + c.new.chars().count();
         done += 1;
@@ -308,12 +316,15 @@ pub fn apply_changes(
     Ok(done)
 }
 
-fn paste_now(text: &str, window: isize) -> Result<(), String> {
+/// `effect`: shows where the text went, while the clipboard is not restored yet.
+fn paste_now(text: &str, window: isize, effect: fn(&str)) -> Result<(), String> {
     let previous = snapshot();
     set_clipboard_text(text)?;
     send_ctrl_v();
+    let pasted = Instant::now();
+    effect(text);
     // The target app reads the clipboard asynchronously: wait before restoring.
-    std::thread::sleep(Duration::from_millis(450));
+    std::thread::sleep(Duration::from_millis(450).saturating_sub(pasted.elapsed()));
     if let Some(prev) = previous {
         restore(&prev);
     }

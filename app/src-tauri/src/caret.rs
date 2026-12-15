@@ -33,14 +33,14 @@ fn valid(r: &RECT) -> bool {
     w >= 0 && h > 0 && w < 20_000 && h < 20_000
 }
 
-/// Bounding box of a text range (several lines: their union).
-unsafe fn range_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
+/// The box of each line of a text range.
+unsafe fn range_rects(range: &IUIAutomationTextRange) -> Vec<RECT> {
     unsafe {
-        let sa = range.GetBoundingRectangles().ok()?;
+        let mut out = Vec::new();
+        let Ok(sa) = range.GetBoundingRectangles() else { return out };
         if sa.is_null() {
-            return None;
+            return out;
         }
-        let mut out: Option<RECT> = None;
         let count = SafeArrayGetUBound(sa, 1).map(|u| u + 1).unwrap_or(0) as usize;
         let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
         if count >= 4 && SafeArrayAccessData(sa, &mut data).is_ok() {
@@ -54,21 +54,89 @@ unsafe fn range_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
                     bottom: (q[1] + q[3]) as i32,
                 };
                 if valid(&r) {
-                    out = Some(match out {
-                        None => r,
-                        Some(o) => RECT {
-                            left: o.left.min(r.left),
-                            top: o.top.min(r.top),
-                            right: o.right.max(r.right),
-                            bottom: o.bottom.max(r.bottom),
-                        },
-                    });
+                    out.push(r);
                 }
             }
             let _ = SafeArrayUnaccessData(sa);
         }
         let _ = SafeArrayDestroy(sa);
         out
+    }
+}
+
+/// Bounding box of a text range (several lines: their union).
+unsafe fn range_rect(range: &IUIAutomationTextRange) -> Option<RECT> {
+    unsafe {
+        range_rects(range).into_iter().reduce(|o, r| RECT {
+            left: o.left.min(r.left),
+            top: o.top.min(r.top),
+            right: o.right.max(r.right),
+            bottom: o.bottom.max(r.bottom),
+        })
+    }
+}
+
+/// Where a piece of text is on the screen, line by line, and the field it
+/// is in (physical pixels).
+#[derive(Debug, Clone, Default)]
+pub struct Marks {
+    pub field: Option<RECT>,
+    pub lines: Vec<RECT>,
+}
+
+/// Same words, whatever the spaces and line breaks between them.
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where `text`, just pasted, is: the characters right before the cursor,
+/// if they hold exactly that text. `None` while the app has not pasted it
+/// yet, or when the field cannot tell.
+pub fn pasted_marks(text: &str) -> Option<Marks> {
+    unsafe {
+        let el = focused_element()?;
+        if el.CurrentIsPassword().ok()?.as_bool() {
+            return None;
+        }
+        let want = squash(&clean_text(text));
+        if want.is_empty() {
+            return None;
+        }
+        let caret = caret_range(&el)?;
+        let chars = text.chars().filter(|&c| c != '\r').count() as i32;
+        let breaks = text.matches('\n').count() as i32;
+        // Some apps count a line break as two characters.
+        let counts = if breaks > 0 { vec![chars, chars + breaks] } else { vec![chars] };
+        for count in counts {
+            let range = caret.Clone().ok()?;
+            range.MoveEndpointByRange(TextPatternRangeEndpoint_Start, &caret, TextPatternRangeEndpoint_End).ok()?;
+            if range.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -count).ok()? != -count {
+                continue;
+            }
+            if squash(&clean_text(&range.GetText(-1).ok()?.to_string())) == want {
+                let lines = range_rects(&range);
+                if lines.is_empty() {
+                    return None;
+                }
+                let field = el.CurrentBoundingRectangle().ok().filter(valid);
+                return Some(Marks { field, lines });
+            }
+        }
+        None
+    }
+}
+
+/// Where the selected text is (before it is replaced).
+pub fn selection_marks() -> Option<Marks> {
+    unsafe {
+        let el = focused_element()?;
+        let range = caret_range(&el)?;
+        let lines = range_rects(&range);
+        if lines.is_empty() {
+            return None;
+        }
+        let field = el.CurrentBoundingRectangle().ok().filter(valid);
+        Some(Marks { field, lines })
     }
 }
 
@@ -397,6 +465,18 @@ mod tests {
             r.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, 350).unwrap();
             println!("unbounded: {:?}", r.GetText(-1).unwrap().to_string());
         }
+    }
+
+    /// Manual check of where a text already typed is: put the cursor right
+    /// after `STM_PROBE_TEXT` in a field, then
+    /// `cargo test marks_probe -- --ignored --nocapture` within 3 seconds.
+    #[test]
+    #[ignore]
+    fn marks_probe() {
+        let text = std::env::var("STM_PROBE_TEXT").expect("STM_PROBE_TEXT");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let t = std::time::Instant::now();
+        println!("marks in {} ms: {:?}", t.elapsed().as_millis(), super::pasted_marks(&text));
     }
 
     /// Manual check: `cargo test caret_probe -- --ignored --nocapture`,
