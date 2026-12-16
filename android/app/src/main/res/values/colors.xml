@@ -1,11 +1,35 @@
 <resources>
-    <color name="kb_bg">#FFE8EAED</color>
+    <!-- "Aurora", the theme of the Windows app: frosted glass over peach, mint and sky halos, teal accent. -->
+    <color name="fg">#FF1A2230</color>
+    <color name="muted">#FF5C6676</color>
+    <color name="accent">#FF0F766E</color>
+    <color name="accent_fg">#FFFFFFFF</color>
+    <color name="accent_soft">#1F0F766E</color>
+    <color name="card">#9EFFFFFF</color>
+    <color name="card_strong">#EBFFFFFF</color>
+    <color name="glass_line">#CCFFFFFF</color>
+    <color name="field">#B3FFFFFF</color>
+    <color name="row_on">#EBFFFFFF</color>
+    <color name="base">#FFF3F1F7</color>
+    <color name="halo_1">#FFFFB59E</color>
+    <color name="halo_2">#FF9BE7D4</color>
+    <color name="halo_3">#FFA8D4FF</color>
+    <color name="error">#FFB91C1C</color>
+    <color name="danger">#FFB91C1C</color>
+
+    <!-- Keyboard -->
+    <color name="kb_bg">#FFF3F1F7</color>
     <color name="key">#FFFFFFFF</color>
-    <color name="key_pressed">#33000000</color>
-    <color name="key_text">#FF202124</color>
-    <color name="muted">#FF5F6368</color>
-    <color name="accent">#FF0A5FD6</color>
-    <color name="mic_active">#FFD93025</color>
-    <color name="level">#330A5FD6</color>
-    <color name="error">#FFC5221F</color>
+    <color name="key_pressed">#220F766E</color>
+    <color name="key_text">#FF1A2230</color>
+    <color name="mic_active">#FFDC2626</color>
+    <color name="level">#330F766E</color>
+
+    <!-- The floating microphone, as on Windows: dark glass, teal icon; dark red while recording. -->
+    <color name="bubble">#E0111620</color>
+    <color name="bubble_line">#2EFFFFFF</color>
+    <color name="bubble_icon">#FF5EEAD4</color>
+    <color name="bubble_rec">#EB7F1D1D</color>
+    <color name="bubble_rec_icon">#FFFECACA</color>
+    <color name="bubble_ring">#D9F87171</color>
 </resources>

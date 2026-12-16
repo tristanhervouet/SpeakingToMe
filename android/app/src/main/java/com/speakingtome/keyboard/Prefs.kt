@@ -60,6 +60,11 @@ class Prefs(context: Context) {
         get() = sp.getString("last_timing", "")!!
         set(v) = sp.edit().putString("last_timing", v).apply()
 
+    /** Keep the text of the dictations (statistics are kept either way). */
+    var historyOn: Boolean
+        get() = sp.getBoolean("history_on", true)
+        set(v) = sp.edit().putBoolean("history_on", v).apply()
+
     var dictionary: String
         get() = sp.getString("dictionary", "")!!
         set(v) = sp.edit().putString("dictionary", v).apply()

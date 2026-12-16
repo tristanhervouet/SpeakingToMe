@@ -86,17 +86,7 @@ pub fn save(dir: &Path, keys: &Keys) -> Result<(), String> {
     std::fs::write(dir.join(FILE), blob).map_err(|e| e.to_string())
 }
 
-/// Accepts a key pasted with extras: spaces, quotes, or a whole
-/// `MISTRAL_API_KEY=...` line from a `.env` file.
-pub fn clean_key(raw: &str) -> String {
-    let mut k = raw.trim();
-    if let Some((name, value)) = k.split_once('=') {
-        if !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
-            k = value.trim();
-        }
-    }
-    k.trim_matches(|c| c == '"' || c == '\'' || c == '`').trim().to_string()
-}
+pub use voice_core::providers::clean_key;
 
 /// The region of an Azure Speech key, found by asking each MAI region.
 pub async fn azure_region(key: &str) -> Result<&'static str, String> {
@@ -108,23 +98,14 @@ pub async fn azure_region(key: &str) -> Result<&'static str, String> {
 
 /// Checks a key with a cheap authenticated call (model list).
 pub async fn verify(provider: &str, key: &str) -> Result<(), String> {
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let req = match provider {
-        "mistral" => http.get("https://api.mistral.ai/v1/models").bearer_auth(key),
-        "gemini" => http
-            .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
-            .header("x-goog-api-key", key),
-        _ => return Err("E:provider".into()),
-    };
-    let resp = req.send().await.map_err(|_| "E:network".to_string())?;
-    match resp.status().as_u16() {
-        200..=299 => Ok(()),
-        s @ (400 | 401 | 403) => Err(format!("E:bad_key:{s}")),
-        s => Err(format!("HTTP {s}")),
+    if !matches!(provider, "mistral" | "gemini") {
+        return Err("E:provider".into());
     }
+    voice_core::providers::verify_key(provider, key).await.map_err(|e| match e {
+        voice_core::Error::Api { status: s @ (400 | 401 | 403), .. } => format!("E:bad_key:{s}"),
+        voice_core::Error::Api { status, .. } => format!("HTTP {status}"),
+        _ => "E:network".to_string(),
+    })
 }
 
 #[cfg(test)]

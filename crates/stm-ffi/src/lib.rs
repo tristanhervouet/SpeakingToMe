@@ -262,6 +262,21 @@ impl Engine {
     }
 }
 
+/// Checks a Mistral or Gemini key; returns it cleaned of what was pasted
+/// around it (spaces, quotes, `NAME=`). Fails with E:bad_key when refused.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn check_key(provider: String, key: String) -> Result<String, DictationError> {
+    let key = voice_core::providers::clean_key(&key);
+    voice_core::providers::verify_key(&provider, &key).await?;
+    Ok(key)
+}
+
+/// Accepts a key pasted with extras: spaces, quotes, or a `NAME=` prefix.
+#[uniffi::export]
+pub fn clean_key(key: String) -> String {
+    voice_core::providers::clean_key(&key)
+}
+
 /// The region an Azure Speech key belongs to.
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn find_azure_region(key: String) -> Result<String, DictationError> {

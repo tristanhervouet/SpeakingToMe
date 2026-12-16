@@ -1,11 +1,32 @@
 <resources>
-    <color name="kb_bg">#FF202124</color>
-    <color name="key">#FF3C4043</color>
-    <color name="key_pressed">#33FFFFFF</color>
-    <color name="key_text">#FFE8EAED</color>
-    <color name="muted">#FF9AA0A6</color>
-    <color name="accent">#FF4C8DF6</color>
-    <color name="mic_active">#FFEE675C</color>
-    <color name="level">#444C8DF6</color>
-    <color name="error">#FFF28B82</color>
+    <color name="fg">#FFE8EDF6</color>
+    <color name="muted">#FF9AA5B8</color>
+    <color name="accent">#FF3FD0BD</color>
+    <color name="accent_fg">#FF06201D</color>
+    <color name="accent_soft">#293FD0BD</color>
+    <color name="card">#12FFFFFF</color>
+    <color name="card_strong">#F01E2636</color>
+    <color name="glass_line">#1FFFFFFF</color>
+    <color name="field">#14FFFFFF</color>
+    <color name="row_on">#1FFFFFFF</color>
+    <color name="base">#FF0E121B</color>
+    <color name="halo_1">#FF7A3B3A</color>
+    <color name="halo_2">#FF1D5C58</color>
+    <color name="halo_3">#FF2A4F86</color>
+    <color name="error">#FFF87171</color>
+    <color name="danger">#FFF87171</color>
+
+    <color name="kb_bg">#FF0E121B</color>
+    <color name="key">#FF1E2636</color>
+    <color name="key_pressed">#333FD0BD</color>
+    <color name="key_text">#FFE8EDF6</color>
+    <color name="mic_active">#FFDC2626</color>
+    <color name="level">#443FD0BD</color>
+
+    <color name="bubble">#E0111620</color>
+    <color name="bubble_line">#2EFFFFFF</color>
+    <color name="bubble_icon">#FF5EEAD4</color>
+    <color name="bubble_rec">#EB7F1D1D</color>
+    <color name="bubble_rec_icon">#FFFECACA</color>
+    <color name="bubble_ring">#D9F87171</color>
 </resources>

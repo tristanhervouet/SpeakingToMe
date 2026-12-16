@@ -2,39 +2,57 @@ package com.speakingtome.keyboard
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
-import android.widget.Button
+import android.widget.ArrayAdapter
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import com.speakingtome.core.AzureKey
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Keys
+import com.speakingtome.core.checkKey
+import com.speakingtome.core.cleanKey
 import com.speakingtome.core.findAzureRegion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
-/** Outlives the settings screen, for a key still being checked when it closes. */
+/** Outlives the screen, for a key still being checked when it closes. */
 private val appScope = MainScope()
 
-/** Setup (microphone, keyboard), API keys and dictation settings, with a field to try. */
+/**
+ * The app, laid out like the Windows one: Home (state, statistics, a field
+ * to try, the history), Dictionary, and Settings (setup, keys, dictation).
+ */
 class SettingsActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var prefs: Prefs
+    private val history by lazy { History.get(this) }
 
     private lateinit var mistral: EditText
     private lateinit var gemini: EditText
@@ -43,49 +61,31 @@ class SettingsActivity : Activity() {
     private lateinit var azureList: LinearLayout
     /** Azure Speech keys, one per region, as on Windows. */
     private var azureKeys = listOf<AzureKey>()
+    /** The key last accepted for each provider, so a key is checked once. */
+    private val checked = mutableMapOf<String, String>()
+
+    private var query = ""
+    private var search: Job? = null
+    private var oldest: Long? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings)
         prefs = Prefs(this)
 
-        findViewById<Button>(R.id.mic_allow).setOnClickListener {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        }
-        findViewById<Button>(R.id.ime_enable).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        }
-        // A dictation in the field to try: show its timings at once.
-        findViewById<EditText>(R.id.try_field).doAfterTextChanged {
-            findViewById<TextView>(R.id.last_timing).text = timingText(prefs.lastTiming)
-        }
-        findViewById<Button>(R.id.bubble_enable).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        findViewById<Button>(R.id.app_info).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
-        }
-        findViewById<Button>(R.id.ime_pick).setOnClickListener {
-            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        val root = findViewById<View>(R.id.root)
+        root.background = Aurora(this)
+        // Drawn under the status and navigation bars: keep the content between them.
+        val frame = findViewById<View>(R.id.frame)
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            frame.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
         }
 
-        val keys = prefs.keys
-        mistral = findViewById<EditText>(R.id.key_mistral).apply { setText(keys.mistral) }
-        gemini = findViewById<EditText>(R.id.key_gemini).apply { setText(keys.gemini) }
-        azure = findViewById(R.id.key_azure)
-        azureStatus = findViewById(R.id.azure_status)
-        azureList = findViewById(R.id.azure_list)
-        azureKeys = keys.azure
-        showAzureKeys()
-        findViewById<Button>(R.id.azure_add).setOnClickListener { addAzureKey() }
-        azure.setOnEditorActionListener { _, _, _ -> addAzureKey(); true }
-
-        spinner(R.id.language, Prefs.LANGUAGES, prefs.language) { prefs.language = it }
-        spinner(R.id.style, Prefs.STYLES, prefs.style) { prefs.style = it }
-        spinner(R.id.level, Prefs.LEVELS, prefs.level) { prefs.level = it }
-        switch(R.id.voice_commands, prefs.voiceCommands) { prefs.voiceCommands = it }
-        switch(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
-        switch(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
+        setUpNavigation()
+        setUpHome()
+        setUpSettings()
         findViewById<EditText>(R.id.dictionary).setText(prefs.dictionary)
         findViewById<EditText>(R.id.instructions).setText(prefs.instructions)
     }
@@ -93,12 +93,13 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshSetup()
+        refreshHome()
     }
 
     override fun onPause() {
         save()
         // A key pasted without "Add": add it anyway, even once the screen is left.
-        val pending = azure.text.toString().trim()
+        val pending = cleanKey(azure.text.toString())
         if (pending.isNotEmpty() && azureKeys.none { it.key == pending }) {
             val prefs = prefs
             appScope.launch {
@@ -119,30 +120,368 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshSetup()
+        refreshHome()
+    }
+
+    // --- Pages ------------------------------------------------------------------
+
+    private val pages by lazy {
+        listOf(
+            R.id.nav_home to R.id.page_home,
+            R.id.nav_dictionary to R.id.page_dictionary,
+            R.id.nav_settings to R.id.page_settings,
+        )
+    }
+
+    private fun setUpNavigation() {
+        for ((nav, _) in pages) findViewById<View>(nav).setOnClickListener { show(nav) }
+        show(R.id.nav_home)
+    }
+
+    private fun show(nav: Int) {
+        for ((n, page) in pages) {
+            findViewById<View>(n).isSelected = n == nav
+            findViewById<View>(page).visibility = if (n == nav) View.VISIBLE else View.GONE
+        }
+        if (nav == R.id.nav_home && ::prefs.isInitialized && ::mistral.isInitialized) refreshHome()
+        currentFocus?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+    }
+
+    // --- Home -------------------------------------------------------------------
+
+    private fun setUpHome() {
+        // A dictation in the field to try: show its timings and the history at once.
+        findViewById<EditText>(R.id.try_field).doAfterTextChanged {
+            search?.cancel()
+            search = scope.launch {
+                delay(400)
+                refreshHome()
+            }
+        }
+        findViewById<EditText>(R.id.history_search).doAfterTextChanged { text ->
+            search?.cancel()
+            search = scope.launch {
+                delay(200)
+                query = text.toString()
+                loadHistory()
+            }
+        }
+        findViewById<View>(R.id.history_more).setOnClickListener { loadHistory(more = true) }
+    }
+
+    private fun refreshHome() {
+        val ready = hasMic() && BubbleService.isEnabled(this)
+        val keys = prefs.keys
+        val hasKey = keys.mistral.isNotEmpty() || keys.gemini.isNotEmpty() || keys.azure.isNotEmpty()
+        val (title, body) = when {
+            !ready -> R.string.setup_title to R.string.setup_text
+            !hasKey -> R.string.nokey_title to R.string.nokey_text
+            else -> R.string.ready_title to R.string.ready_bubble
+        }
+        findViewById<TextView>(R.id.ready_title).setText(title)
+        findViewById<TextView>(R.id.ready_text).setText(body)
+        findViewById<TextView>(R.id.ready_hint).apply {
+            setText(R.string.ready_hint)
+            visibility = if (ready && hasKey) View.VISIBLE else View.GONE
+        }
+
+        runCatching { history.stats() }.getOrNull()?.let { stats ->
+            findViewById<TextView>(R.id.stat_week).text = "%,d".format(stats.wordsThisWeek)
+            findViewById<TextView>(R.id.stat_wpm).text = stats.wordsPerMinute.toString()
+            findViewById<TextView>(R.id.stat_streak).text = if (stats.streak > 0) "${stats.streak} 🔥" else "0"
+        }
+        findViewById<TextView>(R.id.last_timing).apply {
+            text = timingText(prefs.lastTiming)
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        findViewById<View>(R.id.history_off).visibility = if (prefs.historyOn) View.GONE else View.VISIBLE
+        loadHistory()
+    }
+
+    /** The history, grouped by day; `more` adds the older page. */
+    private fun loadHistory(more: Boolean = false) {
+        val list = findViewById<LinearLayout>(R.id.history_list)
+        val items = runCatching { history.list(query, if (more) oldest else null) }.getOrDefault(emptyList())
+        if (!more) list.removeAllViews()
+        var lastDay = if (more) list.tag as? String else null
+        for (item in items) {
+            val day = dayLabel(item.createdAt)
+            if (day != lastDay) {
+                list.addView(TextView(this).apply {
+                    this.text = day
+                    textSize = 12f
+                    typeface = Typeface.create(resources.getFont(R.font.jakarta), Typeface.BOLD)
+                    setTextColor(getColor(R.color.muted))
+                    setPadding(0, dp(14), 0, 0)
+                })
+                lastDay = day
+            }
+            list.addView(entryView(item))
+        }
+        list.tag = lastDay
+        if (items.isNotEmpty()) oldest = items.last().createdAt
+        findViewById<View>(R.id.history_more).visibility = if (items.size == History.PAGE) View.VISIBLE else View.GONE
+        val empty = !more && items.isEmpty()
+        findViewById<TextView>(R.id.history_empty).apply {
+            visibility = if (empty) View.VISIBLE else View.GONE
+            setText(if (query.isNotBlank()) R.string.history_no_match else R.string.recent_empty)
+        }
+    }
+
+    private fun entryView(item: History.Item): View {
+        val v = layoutInflater.inflate(R.layout.history_entry, findViewById(R.id.history_list), false)
+        val text = v.findViewById<TextView>(R.id.text)
+        val note = v.findViewById<TextView>(R.id.note)
+        val editBox = v.findViewById<View>(R.id.edit_box)
+        val edit = v.findViewById<EditText>(R.id.edit)
+        val actions = v.findViewById<View>(R.id.actions)
+        var current = item.text
+
+        val meta = buildList {
+            add(DateFormat.getTimeFormat(this@SettingsActivity).format(item.createdAt))
+            val category = categoryLabel(item.category)
+            add(category)
+            appLabel(item.app)?.takeIf { !it.equals(category, ignoreCase = true) }?.let { add(it) }
+            add(getString(R.string.words, item.words))
+            item.language?.let { add(it.uppercase()) }
+        }
+        v.findViewById<TextView>(R.id.meta).text = meta.joinToString("   ")
+        text.text = current
+
+        fun flash(message: String) {
+            note.text = message
+            note.visibility = View.VISIBLE
+            note.postDelayed({ note.visibility = View.GONE }, 1600)
+        }
+
+        fun editing(on: Boolean) {
+            editBox.visibility = if (on) View.VISIBLE else View.GONE
+            text.visibility = if (on) View.GONE else View.VISIBLE
+            actions.visibility = if (on) View.GONE else View.VISIBLE
+        }
+
+        v.findViewById<View>(R.id.copy).setOnClickListener {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Speaking To Me", current))
+            flash(getString(R.string.copied_short))
+        }
+        v.findViewById<View>(R.id.modify).setOnClickListener {
+            edit.setText(current)
+            editing(true)
+            edit.requestFocus()
+        }
+        v.findViewById<View>(R.id.cancel).setOnClickListener { editing(false) }
+        v.findViewById<View>(R.id.save).setOnClickListener {
+            val new = edit.text.toString().trim()
+            val added = runCatching { history.update(item.id, new) }.getOrDefault(emptyList())
+            current = new
+            text.text = new
+            editing(false)
+            showSuggestions(v, added.filter { w -> !inDictionary(w) })
+        }
+        v.findViewById<View>(R.id.delete).setOnClickListener {
+            runCatching { history.delete(item.id) }
+            (v.parent as? LinearLayout)?.removeView(v)
+        }
+        return v
+    }
+
+    /** After an edit, the new words, to add to the dictionary in one tap. */
+    private fun showSuggestions(entry: View, words: List<String>) {
+        val box = entry.findViewById<View>(R.id.suggest_box)
+        val row = entry.findViewById<LinearLayout>(R.id.suggest)
+        row.removeAllViews()
+        if (words.isEmpty()) {
+            box.visibility = View.GONE
+            return
+        }
+        row.addView(TextView(this).apply {
+            setText(R.string.suggest_words)
+            textSize = 12.5f
+            setTextColor(getColor(R.color.muted))
+            setPadding(0, 0, dp(8), 0)
+        })
+        for (w in words) {
+            row.addView(TextView(this).apply {
+                text = "+ $w"
+                textSize = 12.5f
+                setTextColor(getColor(R.color.accent))
+                setBackgroundResource(R.drawable.chip_bg)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    addToDictionary(w)
+                    row.removeView(this)
+                    Toast.makeText(this@SettingsActivity, getString(R.string.dict_word_added, w), Toast.LENGTH_SHORT).show()
+                    if (row.childCount <= 1) box.visibility = View.GONE
+                }
+            })
+        }
+        box.visibility = View.VISIBLE
+    }
+
+    private fun inDictionary(word: String) =
+        prefs.dictionary.lines().any { line -> line.split("->").any { it.trim().equals(word, ignoreCase = true) } }
+
+    private fun addToDictionary(word: String) {
+        val field = findViewById<EditText>(R.id.dictionary)
+        val now = field.text.toString().trimEnd()
+        val updated = if (now.isEmpty()) word else "$now\n$word"
+        field.setText(updated)
+        prefs.dictionary = updated
+    }
+
+    private fun dayLabel(ms: Long): String {
+        val day = Calendar.getInstance().apply { timeInMillis = ms }
+        val today = Calendar.getInstance()
+        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        fun same(a: Calendar, b: Calendar) = a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+        return when {
+            same(day, today) -> getString(R.string.today)
+            same(day, yesterday) -> getString(R.string.yesterday)
+            else -> DateFormat.format("EEEE d MMMM yyyy", ms).toString().replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private fun categoryLabel(category: String) = getString(
+        when (category) {
+            "email" -> R.string.cat_email
+            "messaging" -> R.string.cat_messaging
+            "ai" -> R.string.cat_ai
+            "document" -> R.string.cat_document
+            else -> R.string.cat_other
+        },
+    )
+
+    private val labels = mutableMapOf<String, String?>()
+
+    /** The name of the app a text was written in, when Android lets us know it. */
+    private fun appLabel(pkg: String): String? = labels.getOrPut(pkg) {
+        if (pkg.isEmpty() || pkg == packageName) null
+        else runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }
+            .getOrElse { pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() } }
+    }
+
+    // --- Settings ---------------------------------------------------------------
+
+    private fun setUpSettings() {
+        findViewById<View>(R.id.mic_allow).setOnClickListener {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        }
+        findViewById<View>(R.id.bubble_enable).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<View>(R.id.app_info).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        findViewById<View>(R.id.ime_enable).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        findViewById<View>(R.id.ime_pick).setOnClickListener {
+            getSystemService(InputMethodManager::class.java).showInputMethodPicker()
+        }
+
+        val keys = prefs.keys
+        mistral = findViewById<EditText>(R.id.key_mistral).apply { setText(keys.mistral) }
+        gemini = findViewById<EditText>(R.id.key_gemini).apply { setText(keys.gemini) }
+        // A key is checked when pasted or typed, as the Azure ones are.
+        watchKey("mistral", mistral, findViewById(R.id.mistral_state))
+        watchKey("gemini", gemini, findViewById(R.id.gemini_state))
+
+        azure = findViewById(R.id.key_azure)
+        azureStatus = findViewById(R.id.azure_status)
+        azureList = findViewById(R.id.azure_list)
+        azureKeys = keys.azure
+        showAzureKeys()
+        findViewById<View>(R.id.azure_add).setOnClickListener { addAzureKey() }
+        azure.setOnEditorActionListener { _, _, _ -> addAzureKey(); true }
+
+        spinner(R.id.language, R.array.languages, Prefs.LANGUAGES, prefs.language) { prefs.language = it }
+        spinner(R.id.style, R.array.styles, Prefs.STYLES, prefs.style) { prefs.style = it }
+        spinner(R.id.level, R.array.levels, Prefs.LEVELS, prefs.level) { prefs.level = it }
+        check(R.id.voice_commands, prefs.voiceCommands) { prefs.voiceCommands = it }
+        check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
+        check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
+        check(R.id.history_on, prefs.historyOn) {
+            prefs.historyOn = it
+            refreshHome()
+        }
+        findViewById<View>(R.id.history_clear).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setMessage(R.string.history_clear_confirm)
+                .setPositiveButton(R.string.history_clear_yes) { _, _ ->
+                    runCatching { history.clear() }
+                    Toast.makeText(this, R.string.history_cleared, Toast.LENGTH_SHORT).show()
+                    refreshHome()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+        }
     }
 
     private fun refreshSetup() {
-        findViewById<TextView>(R.id.last_timing).text = timingText(prefs.lastTiming)
-        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        findViewById<TextView>(R.id.mic_state).text = if (mic) "✓ " + getString(R.string.mic_ok) else ""
+        val mic = hasMic()
+        findViewById<TextView>(R.id.mic_state).apply {
+            setText(R.string.mic_ok)
+            visibility = if (mic) View.VISIBLE else View.GONE
+        }
         findViewById<View>(R.id.mic_allow).visibility = if (mic) View.GONE else View.VISIBLE
-        val enabled = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
-        findViewById<TextView>(R.id.ime_state).text = if (enabled) "✓ " + getString(R.string.ime_ok) else ""
-        findViewById<View>(R.id.ime_enable).visibility = if (enabled) View.GONE else View.VISIBLE
         val bubble = BubbleService.isEnabled(this)
-        findViewById<TextView>(R.id.bubble_state).text = if (bubble) "✓ " + getString(R.string.bubble_on) else ""
+        findViewById<TextView>(R.id.bubble_state).apply {
+            text = "✓ " + getString(R.string.bubble_on)
+            visibility = if (bubble) View.VISIBLE else View.GONE
+        }
         findViewById<View>(R.id.bubble_setup).visibility = if (bubble) View.GONE else View.VISIBLE
+        val ime = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
+        findViewById<TextView>(R.id.ime_state).apply {
+            text = "✓ " + getString(R.string.ime_ok)
+            visibility = if (ime) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.ime_enable).visibility = if (ime) View.GONE else View.VISIBLE
     }
 
+    private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     private fun save() {
-        prefs.keys = Keys(mistral.text.toString().trim(), gemini.text.toString().trim(), azureKeys)
+        prefs.keys = Keys(cleanKey(mistral.text.toString()), cleanKey(gemini.text.toString()), azureKeys)
         prefs.dictionary = findViewById<EditText>(R.id.dictionary).text.toString()
         prefs.instructions = findViewById<EditText>(R.id.instructions).text.toString()
     }
 
+    /** Checks a Mistral or Gemini key once the user stops typing, and says whether it is accepted. */
+    private fun watchKey(provider: String, field: EditText, state: TextView) {
+        var job: Job? = null
+        field.doAfterTextChanged {
+            job?.cancel()
+            val key = cleanKey(field.text.toString())
+            if (key.isEmpty() || checked[provider] == key) {
+                if (key.isEmpty()) state.text = ""
+                return@doAfterTextChanged
+            }
+            job = scope.launch {
+                delay(700)
+                state.setTextColor(getColor(R.color.muted))
+                state.setText(R.string.key_checking)
+                try {
+                    checkKey(provider, key)
+                    checked[provider] = key
+                    state.setTextColor(getColor(R.color.accent))
+                    state.setText(R.string.key_ok)
+                    save()
+                } catch (e: DictationException.Failed) {
+                    state.setTextColor(getColor(R.color.error))
+                    state.text = when (e.code) {
+                        "E:bad_key" -> getString(R.string.e_bad_key)
+                        "E:network", "E:timeout" -> getString(R.string.e_network)
+                        else -> getString(R.string.e_other) + " (${e.code.removePrefix("E:")})"
+                    }
+                }
+            }
+        }
+    }
+
     /** An Azure key works in one region only: find it, as on Windows, then keep one key per region. */
     private fun addAzureKey() {
-        val key = azure.text.toString().trim()
+        val key = cleanKey(azure.text.toString())
         if (key.isEmpty()) return
         azureStatus.setTextColor(getColor(R.color.muted))
         azureStatus.text = getString(R.string.azure_searching)
@@ -151,6 +490,7 @@ class SettingsActivity : Activity() {
                 val region = findAzureRegion(key)
                 azureKeys = azureKeys.filter { it.region != region } + AzureKey(region, key)
                 azure.setText("")
+                azureStatus.setTextColor(getColor(R.color.accent))
                 azureStatus.text = getString(R.string.azure_added, region)
                 showAzureKeys()
                 save()
@@ -168,24 +508,34 @@ class SettingsActivity : Activity() {
     private fun showAzureKeys() {
         azureList.removeAllViews()
         for (k in azureKeys) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.entry_bg)
+                setPadding(dp(12), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            }
             row.addView(TextView(this).apply {
                 text = getString(R.string.azure_region, k.region) + "   ••••" + k.key.takeLast(4)
+                textSize = 14f
+                setTextColor(getColor(R.color.fg))
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Button(this).apply {
-                text = getString(R.string.azure_remove)
+            row.addView(TextView(this, null, 0, R.style.Btn_Ghost).apply {
+                setText(R.string.azure_remove)
+                setTextColor(getColor(R.color.danger))
                 setOnClickListener {
                     azureKeys = azureKeys.filter { it.region != k.region }
                     showAzureKeys()
                     save()
                 }
-            })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
             azureList.addView(row)
         }
     }
 
-    private fun spinner(id: Int, values: List<String>, current: String, set: (String) -> Unit) {
+    private fun spinner(id: Int, labels: Int, values: List<String>, current: String, set: (String) -> Unit) {
         findViewById<Spinner>(id).apply {
+            adapter = ArrayAdapter.createFromResource(this@SettingsActivity, labels, R.layout.spinner_item)
             setSelection(values.indexOf(current).coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, rowId: Long) = set(values[position])
@@ -194,11 +544,13 @@ class SettingsActivity : Activity() {
         }
     }
 
-    @Suppress("UseSwitchCompatOrMaterialCode")
-    private fun switch(id: Int, current: Boolean, set: (Boolean) -> Unit) {
-        findViewById<Switch>(id).apply {
+    private fun check(id: Int, current: Boolean, set: (Boolean) -> Unit) {
+        findViewById<CheckBox>(id).apply {
             isChecked = current
-            setOnCheckedChangeListener { _, checked -> set(checked) }
+            buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
+            setOnCheckedChangeListener { _, on -> set(on) }
         }
     }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

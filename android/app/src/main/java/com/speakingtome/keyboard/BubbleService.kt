@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
@@ -65,6 +66,8 @@ class BubbleService : AccessibilityService() {
     private lateinit var bubble: FrameLayout
     private lateinit var mic: ImageView
     private lateinit var level: View
+    private lateinit var redo: TextView
+    private var panel: View? = null
     private lateinit var params: WindowManager.LayoutParams
     private var shown = false
 
@@ -90,6 +93,7 @@ class BubbleService : AccessibilityService() {
     override fun onDestroy() {
         recorder.cancel()
         audioFocus.abandon()
+        closePanel()
         if (shown) runCatching { wm.removeView(bubble) }
         scope.cancel()
         engine.close()
@@ -102,20 +106,37 @@ class BubbleService : AccessibilityService() {
     private fun createBubble() {
         val size = dp(64)
         val micSize = dp(52)
+        // As on Windows: dark glass, teal microphone drawn with lines, a red ring while listening.
         level = View(this).apply {
-            setBackgroundResource(R.drawable.level_ring)
+            setBackgroundResource(R.drawable.bubble_ring)
             visibility = View.INVISIBLE
         }
         mic = ImageView(this).apply {
-            setBackgroundResource(R.drawable.mic_bg)
-            setImageResource(R.drawable.ic_mic)
+            setBackgroundResource(R.drawable.bubble_bg)
+            setImageResource(R.drawable.ic_mic_line)
+            imageTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()),
+                intArrayOf(getColor(R.color.bubble_rec_icon), getColor(R.color.bubble_icon)),
+            )
             scaleType = ImageView.ScaleType.CENTER
-            elevation = dp(4).toFloat()
+            elevation = dp(6).toFloat()
             contentDescription = getString(R.string.bubble_label)
+        }
+        // "Write again": the last dictations, to put back at the cursor.
+        redo = TextView(this).apply {
+            text = "↺"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundResource(R.drawable.bubble_chip)
+            elevation = dp(7).toFloat()
+            contentDescription = getString(R.string.recent_title)
+            setOnClickListener { togglePanel() }
         }
         bubble = FrameLayout(this).apply {
             addView(level, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
             addView(mic, FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER))
+            addView(redo, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.START))
             setOnTouchListener { _, e -> onTouch(e); true }
         }
         params = WindowManager.LayoutParams(
@@ -130,7 +151,18 @@ class BubbleService : AccessibilityService() {
             y = prefs.bubbleY.takeIf { it >= 0 } ?: (screen.heightPixels * 0.35).toInt()
             x = if (prefs.bubbleSide == 0) 0 else screen.widthPixels - dp(76)
         }
+        placeRedo()
     }
+
+    /** The ↺ chip sits on the side of the bubble facing the screen. */
+    private fun placeRedo() {
+        val right = prefs.bubbleSide != 0
+        (redo.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or (if (right) Gravity.START else Gravity.END)
+        redo.requestLayout()
+        redo.visibility = if (phase == Phase.IDLE && hasHistory()) View.VISIBLE else View.GONE
+    }
+
+    private fun hasHistory() = prefs.historyOn && runCatching { History.get(this).list(limit = 1).isNotEmpty() }.getOrDefault(false)
 
     /** Shown while an editable field has the focus, and always during a dictation. */
     private fun updateVisibility() {
@@ -139,6 +171,7 @@ class BubbleService : AccessibilityService() {
         if (want && !shown) {
             runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
         } else if (!want && shown) {
+            closePanel()
             runCatching { wm.removeView(bubble) }
             shown = false
         }
@@ -171,6 +204,7 @@ class BubbleService : AccessibilityService() {
                 val dy = e.rawY - downY
                 if (!dragging && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
                     dragging = true
+                    closePanel()
                     if (phase == Phase.RECORDING && !handsFree) cancelDictation()
                 }
                 if (dragging) {
@@ -204,6 +238,7 @@ class BubbleService : AccessibilityService() {
         if (shown) wm.updateViewLayout(bubble, params)
         prefs.bubbleSide = if (right) 1 else 0
         prefs.bubbleY = params.y
+        placeRedo()
     }
 
     // --- Dictation ------------------------------------------------------------
@@ -220,6 +255,8 @@ class BubbleService : AccessibilityService() {
             return
         }
         phase = Phase.RECORDING
+        closePanel()
+        redo.visibility = View.GONE
         mic.isActivated = true
         level.visibility = View.VISIBLE
         val keys = prefs.keys
@@ -227,7 +264,7 @@ class BubbleService : AccessibilityService() {
         val started = SystemClock.uptimeMillis()
         meter = scope.launch {
             while (isActive && phase == Phase.RECORDING) {
-                val s = 0.8f + recorder.level.coerceIn(0f, 1f) * 0.6f
+                val s = 0.85f + minOf(0.35f, kotlin.math.sqrt(recorder.level.coerceIn(0f, 1f)) * 0.6f)
                 level.animate().scaleX(s).scaleY(s).setDuration(60).start()
                 if (SystemClock.uptimeMillis() - started > MAX_RECORDING_MS) {
                     finish()
@@ -247,7 +284,8 @@ class BubbleService : AccessibilityService() {
         phase = Phase.PROCESSING
         mic.isActivated = false
         level.visibility = View.INVISIBLE
-        mic.animate().alpha(0.5f).setDuration(150).start()
+        // Busy, as on Windows: the microphone turns.
+        mic.animate().rotationBy(360f * 60).setDuration(60_000).setInterpolator(android.view.animation.LinearInterpolator()).start()
 
         val node = focusedField()
         val pkg = node?.packageName?.toString().orEmpty()
@@ -259,6 +297,7 @@ class BubbleService : AccessibilityService() {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
                 insert(node, r.text)
                 prefs.saveTiming(r, releasedAt)
+                remember(prefs, r, pkg, config.category)
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "bubble dictation failed: ${e.code}: ${e.detail}") // Never the text.
                 toast(dictationError(e.code))
@@ -284,9 +323,101 @@ class BubbleService : AccessibilityService() {
     private fun showIdle() {
         phase = Phase.IDLE
         mic.isActivated = false
-        mic.animate().alpha(1f).setDuration(150).start()
+        mic.animate().cancel()
+        mic.rotation = 0f
         level.visibility = View.INVISIBLE
+        placeRedo()
         updateVisibility()
+    }
+
+    // --- Write again ----------------------------------------------------------
+
+    private fun togglePanel() {
+        if (panel != null) closePanel() else openPanel()
+    }
+
+    /** The last dictations, beside the bubble; one tap writes it again at the cursor. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun openPanel() {
+        val items = runCatching { History.get(this).list(limit = 5) }.getOrDefault(emptyList())
+        if (items.isEmpty()) return
+        val font = resources.getFont(R.font.jakarta)
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.panel_bg)
+            setPadding(dp(6), dp(8), dp(6), dp(6))
+            elevation = dp(8).toFloat()
+        }
+        box.addView(TextView(this).apply {
+            setText(R.string.recent_title)
+            typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.BOLD)
+            textSize = 12f
+            setTextColor(0xFF94A3B8.toInt())
+            setPadding(dp(10), dp(2), dp(10), dp(6))
+        })
+        for (item in items) {
+            box.addView(TextView(this).apply {
+                text = item.text
+                typeface = font
+                textSize = 14f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(0xFFF1F5F9.toInt())
+                setBackgroundResource(R.drawable.btn_ghost)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    closePanel()
+                    writeAgain(item.text)
+                }
+            })
+        }
+        box.addView(TextView(this).apply {
+            setText(R.string.recent_all)
+            typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.BOLD)
+            textSize = 13f
+            setTextColor(getColor(R.color.bubble_icon))
+            setBackgroundResource(R.drawable.btn_ghost)
+            setPadding(dp(10), dp(8), dp(10), dp(6))
+            setOnClickListener {
+                closePanel()
+                startActivity(android.content.Intent(this@BubbleService, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        })
+        // A tap anywhere else closes it.
+        box.setOnTouchListener { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) closePanel()
+            false
+        }
+        val screen = resources.displayMetrics
+        val width = minOf(dp(300), screen.widthPixels - dp(90))
+        val p = WindowManager.LayoutParams(
+            width, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (prefs.bubbleSide == 0) params.x + params.width else params.x - width
+            y = (params.y - dp(40)).coerceIn(dp(24), maxOf(dp(24), screen.heightPixels - dp(420)))
+        }
+        runCatching { wm.addView(box, p) }.onSuccess { panel = box }
+    }
+
+    private fun closePanel() {
+        panel?.let { runCatching { wm.removeView(it) } }
+        panel = null
+    }
+
+    /** A past dictation, at the cursor of the focused field, with a space before it if needed. */
+    private fun writeAgain(text: String) {
+        val node = focusedField()
+        val before = node?.takeIf { !it.isPassword }?.let { n ->
+            val t = textOf(n)
+            val (s, _) = selection(n, t)
+            t.substring(0, s)
+        }.orEmpty()
+        val spaced = if (before.isNotEmpty() && !before.last().isWhitespace() && text.firstOrNull()?.isLetterOrDigit() == true) " $text" else text
+        insert(node, spaced)
     }
 
     // --- The field --------------------------------------------------------------

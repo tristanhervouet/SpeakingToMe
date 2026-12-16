@@ -234,10 +234,12 @@ class VoiceKeyboardService : InputMethodService() {
                 if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
                     currentInputConnection?.commitText(r.text, 1)
                     prefs.saveTiming(r, releasedAt)
+                    remember(prefs, r, pkg, config.category)
                     done()
                 } else {
                     getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("Speaking To Me", r.text))
+                    remember(prefs, r, pkg, config.category)
                     showError(getString(R.string.field_changed))
                 }
             } catch (e: DictationException.Failed) {

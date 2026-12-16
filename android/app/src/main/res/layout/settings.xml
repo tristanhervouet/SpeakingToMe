@@ -1,66 +1,198 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The app, after the Windows one: three pages (home, dictionary, settings) of glass cards over the halos. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/frame"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <TextView style="@style/Section" android:layout_marginTop="0dp" android:text="@string/setup" />
-        <TextView android:id="@+id/mic_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" />
-        <Button android:id="@+id/mic_allow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/mic_allow" />
-        <TextView android:id="@+id/ime_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="15sp" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-            <Button android:id="@+id/ime_enable" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/ime_enable" />
-            <Button android:id="@+id/ime_pick" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/ime_pick" />
+        <!-- Brand, as at the top of the Windows sidebar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="20dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="10dp">
+            <ImageView
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_launcher" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="@string/app_name"
+                android:textColor="@color/fg"
+                android:textSize="17sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView style="@style/Section" android:text="@string/bubble" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/bubble_note" android:textSize="14sp" />
-        <TextView android:id="@+id/bubble_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="15sp" />
-        <LinearLayout android:id="@+id/bubble_setup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                <Button android:id="@+id/bubble_enable" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/bubble_enable" />
-                <Button android:id="@+id/app_info" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/app_info" />
-            </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/bubble_restricted" android:textSize="13sp" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- Home -->
+            <ScrollView android:id="@+id/page_home" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingHorizontal="14dp" android:paddingBottom="12dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+
+                    <LinearLayout style="@style/Card" android:orientation="horizontal">
+                        <FrameLayout android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/icon_box">
+                            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:importantForAccessibility="no" android:src="@drawable/ic_mic_line" android:tint="@color/accent" />
+                        </FrameLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:id="@+id/ready_title" style="@style/H1" android:text="@string/ready_title" />
+                            <TextView android:id="@+id/ready_text" style="@style/Body" android:layout_marginTop="4dp" />
+                            <TextView android:id="@+id/ready_hint" style="@style/Hint" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="12dp" android:baselineAligned="false" android:orientation="horizontal">
+                        <LinearLayout style="@style/Card" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginBottom="0dp" android:layout_marginEnd="8dp" android:layout_weight="1" android:padding="14dp">
+                            <TextView android:id="@+id/stat_week" style="@style/H1" android:textSize="22sp" android:text="0" />
+                            <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/stat_week" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/Card" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginBottom="0dp" android:layout_marginEnd="8dp" android:layout_weight="1" android:padding="14dp">
+                            <TextView android:id="@+id/stat_wpm" style="@style/H1" android:textSize="22sp" android:text="0" />
+                            <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/stat_wpm" />
+                        </LinearLayout>
+                        <LinearLayout style="@style/Card" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginBottom="0dp" android:layout_weight="1" android:padding="14dp">
+                            <TextView android:id="@+id/stat_streak" style="@style/H1" android:textSize="22sp" android:text="0" />
+                            <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/stat_streak" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/try_it" />
+                        <EditText android:id="@+id/try_field" style="@style/Field" android:gravity="top" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" />
+                        <TextView android:id="@+id/last_timing" style="@style/Hint" android:layout_marginTop="8dp" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                            <TextView style="@style/H2" android:layout_width="0dp" android:layout_marginBottom="0dp" android:layout_weight="1" android:text="@string/history_title" />
+                            <EditText android:id="@+id/history_search" style="@style/Field" android:layout_width="150dp" android:minHeight="38dp" android:paddingVertical="6dp" android:hint="@string/history_search" android:imeOptions="actionSearch" android:inputType="text" android:maxLines="1" android:textSize="14sp" />
+                        </LinearLayout>
+                        <TextView android:id="@+id/history_off" style="@style/Hint" android:layout_marginTop="8dp" android:text="@string/history_off" android:visibility="gone" />
+                        <TextView android:id="@+id/history_empty" style="@style/Hint" android:layout_marginTop="10dp" />
+                        <LinearLayout android:id="@+id/history_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                        <TextView android:id="@+id/history_more" style="@style/Btn.Ghost" android:text="@string/history_more" android:textColor="@color/accent" android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- Dictionary -->
+            <ScrollView android:id="@+id/page_dictionary" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingHorizontal="14dp" android:paddingBottom="12dp" android:visibility="gone">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H1" android:text="@string/dictionary" />
+                        <TextView style="@style/Body" android:layout_marginTop="6dp" android:textColor="@color/muted" android:text="@string/dict_intro" />
+                        <EditText android:id="@+id/dictionary" style="@style/Field" android:layout_marginTop="12dp" android:gravity="top" android:hint="@string/dictionary_hint" android:inputType="textMultiLine|textNoSuggestions" android:minLines="8" android:fontFamily="monospace" android:textSize="14sp" />
+                        <TextView style="@style/Hint" android:text="@string/dictionary_note" />
+                    </LinearLayout>
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H1" android:text="@string/instructions" />
+                        <TextView style="@style/Body" android:layout_marginTop="6dp" android:textColor="@color/muted" android:text="@string/instructions_note" />
+                        <EditText android:id="@+id/instructions" style="@style/Field" android:layout_marginTop="12dp" android:gravity="top" android:hint="@string/instructions_hint" android:inputType="textMultiLine|textCapSentences" android:maxLength="600" android:minLines="3" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- Settings -->
+            <ScrollView android:id="@+id/page_settings" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingHorizontal="14dp" android:paddingBottom="12dp" android:visibility="gone">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/setup" />
+                        <TextView android:id="@+id/mic_state" style="@style/Body" />
+                        <TextView android:id="@+id/mic_allow" style="@style/Btn.Primary" android:text="@string/mic_allow" />
+
+                        <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/bubble" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/bubble_note" />
+                        <TextView android:id="@+id/bubble_state" style="@style/Body" android:layout_marginTop="8dp" />
+                        <LinearLayout android:id="@+id/bubble_setup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                                <TextView android:id="@+id/bubble_enable" style="@style/Btn.Primary" android:text="@string/bubble_enable" />
+                                <TextView android:id="@+id/app_info" style="@style/Btn.Secondary" android:text="@string/app_info" />
+                            </LinearLayout>
+                            <TextView style="@style/Hint" android:text="@string/bubble_restricted" />
+                        </LinearLayout>
+
+                        <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/keyboard" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/keyboard_note" />
+                        <TextView android:id="@+id/ime_state" style="@style/Body" android:layout_marginTop="8dp" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                            <TextView android:id="@+id/ime_enable" style="@style/Btn.Secondary" android:text="@string/ime_enable" />
+                            <TextView android:id="@+id/ime_pick" style="@style/Btn.Secondary" android:text="@string/ime_pick" />
+                        </LinearLayout>
+                        <CheckBox android:id="@+id/auto_return" style="@style/Check" android:text="@string/auto_return" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/keys" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/keys_note" />
+
+                        <TextView style="@style/Label" android:text="@string/key_mistral" />
+                        <EditText android:id="@+id/key_mistral" style="@style/Field" android:inputType="textPassword" android:imeOptions="actionDone" android:hint="@string/key_paste" />
+                        <TextView android:id="@+id/mistral_state" style="@style/Hint" />
+
+                        <TextView style="@style/Label" android:text="@string/key_gemini" />
+                        <EditText android:id="@+id/key_gemini" style="@style/Field" android:inputType="textPassword" android:imeOptions="actionDone" android:hint="@string/key_paste" />
+                        <TextView android:id="@+id/gemini_state" style="@style/Hint" />
+
+                        <TextView style="@style/Label" android:text="@string/azure_title" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/azure_note" />
+                        <LinearLayout android:id="@+id/azure_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                        <EditText android:id="@+id/key_azure" style="@style/Field" android:layout_marginTop="8dp" android:hint="@string/key_azure" android:inputType="textPassword" android:imeOptions="actionDone" />
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                            <TextView android:id="@+id/azure_add" style="@style/Btn.Secondary" android:text="@string/azure_add" />
+                            <TextView android:id="@+id/azure_status" style="@style/Hint" android:layout_width="0dp" android:layout_marginTop="8dp" android:layout_weight="1" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/dictation" />
+                        <TextView style="@style/Label" android:layout_marginTop="4dp" android:text="@string/language" />
+                        <Spinner android:id="@+id/language" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
+                        <TextView style="@style/Label" android:text="@string/style" />
+                        <Spinner android:id="@+id/style" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
+                        <TextView style="@style/Label" android:text="@string/level" />
+                        <Spinner android:id="@+id/level" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
+                        <CheckBox android:id="@+id/voice_commands" style="@style/Check" android:layout_marginTop="14dp" android:text="@string/voice_commands" />
+                        <CheckBox android:id="@+id/use_field" style="@style/Check" android:text="@string/use_field" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/history_title" />
+                        <CheckBox android:id="@+id/history_on" style="@style/Check" android:layout_marginTop="0dp" android:text="@string/history_keep" />
+                        <TextView style="@style/Hint" android:text="@string/history_note" />
+                        <TextView android:id="@+id/history_clear" style="@style/Btn.Secondary" android:text="@string/history_clear" android:textColor="@color/danger" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+
+        <!-- Navigation: the Windows sidebar, at the bottom -->
+        <LinearLayout
+            android:id="@+id/nav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/card_bg"
+            android:orientation="horizontal"
+            android:padding="2dp">
+            <TextView android:id="@+id/nav_home" style="@style/NavItem" android:text="@string/nav_home" />
+            <TextView android:id="@+id/nav_dictionary" style="@style/NavItem" android:text="@string/nav_dictionary" />
+            <TextView android:id="@+id/nav_settings" style="@style/NavItem" android:text="@string/nav_settings" />
         </LinearLayout>
-
-        <TextView style="@style/Section" android:text="@string/try_it" />
-        <EditText android:id="@+id/try_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" android:gravity="top" />
-        <TextView android:id="@+id/last_timing" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" />
-
-        <TextView style="@style/Section" android:text="@string/keys" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/keys_note" android:textSize="13sp" />
-        <EditText android:id="@+id/key_mistral" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_mistral" android:inputType="textPassword" android:importantForAutofill="no" />
-        <EditText android:id="@+id/key_gemini" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_gemini" android:inputType="textPassword" android:importantForAutofill="no" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/azure_title" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/azure_note" android:textSize="13sp" />
-        <LinearLayout android:id="@+id/azure_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
-        <EditText android:id="@+id/key_azure" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_azure" android:inputType="textPassword" android:imeOptions="actionDone" android:importantForAutofill="no" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-            <Button android:id="@+id/azure_add" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/azure_add" />
-            <TextView android:id="@+id/azure_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" />
-        </LinearLayout>
-
-        <TextView style="@style/Section" android:text="@string/dictation" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/language" />
-        <Spinner android:id="@+id/language" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/languages" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/style" />
-        <Spinner android:id="@+id/style" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/styles" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/level" />
-        <Spinner android:id="@+id/level" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/levels" />
-        <Switch android:id="@+id/voice_commands" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/voice_commands" />
-        <Switch android:id="@+id/use_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/use_field" />
-        <Switch android:id="@+id/auto_return" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/auto_return" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/instructions" />
-        <EditText android:id="@+id/instructions" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/instructions_hint" android:inputType="textMultiLine|textCapSentences" android:maxLength="600" />
-
-        <TextView style="@style/Section" android:text="@string/dictionary" />
-        <EditText android:id="@+id/dictionary" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="top" android:hint="@string/dictionary_hint" android:inputType="textMultiLine|textNoSuggestions" android:minLines="4" />
     </LinearLayout>
-</ScrollView>
+</FrameLayout>

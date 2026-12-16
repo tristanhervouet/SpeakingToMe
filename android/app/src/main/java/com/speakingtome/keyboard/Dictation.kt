@@ -78,3 +78,10 @@ fun Context.timingText(saved: String): String {
     fun s(ms: String) = String.format(java.util.Locale.getDefault(), "%.1f", (ms.toLongOrNull() ?: 0) / 1000.0)
     return getString(R.string.last_timing, s(parts[0]), s(parts[1]), s(parts[2]), s(parts[3]), parts[4])
 }
+
+/** Keeps a dictation that reached a field: in the history if it is on, in the statistics always. */
+fun Context.remember(prefs: Prefs, r: Dictation, pkg: String, category: String) {
+    runCatching {
+        History.get(this).add(r.text.trim(), r.raw, pkg, category, r.language, r.audioMs.toLong(), prefs.historyOn)
+    }.onFailure { android.util.Log.w("SpeakingToMe", "history not saved", it) }
+}

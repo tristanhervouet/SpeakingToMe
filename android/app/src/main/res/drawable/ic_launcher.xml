@@ -1,9 +1,18 @@
+<!-- The icon of the Windows app: a waveform on a teal gradient. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp"
-    android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#FF0A5FD6" android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
-    <group android:translateX="12" android:translateY="12">
-        <path android:fillColor="#FFFFFFFF"
-            android:pathData="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z" />
-    </group>
+    android:viewportWidth="512" android:viewportHeight="512">
+    <path android:pathData="M128,16h256a112,112 0,0 1,112 112v256a112,112 0,0 1,-112 112h-256a112,112 0,0 1,-112 -112v-256a112,112 0,0 1,112 -112z">
+        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
+            <gradient android:type="linear" android:startX="16" android:startY="16" android:endX="496" android:endY="496">
+                <item android:offset="0" android:color="#FF14B8A6" />
+                <item android:offset="1" android:color="#FF0F5F73" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#BFFFFFFF" android:pathData="M132,216a18,18 0,0 1,18 18v44a18,18 0,0 1,-36 0v-44a18,18 0,0 1,18 -18z" />
+    <path android:fillColor="#E6FFFFFF" android:pathData="M196,166a18,18 0,0 1,18 18v144a18,18 0,0 1,-36 0v-144a18,18 0,0 1,18 -18z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M256,116a18,18 0,0 1,18 18v244a18,18 0,0 1,-36 0v-244a18,18 0,0 1,18 -18z" />
+    <path android:fillColor="#E6FFFFFF" android:pathData="M316,176a18,18 0,0 1,18 18v124a18,18 0,0 1,-36 0v-124a18,18 0,0 1,18 -18z" />
+    <path android:fillColor="#BFFFFFFF" android:pathData="M380,226a18,18 0,0 1,18 18v24a18,18 0,0 1,-36 0v-24a18,18 0,0 1,18 -18z" />
 </vector>

@@ -112,6 +112,39 @@ pub(crate) fn http_client() -> reqwest::Client {
         .expect("HTTP client")
 }
 
+/// Accepts a key pasted with extras: spaces, quotes, or a whole
+/// `MISTRAL_API_KEY=...` line from a `.env` file.
+pub fn clean_key(raw: &str) -> String {
+    let mut k = raw.trim();
+    if let Some((name, value)) = k.split_once('=') {
+        if !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
+            k = value.trim();
+        }
+    }
+    k.trim_matches(|c| c == '"' || c == '\'' || c == '`').trim().to_string()
+}
+
+/// Checks a Mistral or Gemini key with a cheap authenticated call (the model
+/// list). A refused key is an [`Error::Api`] with its status (401 or 403).
+pub async fn verify_key(provider: &str, key: &str) -> Result<()> {
+    let http = client_builder().timeout(std::time::Duration::from_secs(15)).build()?;
+    let (name, req) = match provider {
+        "mistral" => ("Mistral", http.get("https://api.mistral.ai/v1/models").bearer_auth(key)),
+        "gemini" => (
+            "Gemini",
+            http.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1").header("x-goog-api-key", key),
+        ),
+        _ => return Err(crate::Error::BadResponse("key check", format!("unknown provider {provider}"))),
+    };
+    let resp = req.send().await?;
+    // Gemini answers 400 to a malformed key: a refusal all the same.
+    let status = resp.status().as_u16();
+    if status == 400 {
+        return Err(crate::Error::Api { provider: name, status: 401, body: "key refused".into() });
+    }
+    check(name, resp).await.map(|_| ())
+}
+
 /// Turns a non-success response into an [`Error::Api`] with a short body.
 pub(crate) async fn check(provider: &'static str, resp: reqwest::Response) -> Result<reqwest::Response> {
     let status = resp.status();
