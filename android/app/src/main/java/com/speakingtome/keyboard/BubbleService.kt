@@ -240,6 +240,7 @@ class BubbleService : AccessibilityService() {
 
     private fun finish() {
         if (phase != Phase.RECORDING) return
+        val releasedAt = SystemClock.uptimeMillis()
         val pcm = recorder.stop()
         audioFocus.abandon()
         meter?.cancel()
@@ -256,8 +257,8 @@ class BubbleService : AccessibilityService() {
         job = scope.launch {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
-                Log.i(TAG, "bubble ${r.pipeline}: ${r.audioMs} ms of speech, ${r.totalMs} ms, ${r.text.length} chars")
                 insert(node, r.text)
+                prefs.saveTiming(r, releasedAt)
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "bubble dictation failed: ${e.code}: ${e.detail}") // Never the text.
                 toast(dictationError(e.code))

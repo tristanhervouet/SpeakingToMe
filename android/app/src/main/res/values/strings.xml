@@ -94,4 +94,5 @@
     <string name="app_info">App info</string>
     <string name="copied">No field to write in: the text is in the clipboard</string>
     <string name="need_mic_app">Allow the microphone in Speaking To Me</string>
+    <string name="last_timing">Last dictation: %1$s s of speech · transcription %2$s s · rewrite %3$s s · %4$s s from the release to the text\n%5$s</string>
 </resources>

@@ -212,6 +212,7 @@ class VoiceKeyboardService : InputMethodService() {
 
     private fun finish() {
         if (phase != Phase.RECORDING) return
+        val releasedAt = SystemClock.uptimeMillis()
         val pcm = recorder.stop()
         abandonFocus()
         meter?.cancel()
@@ -229,10 +230,10 @@ class VoiceKeyboardService : InputMethodService() {
         job = scope.launch {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
-                Log.i(TAG, "${r.pipeline}: ${r.audioMs} ms of speech, ${r.totalMs} ms, ${r.text.length} chars")
                 val now = currentInputEditorInfo
                 if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
                     currentInputConnection?.commitText(r.text, 1)
+                    prefs.saveTiming(r, releasedAt)
                     done()
                 } else {
                     getSystemService(ClipboardManager::class.java)

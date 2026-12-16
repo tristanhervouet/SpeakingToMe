@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import com.speakingtome.core.Dictation
 import com.speakingtome.core.DictationConfig
 import com.speakingtome.core.categoryOfPackage
 
@@ -57,4 +58,22 @@ class AudioFocus(context: Context) {
         request?.let { audio.abandonAudioFocusRequest(it) }
         request = null
     }
+}
+
+/**
+ * Keeps how long the last dictation took, from the release of the
+ * microphone to the text in the field, split as the Windows log does.
+ */
+fun Prefs.saveTiming(r: Dictation, releasedAt: Long) {
+    val total = android.os.SystemClock.uptimeMillis() - releasedAt
+    lastTiming = listOf(r.audioMs, r.sttMs, r.rewriteMs, total).joinToString(",") + "," + r.pipeline
+    android.util.Log.i("SpeakingToMe", "${r.pipeline}: ${r.audioMs} ms of speech, stt ${r.sttMs} ms, rewrite ${r.rewriteMs} ms, core ${r.totalMs} ms, $total ms from release to text")
+}
+
+/** The timings kept by `saveTiming`, as a sentence; empty before the first dictation. */
+fun Context.timingText(saved: String): String {
+    val parts = saved.split(",", limit = 5)
+    if (parts.size < 5) return ""
+    fun s(ms: String) = String.format(java.util.Locale.getDefault(), "%.1f", (ms.toLongOrNull() ?: 0) / 1000.0)
+    return getString(R.string.last_timing, s(parts[0]), s(parts[1]), s(parts[2]), s(parts[3]), parts[4])
 }

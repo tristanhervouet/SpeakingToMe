@@ -89,4 +89,5 @@
     <string name="app_info">Infos de l\'appli</string>
     <string name="copied">Aucun champ où écrire : le texte est dans le presse-papiers</string>
     <string name="need_mic_app">Autorise le micro dans Speaking To Me</string>
+    <string name="last_timing">Dernière dictée : %1$s s de parole · transcription %2$s s · réécriture %3$s s · %4$s s entre le relâchement et le texte\n%5$s</string>
 </resources>

@@ -55,6 +55,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("bubble_y", -1)
         set(v) = sp.edit().putInt("bubble_y", v).apply()
 
+    /** Timings of the last dictation, shown in the settings: "audio,stt,rewrite,total,engine". */
+    var lastTiming: String
+        get() = sp.getString("last_timing", "")!!
+        set(v) = sp.edit().putString("last_timing", v).apply()
+
     var dictionary: String
         get() = sp.getString("dictionary", "")!!
         set(v) = sp.edit().putString("dictionary", v).apply()

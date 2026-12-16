@@ -32,6 +32,7 @@
 
         <TextView style="@style/Section" android:text="@string/try_it" />
         <EditText android:id="@+id/try_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" android:gravity="top" />
+        <TextView android:id="@+id/last_timing" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" />
 
         <TextView style="@style/Section" android:text="@string/keys" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/keys_note" android:textSize="13sp" />

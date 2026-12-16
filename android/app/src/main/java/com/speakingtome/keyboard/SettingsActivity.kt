@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
 import com.speakingtome.core.AzureKey
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Keys
@@ -53,6 +54,10 @@ class SettingsActivity : Activity() {
         }
         findViewById<Button>(R.id.ime_enable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        }
+        // A dictation in the field to try: show its timings at once.
+        findViewById<EditText>(R.id.try_field).doAfterTextChanged {
+            findViewById<TextView>(R.id.last_timing).text = timingText(prefs.lastTiming)
         }
         findViewById<Button>(R.id.bubble_enable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -117,6 +122,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshSetup() {
+        findViewById<TextView>(R.id.last_timing).text = timingText(prefs.lastTiming)
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         findViewById<TextView>(R.id.mic_state).text = if (mic) "✓ " + getString(R.string.mic_ok) else ""
         findViewById<View>(R.id.mic_allow).visibility = if (mic) View.GONE else View.VISIBLE

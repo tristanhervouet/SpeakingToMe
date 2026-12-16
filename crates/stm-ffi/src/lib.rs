@@ -98,6 +98,9 @@ pub struct Dictation {
     /// The providers that answered, for the log.
     pub pipeline: String,
     pub audio_ms: u64,
+    /// Time spent by the speech engine, then by the rewrite model.
+    pub stt_ms: u64,
+    pub rewrite_ms: u64,
     pub total_ms: u64,
 }
 
@@ -241,6 +244,8 @@ impl Engine {
                         language: r.language,
                         pipeline: p.name(),
                         audio_ms: clip.duration_ms,
+                        stt_ms: r.stt_ms,
+                        rewrite_ms: r.rewrite_ms,
                         total_ms: start.elapsed().as_millis() as u64,
                     });
                 }
