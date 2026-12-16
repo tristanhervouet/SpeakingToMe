@@ -66,8 +66,9 @@ class AudioFocus(context: Context) {
  */
 fun Prefs.saveTiming(r: Dictation, releasedAt: Long) {
     val total = android.os.SystemClock.uptimeMillis() - releasedAt
-    lastTiming = listOf(r.audioMs, r.sttMs, r.rewriteMs, total).joinToString(",") + "," + r.pipeline
-    android.util.Log.i("SpeakingToMe", "${r.pipeline}: ${r.audioMs} ms of speech, stt ${r.sttMs} ms, rewrite ${r.rewriteMs} ms, core ${r.totalMs} ms, $total ms from release to text")
+    val failed = if (r.failures.isEmpty()) "" else "\n✗ " + r.failures.joinToString("\n✗ ") { it.take(120) }
+    lastTiming = listOf(r.audioMs, r.sttMs, r.rewriteMs, total).joinToString(",") + "," + r.answered + failed
+    android.util.Log.i("SpeakingToMe", "${r.answered}: ${r.audioMs} ms of speech, stt ${r.sttMs} ms, rewrite ${r.rewriteMs} ms, core ${r.totalMs} ms, $total ms from release to text, failures ${r.failures}")
 }
 
 /** The timings kept by `saveTiming`, as a sentence; empty before the first dictation. */

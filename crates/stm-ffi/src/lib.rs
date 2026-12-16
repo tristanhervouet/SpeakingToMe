@@ -102,6 +102,10 @@ pub struct Dictation {
     pub stt_ms: u64,
     pub rewrite_ms: u64,
     pub total_ms: u64,
+    /// The providers that answered, in order ("azure → mistral").
+    pub answered: String,
+    /// Providers that failed before one answered, with the reason.
+    pub failures: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -246,6 +250,8 @@ impl Engine {
                         audio_ms: clip.duration_ms,
                         stt_ms: r.stt_ms,
                         rewrite_ms: r.rewrite_ms,
+                        answered: r.usage.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(" → "),
+                        failures: r.failures,
                         total_ms: start.elapsed().as_millis() as u64,
                     });
                 }
