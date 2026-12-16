@@ -253,13 +253,13 @@ class VoiceKeyboardService : InputMethodService() {
                     showError(getString(R.string.field_changed))
                 }
             } catch (e: DictationException.Failed) {
-                Log.w(TAG, "dictation failed: ${e.code}") // Never the text.
-                showError(errorMessage(e.code))
+                Log.w(TAG, "dictation failed: ${e.code}: ${e.detail}") // Never the text.
+                showError(errorMessage(e.code) + " (${e.code.removePrefix("E:")})")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "dictation failed", e)
-                showError(getString(R.string.e_other))
+                showError(getString(R.string.e_other) + " (${e.javaClass.simpleName})")
             }
         }
     }

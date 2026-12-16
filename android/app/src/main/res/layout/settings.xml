@@ -26,10 +26,13 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/keys_note" android:textSize="13sp" />
         <EditText android:id="@+id/key_mistral" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_mistral" android:inputType="textPassword" android:importantForAutofill="no" />
         <EditText android:id="@+id/key_gemini" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_gemini" android:inputType="textPassword" android:importantForAutofill="no" />
-        <EditText android:id="@+id/key_azure" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_azure" android:inputType="textPassword" android:importantForAutofill="no" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/azure_title" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/azure_note" android:textSize="13sp" />
+        <LinearLayout android:id="@+id/azure_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        <EditText android:id="@+id/key_azure" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_azure" android:inputType="textPassword" android:imeOptions="actionDone" android:importantForAutofill="no" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-            <Button android:id="@+id/azure_find" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/azure_find" />
-            <TextView android:id="@+id/azure_region" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" />
+            <Button android:id="@+id/azure_add" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/azure_add" />
+            <TextView android:id="@+id/azure_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" />
         </LinearLayout>
 
         <TextView style="@style/Section" android:text="@string/dictation" />

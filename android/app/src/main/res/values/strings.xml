@@ -40,8 +40,7 @@
     <string name="keys_note">Stored encrypted with the Android Keystore, on this phone only.</string>
     <string name="key_mistral">Mistral key (Voxtral + Mistral Medium)</string>
     <string name="key_gemini">Gemini key (backup)</string>
-    <string name="key_azure">Azure Speech key (MAI-Transcribe)</string>
-    <string name="azure_find">Find its region</string>
+    <string name="key_azure">Azure Speech key to add</string>
     <string name="azure_region">Region: %1$s</string>
     <string name="azure_searching">Looking for the region…</string>
     <string name="dictation">Dictation</string>
@@ -80,4 +79,9 @@
         <item>Polski</item>
         <item>日本語</item>
     </string-array>
+    <string name="azure_title">MAI-Transcribe (Azure Speech): one key per region</string>
+    <string name="azure_note">The region of each key is found on its own. With two regions, the faster one answers and the other takes over if it fails.</string>
+    <string name="azure_add">Add</string>
+    <string name="azure_remove">Remove</string>
+    <string name="azure_added">Key added (%1$s)</string>
 </resources>

@@ -6,11 +6,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
@@ -20,9 +22,13 @@ import com.speakingtome.core.Keys
 import com.speakingtome.core.findAzureRegion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+
+/** Outlives the settings screen, for a key still being checked when it closes. */
+private val appScope = MainScope()
 
 /** Setup (microphone, keyboard), API keys and dictation settings, with a field to try. */
 class SettingsActivity : Activity() {
@@ -32,10 +38,10 @@ class SettingsActivity : Activity() {
     private lateinit var mistral: EditText
     private lateinit var gemini: EditText
     private lateinit var azure: EditText
-    private lateinit var azureRegion: TextView
-    /** Region found for the Azure key, and the key it was found for. */
-    private var region = ""
-    private var regionKey = ""
+    private lateinit var azureStatus: TextView
+    private lateinit var azureList: LinearLayout
+    /** Azure Speech keys, one per region, as on Windows. */
+    private var azureKeys = listOf<AzureKey>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,12 +61,13 @@ class SettingsActivity : Activity() {
         val keys = prefs.keys
         mistral = findViewById<EditText>(R.id.key_mistral).apply { setText(keys.mistral) }
         gemini = findViewById<EditText>(R.id.key_gemini).apply { setText(keys.gemini) }
-        azure = findViewById<EditText>(R.id.key_azure).apply { setText(keys.azure.firstOrNull()?.key.orEmpty()) }
-        azureRegion = findViewById(R.id.azure_region)
-        region = keys.azure.firstOrNull()?.region.orEmpty()
-        regionKey = keys.azure.firstOrNull()?.key.orEmpty()
-        if (region.isNotEmpty()) azureRegion.text = getString(R.string.azure_region, region)
-        findViewById<Button>(R.id.azure_find).setOnClickListener { findRegion() }
+        azure = findViewById(R.id.key_azure)
+        azureStatus = findViewById(R.id.azure_status)
+        azureList = findViewById(R.id.azure_list)
+        azureKeys = keys.azure
+        showAzureKeys()
+        findViewById<Button>(R.id.azure_add).setOnClickListener { addAzureKey() }
+        azure.setOnEditorActionListener { _, _, _ -> addAzureKey(); true }
 
         spinner(R.id.language, Prefs.LANGUAGES, prefs.language) { prefs.language = it }
         spinner(R.id.style, Prefs.STYLES, prefs.style) { prefs.style = it }
@@ -79,6 +86,17 @@ class SettingsActivity : Activity() {
 
     override fun onPause() {
         save()
+        // A key pasted without "Add": add it anyway, even once the screen is left.
+        val pending = azure.text.toString().trim()
+        if (pending.isNotEmpty() && azureKeys.none { it.key == pending }) {
+            val prefs = prefs
+            appScope.launch {
+                runCatching { findAzureRegion(pending) }.onSuccess { region ->
+                    val k = prefs.keys
+                    prefs.keys = Keys(k.mistral, k.gemini, k.azure.filter { it.region != region } + AzureKey(region, pending))
+                }
+            }
+        }
         super.onPause()
     }
 
@@ -102,37 +120,52 @@ class SettingsActivity : Activity() {
     }
 
     private fun save() {
-        val azureKey = azure.text.toString().trim()
-        // A new key needs its region found again (button "Find its region").
-        if (azureKey != regionKey) region = ""
-        prefs.keys = Keys(
-            mistral.text.toString().trim(),
-            gemini.text.toString().trim(),
-            if (azureKey.isNotEmpty() && region.isNotEmpty()) listOf(AzureKey(region, azureKey)) else emptyList(),
-        )
+        prefs.keys = Keys(mistral.text.toString().trim(), gemini.text.toString().trim(), azureKeys)
         prefs.dictionary = findViewById<EditText>(R.id.dictionary).text.toString()
         prefs.instructions = findViewById<EditText>(R.id.instructions).text.toString()
     }
 
-    /** An Azure key works in one region only: find it, as on Windows. */
-    private fun findRegion() {
+    /** An Azure key works in one region only: find it, as on Windows, then keep one key per region. */
+    private fun addAzureKey() {
         val key = azure.text.toString().trim()
         if (key.isEmpty()) return
-        azureRegion.text = getString(R.string.azure_searching)
+        azureStatus.setTextColor(getColor(R.color.muted))
+        azureStatus.text = getString(R.string.azure_searching)
         scope.launch {
             try {
-                region = findAzureRegion(key)
-                regionKey = key
-                azureRegion.text = getString(R.string.azure_region, region)
+                val region = findAzureRegion(key)
+                azureKeys = azureKeys.filter { it.region != region } + AzureKey(region, key)
+                azure.setText("")
+                azureStatus.text = getString(R.string.azure_added, region)
+                showAzureKeys()
                 save()
             } catch (e: DictationException.Failed) {
-                region = ""
-                azureRegion.text = when (e.code) {
+                azureStatus.setTextColor(getColor(R.color.error))
+                azureStatus.text = when (e.code) {
                     "E:bad_key" -> getString(R.string.e_bad_key)
                     "E:network", "E:timeout" -> getString(R.string.e_network)
-                    else -> getString(R.string.e_other)
+                    else -> getString(R.string.e_other) + " (${e.code})"
                 }
             }
+        }
+    }
+
+    private fun showAzureKeys() {
+        azureList.removeAllViews()
+        for (k in azureKeys) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply {
+                text = getString(R.string.azure_region, k.region) + "   ••••" + k.key.takeLast(4)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Button(this).apply {
+                text = getString(R.string.azure_remove)
+                setOnClickListener {
+                    azureKeys = azureKeys.filter { it.region != k.region }
+                    showAzureKeys()
+                    save()
+                }
+            })
+            azureList.addView(row)
         }
     }
 
