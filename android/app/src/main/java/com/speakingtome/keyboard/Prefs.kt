@@ -1,0 +1,109 @@
+package com.speakingtome.keyboard
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.speakingtome.core.AzureKey
+import com.speakingtome.core.Keys
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Settings (plain shared preferences) and API keys (encrypted with the Keystore). */
+class Prefs(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var language: String
+        get() = sp.getString("language", "auto")!!
+        set(v) = sp.edit().putString("language", v).apply()
+
+    /** Languages offered by the label of the keyboard, in order. */
+    val favoriteLanguages: List<String>
+        get() = listOf("auto", "fr", "en").let { base -> if (language in base) base else base + language }
+
+    var style: String
+        get() = sp.getString("style", "formal")!!
+        set(v) = sp.edit().putString("style", v).apply()
+
+    var level: String
+        get() = sp.getString("level", "clean")!!
+        set(v) = sp.edit().putString("level", v).apply()
+
+    var voiceCommands: Boolean
+        get() = sp.getBoolean("voice_commands", true)
+        set(v) = sp.edit().putBoolean("voice_commands", v).apply()
+
+    var useFieldText: Boolean
+        get() = sp.getBoolean("use_field", false)
+        set(v) = sp.edit().putBoolean("use_field", v).apply()
+
+    var autoReturn: Boolean
+        get() = sp.getBoolean("auto_return", false)
+        set(v) = sp.edit().putBoolean("auto_return", v).apply()
+
+    var dictionary: String
+        get() = sp.getString("dictionary", "")!!
+        set(v) = sp.edit().putString("dictionary", v).apply()
+
+    var instructions: String
+        get() = sp.getString("instructions", "")!!
+        set(v) = sp.edit().putString("instructions", v).apply()
+
+    var keys: Keys
+        get() = sp.getString("keys", null)?.let { runCatching { decodeKeys(decrypt(it)) }.getOrNull() }
+            ?: Keys("", "", emptyList())
+        set(v) = sp.edit().putString("keys", encrypt(encodeKeys(v))).apply()
+
+    private fun encodeKeys(k: Keys): String = JSONObject()
+        .put("mistral", k.mistral)
+        .put("gemini", k.gemini)
+        .put("azure", JSONArray(k.azure.map { JSONObject().put("region", it.region).put("key", it.key) }))
+        .toString()
+
+    private fun decodeKeys(s: String): Keys {
+        val o = JSONObject(s)
+        val azure = o.optJSONArray("azure") ?: JSONArray()
+        return Keys(
+            o.optString("mistral"),
+            o.optString("gemini"),
+            (0 until azure.length()).map { azure.getJSONObject(it).let { a -> AzureKey(a.getString("region"), a.getString("key")) } },
+        )
+    }
+
+    private fun secretKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    private fun encrypt(plain: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secretKey()) }
+        return Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(stored: String): String {
+        val bytes = Base64.decode(stored, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, bytes, 0, 12))
+        return String(c.doFinal(bytes, 12, bytes.size - 12))
+    }
+
+    companion object {
+        private const val ALIAS = "speaking-to-me-keys"
+        val STYLES = listOf("formal", "casual", "very-casual")
+        val LEVELS = listOf("raw", "clean", "rewrite")
+        val LANGUAGES = listOf("auto", "fr", "en", "es", "de", "it", "pt", "nl", "pl", "ja")
+    }
+}

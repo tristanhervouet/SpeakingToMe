@@ -89,8 +89,24 @@ pub(crate) async fn warm_host(http: &reqwest::Client, url: &str) {
     }
 }
 
+/// A client builder that can reach the providers on every platform.
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    // reqwest checks certificates with the platform verifier, which on
+    // Android needs a Java context set up through JNI. The keyboard does not
+    // need the user's own certificates: Mozilla's root store is enough.
+    #[cfg(target_os = "android")]
+    let builder = {
+        let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+        let mut tls = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        builder.tls_backend_preconfigured(tls)
+    };
+    builder
+}
+
 pub(crate) fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    client_builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
         .expect("HTTP client")

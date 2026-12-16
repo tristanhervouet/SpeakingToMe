@@ -1,0 +1,78 @@
+<resources>
+    <string name="subtype_keyboard">Clavier vocal</string>
+    <string name="subtype_voice">Saisie vocale</string>
+
+    <string name="hint_idle">Maintenir pour parler · toucher pour mains libres</string>
+    <string name="listening">J\'écoute…</string>
+    <string name="listening_free">J\'écoute · toucher pour finir</string>
+    <string name="processing">Écriture…</string>
+    <string name="cancelled">Annulé</string>
+    <string name="need_mic">Autorise le micro : touche ici</string>
+    <string name="field_changed">Un autre champ a pris le focus : le texte est dans le presse-papiers</string>
+    <string name="key_switch">Changer de clavier</string>
+    <string name="key_cancel">Annuler</string>
+    <string name="key_backspace">Effacer</string>
+    <string name="key_space">espace</string>
+    <string name="key_enter">Entrée</string>
+
+    <string name="e_no_key">Ajoute une clé API dans Speaking To Me</string>
+    <string name="e_no_engine">Aucun service vocal pour ces clés</string>
+    <string name="e_silence">Rien n\'a été entendu</string>
+    <string name="e_network">Pas de connexion</string>
+    <string name="e_timeout">Le service a mis trop de temps</string>
+    <string name="e_bad_key">Clé API refusée</string>
+    <string name="e_quota">Quota atteint chez le fournisseur</string>
+    <string name="e_service">Le service vocal est indisponible</string>
+    <string name="e_other">La dictée a échoué</string>
+
+    <string name="setup">Mise en route</string>
+    <string name="mic_ok">Micro autorisé</string>
+    <string name="mic_allow">Autoriser le micro</string>
+    <string name="ime_ok">Clavier activé</string>
+    <string name="ime_enable">Activer le clavier</string>
+    <string name="ime_pick">Choisir le clavier</string>
+    <string name="keys">Clés API</string>
+    <string name="keys_note">Chiffrées avec le Keystore Android, sur ce téléphone seulement.</string>
+    <string name="key_mistral">Clé Mistral (Voxtral + Mistral Medium)</string>
+    <string name="key_gemini">Clé Gemini (secours)</string>
+    <string name="key_azure">Clé Azure Speech (MAI-Transcribe)</string>
+    <string name="azure_find">Trouver sa région</string>
+    <string name="azure_region">Région : %1$s</string>
+    <string name="azure_searching">Recherche de la région…</string>
+    <string name="dictation">Dictée</string>
+    <string name="language">Langue parlée</string>
+    <string name="style">Style</string>
+    <string name="level">Correction</string>
+    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…)</string>
+    <string name="use_field">Enchaîner avec le texte déjà écrit (le texte du champ est envoyé avec la dictée)</string>
+    <string name="auto_return">Revenir au clavier précédent après une dictée</string>
+    <string name="dictionary">Dictionnaire</string>
+    <string name="dictionary_hint">Un terme par ligne, ou un remplacement : stp -> s\'il te plaît</string>
+    <string name="instructions">Tes instructions</string>
+    <string name="instructions_hint">Phrases courtes, tutoyer, signer avec mon prénom…</string>
+    <string name="try_it">Essayer</string>
+    <string name="try_hint">Touche ici, puis dicte</string>
+    <string name="saved">Enregistré</string>
+    <string-array name="styles">
+        <item>Soutenu</item>
+        <item>Courant</item>
+        <item>Très familier</item>
+    </string-array>
+    <string-array name="levels">
+        <item>Brut (tel que dit)</item>
+        <item>Nettoyé (hésitations, répétitions)</item>
+        <item>Réécrit</item>
+    </string-array>
+    <string-array name="languages">
+        <item>Automatique</item>
+        <item>Français</item>
+        <item>English</item>
+        <item>Español</item>
+        <item>Deutsch</item>
+        <item>Italiano</item>
+        <item>Português</item>
+        <item>Nederlands</item>
+        <item>Polski</item>
+        <item>日本語</item>
+    </string-array>
+</resources>

@@ -15,3 +15,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror = "2"
 tokio.workspace = true
+
+# reqwest's platform verifier needs a JNI context on Android: a preconfigured
+# rustls client with Mozilla's roots is used there instead (see providers::client_builder).
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+webpki-roots = "1"

@@ -1,0 +1,24 @@
+[package]
+name = "stm-ffi"
+description = "Speaking To Me core for the Android keyboard (UniFFI bindings)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+# Generates the Kotlin bindings: cargo run -p stm-ffi --features bindgen --bin uniffi-bindgen -- generate ...
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+voice-core.workspace = true
+tokio.workspace = true
+thiserror = "2"
+uniffi = { version = "0.33", features = ["tokio"] }

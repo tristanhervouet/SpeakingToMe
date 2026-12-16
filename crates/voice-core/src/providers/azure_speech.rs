@@ -39,7 +39,7 @@ pub fn regional_endpoint(region: &str) -> String {
 
 /// The region a key belongs to: it is accepted there and refused (401) elsewhere.
 pub async fn find_region(key: &str) -> Result<&'static str> {
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
+    let http = super::client_builder().timeout(Duration::from_secs(10)).build()?;
     let mut set = tokio::task::JoinSet::new();
     for region in MAI_REGIONS {
         let (http, key) = (http.clone(), key.to_string());

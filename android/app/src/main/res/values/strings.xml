@@ -1,0 +1,83 @@
+<resources>
+    <string name="app_name">Speaking To Me</string>
+    <string name="subtype_keyboard">Voice keyboard</string>
+    <string name="subtype_voice">Voice input</string>
+
+    <!-- Keyboard -->
+    <string name="hint_idle">Hold to talk · tap for hands-free</string>
+    <string name="listening">Listening…</string>
+    <string name="listening_free">Listening · tap to finish</string>
+    <string name="processing">Writing…</string>
+    <string name="cancelled">Cancelled</string>
+    <string name="need_mic">Allow the microphone: tap here</string>
+    <string name="field_changed">Another field took the focus: the text is in the clipboard</string>
+    <string name="key_switch">Switch keyboard</string>
+    <string name="key_cancel">Cancel</string>
+    <string name="key_backspace">Delete</string>
+    <string name="key_space">space</string>
+    <string name="key_enter">Enter</string>
+    <string name="lang_auto">AUTO</string>
+
+    <!-- Errors, by the codes of the core -->
+    <string name="e_no_key">Add an API key in Speaking To Me</string>
+    <string name="e_no_engine">No voice service for these keys</string>
+    <string name="e_silence">Nothing was heard</string>
+    <string name="e_network">No connection</string>
+    <string name="e_timeout">The service took too long</string>
+    <string name="e_bad_key">API key refused</string>
+    <string name="e_quota">Quota reached at the provider</string>
+    <string name="e_service">The voice service is unavailable</string>
+    <string name="e_other">The dictation failed</string>
+
+    <!-- Settings -->
+    <string name="setup">Setup</string>
+    <string name="mic_ok">Microphone allowed</string>
+    <string name="mic_allow">Allow the microphone</string>
+    <string name="ime_ok">Keyboard turned on</string>
+    <string name="ime_enable">Turn on the keyboard</string>
+    <string name="ime_pick">Choose the keyboard</string>
+    <string name="keys">API keys</string>
+    <string name="keys_note">Stored encrypted with the Android Keystore, on this phone only.</string>
+    <string name="key_mistral">Mistral key (Voxtral + Mistral Medium)</string>
+    <string name="key_gemini">Gemini key (backup)</string>
+    <string name="key_azure">Azure Speech key (MAI-Transcribe)</string>
+    <string name="azure_find">Find its region</string>
+    <string name="azure_region">Region: %1$s</string>
+    <string name="azure_searching">Looking for the region…</string>
+    <string name="dictation">Dictation</string>
+    <string name="language">Language spoken</string>
+    <string name="style">Style</string>
+    <string name="level">Correction</string>
+    <string name="voice_commands">Spoken commands (“new line”, “comma”…)</string>
+    <string name="use_field">Follow on from the text already written (the field\'s text is sent with the dictation)</string>
+    <string name="auto_return">Go back to the previous keyboard after a dictation</string>
+    <string name="dictionary">Dictionary</string>
+    <string name="dictionary_hint">One term per line, or a replacement: btw -> by the way</string>
+    <string name="instructions">Your own instructions</string>
+    <string name="instructions_hint">Short sentences, sign with my first name…</string>
+    <string name="try_it">Try it</string>
+    <string name="try_hint">Tap here, then dictate</string>
+    <string name="saved">Saved</string>
+    <string-array name="styles">
+        <item>Formal</item>
+        <item>Casual</item>
+        <item>Very casual</item>
+    </string-array>
+    <string-array name="levels">
+        <item>Raw (as said)</item>
+        <item>Clean (fillers, repetitions)</item>
+        <item>Rewrite</item>
+    </string-array>
+    <string-array name="languages">
+        <item>Automatic</item>
+        <item>Français</item>
+        <item>English</item>
+        <item>Español</item>
+        <item>Deutsch</item>
+        <item>Italiano</item>
+        <item>Português</item>
+        <item>Nederlands</item>
+        <item>Polski</item>
+        <item>日本語</item>
+    </string-array>
+</resources>

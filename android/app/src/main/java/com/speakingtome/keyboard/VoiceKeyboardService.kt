@@ -1,0 +1,438 @@
+package com.speakingtome.keyboard
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.inputmethodservice.InputMethodService
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.SystemClock
+import android.text.InputType
+import android.util.Log
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.ImageView
+import android.widget.TextView
+import com.speakingtome.core.DictationConfig
+import com.speakingtome.core.DictationException
+import com.speakingtome.core.Engine
+import com.speakingtome.core.FieldText
+import com.speakingtome.core.categoryOfPackage
+import com.speakingtome.core.fieldTextAllowed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * The voice keyboard: hold the microphone to talk, or tap it for hands-free
+ * dictation and tap again to finish. The text goes straight into the field
+ * with `commitText`, so no clipboard is involved.
+ */
+class VoiceKeyboardService : InputMethodService() {
+    private enum class Phase { IDLE, RECORDING, PROCESSING }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val engine by lazy { Engine() }
+    private val recorder = Recorder()
+    private lateinit var prefs: Prefs
+
+    private var phase = Phase.IDLE
+    private var handsFree = false
+    private var pressedAt = 0L
+    private var job: Job? = null
+    private var meter: Job? = null
+    private var focus: AudioFocusRequest? = null
+    /** Opened by another keyboard's microphone key: go back to it afterwards. */
+    private var openedForVoice = false
+
+    private var root: View? = null
+    private lateinit var status: TextView
+    private lateinit var lang: TextView
+    private lateinit var cancel: TextView
+    private lateinit var mic: ImageView
+    private lateinit var level: View
+    private lateinit var enter: TextView
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+    }
+
+    override fun onDestroy() {
+        recorder.cancel()
+        scope.cancel()
+        engine.close()
+        super.onDestroy()
+    }
+
+    @SuppressLint("ClickableViewAccessibility", "InflateParams")
+    override fun onCreateInputView(): View {
+        val v = layoutInflater.inflate(R.layout.keyboard, null)
+        status = v.findViewById(R.id.status)
+        lang = v.findViewById(R.id.lang)
+        cancel = v.findViewById(R.id.cancel)
+        mic = v.findViewById(R.id.mic)
+        level = v.findViewById(R.id.level)
+        enter = v.findViewById(R.id.key_enter)
+
+        mic.setOnTouchListener { view, e -> onMicTouch(view, e); true }
+        cancel.setOnClickListener { cancelDictation(getString(R.string.cancelled)) }
+        lang.setOnClickListener { cycleLanguage() }
+        status.setOnClickListener {
+            if (!hasMicPermission()) openSettings()
+        }
+
+        v.findViewById<View>(R.id.key_switch).apply {
+            setOnClickListener { haptic(it); switchBack() }
+            setOnLongClickListener { imm().showInputMethodPicker(); true }
+        }
+        v.findViewById<View>(R.id.key_comma).setOnClickListener { haptic(it); type(",") }
+        v.findViewById<View>(R.id.key_period).setOnClickListener { haptic(it); type(".") }
+        v.findViewById<View>(R.id.key_question).setOnClickListener { haptic(it); type("?") }
+        v.findViewById<View>(R.id.key_space).setOnClickListener { haptic(it); type(" ") }
+        v.findViewById<View>(R.id.key_backspace).setOnTouchListener { view, e -> onBackspaceTouch(view, e); true }
+        enter.setOnClickListener { haptic(it); pressEnter() }
+
+        // The keyboard is drawn to the bottom edge: keep its keys above the navigation bar.
+        val bottom = v.paddingBottom
+        v.setOnApplyWindowInsetsListener { view, insets ->
+            val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottom + nav)
+            insets
+        }
+
+        root = v
+        showIdle()
+        return v
+    }
+
+    /** Shown even with a physical keyboard: it has nothing to type, only the microphone. */
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return true
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        enter.text = when (enterAction(info)) {
+            EditorInfo.IME_ACTION_SEND -> "➤"
+            EditorInfo.IME_ACTION_SEARCH -> "⌕"
+            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> "→"
+            EditorInfo.IME_ACTION_DONE -> "✓"
+            else -> "↵"
+        }
+        lang.text = languageLabel(prefs.language)
+        if (phase == Phase.IDLE) showIdle()
+        // Opened from another keyboard's microphone key: listen at once.
+        val voice = imm().currentInputMethodSubtype?.mode == "voice"
+        if (voice && !restarting && phase == Phase.IDLE) {
+            openedForVoice = true
+            handsFree = true
+            start()
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        if (phase == Phase.RECORDING) cancelDictation(null)
+        super.onFinishInputView(finishingInput)
+    }
+
+    // --- Microphone ---------------------------------------------------------
+
+    private fun onMicTouch(view: View, e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pressedAt = SystemClock.uptimeMillis()
+                when (phase) {
+                    Phase.IDLE -> {
+                        haptic(view, HapticFeedbackConstants.LONG_PRESS)
+                        handsFree = false
+                        start()
+                    }
+                    else -> {}
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (phase != Phase.RECORDING) return
+                val held = SystemClock.uptimeMillis() - pressedAt
+                when {
+                    handsFree -> finish() // The tap that ends a hands-free dictation.
+                    held >= HOLD_MS -> finish() // Push-to-talk released.
+                    else -> {
+                        // A short tap: hands-free, until the next tap.
+                        handsFree = true
+                        status.text = getString(R.string.listening_free)
+                    }
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> if (phase == Phase.RECORDING && !handsFree) cancelDictation(null)
+        }
+    }
+
+    private fun start() {
+        if (!hasMicPermission()) {
+            showError(getString(R.string.need_mic))
+            return
+        }
+        requestFocus()
+        if (!recorder.start()) {
+            abandonFocus()
+            showError(getString(R.string.e_other))
+            return
+        }
+        phase = Phase.RECORDING
+        mic.isActivated = true
+        cancel.visibility = View.VISIBLE
+        level.visibility = View.VISIBLE
+        status.setTextColor(getColor(R.color.muted))
+        status.text = getString(if (handsFree) R.string.listening_free else R.string.listening)
+        val keys = prefs.keys
+        scope.launch { runCatching { engine.warm(keys) } }
+        val started = SystemClock.uptimeMillis()
+        meter = scope.launch {
+            while (isActive && phase == Phase.RECORDING) {
+                val s = 1f + recorder.level.coerceIn(0f, 1f) * 0.5f
+                level.animate().scaleX(s).scaleY(s).setDuration(60).start()
+                if (SystemClock.uptimeMillis() - started > MAX_RECORDING_MS) {
+                    finish()
+                    break
+                }
+                delay(50)
+            }
+        }
+    }
+
+    private fun finish() {
+        if (phase != Phase.RECORDING) return
+        val pcm = recorder.stop()
+        abandonFocus()
+        meter?.cancel()
+        phase = Phase.PROCESSING
+        mic.isActivated = false
+        level.visibility = View.INVISIBLE
+        status.text = getString(R.string.processing)
+
+        val info = currentInputEditorInfo
+        val pkg = info?.packageName.orEmpty()
+        val fieldId = info?.fieldId
+        val field = readField(info)
+        val config = DictationConfig(
+            style = prefs.style,
+            level = prefs.level,
+            language = prefs.language,
+            category = categoryOfPackage(pkg),
+            voiceCommands = prefs.voiceCommands,
+            dictionary = prefs.dictionary,
+            instructions = prefs.instructions,
+        )
+        val keys = prefs.keys
+        job = scope.launch {
+            try {
+                val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
+                Log.i(TAG, "${r.pipeline}: ${r.audioMs} ms of speech, ${r.totalMs} ms, ${r.text.length} chars")
+                val now = currentInputEditorInfo
+                if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                    currentInputConnection?.commitText(r.text, 1)
+                    done()
+                } else {
+                    getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Speaking To Me", r.text))
+                    showError(getString(R.string.field_changed))
+                }
+            } catch (e: DictationException.Failed) {
+                Log.w(TAG, "dictation failed: ${e.code}") // Never the text.
+                showError(errorMessage(e.code))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "dictation failed", e)
+                showError(getString(R.string.e_other))
+            }
+        }
+    }
+
+    /** Back to idle after a dictation, and to the previous keyboard if wanted. */
+    private fun done() {
+        showIdle()
+        if (openedForVoice || prefs.autoReturn) {
+            openedForVoice = false
+            switchBack()
+        }
+    }
+
+    private fun cancelDictation(message: String?) {
+        job?.cancel()
+        meter?.cancel()
+        recorder.cancel()
+        abandonFocus()
+        showIdle()
+        message?.let { status.text = it }
+        if (openedForVoice) {
+            openedForVoice = false
+            switchBack()
+        }
+    }
+
+    /**
+     * The text around the cursor, when the user allows it: never in password
+     * fields, in incognito mode or in password managers. Kept in memory for
+     * the request only.
+     */
+    private fun readField(info: EditorInfo?): FieldText? {
+        if (!prefs.useFieldText || info == null) return null
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        val cls = info.inputType and InputType.TYPE_MASK_CLASS
+        val password = (cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
+            (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val incognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        if (password || incognito || !fieldTextAllowed(info.packageName.orEmpty())) return null
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(1500, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(300, 0)?.toString().orEmpty()
+        return FieldText(before, after)
+    }
+
+    // --- Keys ---------------------------------------------------------------
+
+    private fun type(text: String) {
+        currentInputConnection?.commitText(text, 1)
+    }
+
+    private var repeat: Job? = null
+
+    private fun onBackspaceTouch(view: View, e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                view.isPressed = true
+                haptic(view)
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                repeat = scope.launch {
+                    delay(400)
+                    while (isActive) {
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                        delay(60)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                view.isPressed = false
+                repeat?.cancel()
+            }
+        }
+    }
+
+    private fun enterAction(info: EditorInfo): Int =
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EditorInfo.IME_ACTION_NONE
+        else info.imeOptions and EditorInfo.IME_MASK_ACTION
+
+    private fun pressEnter() {
+        val info = currentInputEditorInfo ?: return
+        when (val action = enterAction(info)) {
+            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_SEND,
+            EditorInfo.IME_ACTION_NEXT, EditorInfo.IME_ACTION_DONE -> currentInputConnection?.performEditorAction(action)
+            else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        }
+    }
+
+    private fun switchBack() {
+        if (!switchToPreviousInputMethod()) imm().showInputMethodPicker()
+    }
+
+    private fun cycleLanguage() {
+        val list = prefs.favoriteLanguages
+        prefs.language = list[(list.indexOf(prefs.language) + 1) % list.size]
+        lang.text = languageLabel(prefs.language)
+    }
+
+    private fun languageLabel(code: String) = if (code == "auto") getString(R.string.lang_auto) else code.uppercase()
+
+    // --- State shown ----------------------------------------------------------
+
+    private fun showIdle() {
+        phase = Phase.IDLE
+        if (root == null) return
+        mic.isActivated = false
+        cancel.visibility = View.INVISIBLE
+        level.visibility = View.INVISIBLE
+        status.setTextColor(getColor(R.color.muted))
+        status.text = getString(if (hasMicPermission()) R.string.hint_idle else R.string.need_mic)
+    }
+
+    private fun showError(message: String) {
+        showIdle()
+        status.setTextColor(getColor(R.color.error))
+        status.text = message
+    }
+
+    private fun errorMessage(code: String) = getString(
+        when (code) {
+            "E:no_key" -> R.string.e_no_key
+            "E:no_engine" -> R.string.e_no_engine
+            "E:silence" -> R.string.e_silence
+            "E:network" -> R.string.e_network
+            "E:timeout" -> R.string.e_timeout
+            "E:bad_key" -> R.string.e_bad_key
+            "E:quota" -> R.string.e_quota
+            "E:service" -> R.string.e_service
+            else -> R.string.e_other
+        },
+    )
+
+    // --- System ---------------------------------------------------------------
+
+    private fun imm() = getSystemService(InputMethodManager::class.java)
+
+    private fun hasMicPermission() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun openSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun haptic(v: View, kind: Int = HapticFeedbackConstants.KEYBOARD_TAP) {
+        v.performHapticFeedback(kind)
+    }
+
+    /** What is playing pauses while the user speaks, and plays again after. */
+    private fun requestFocus() {
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .build()
+        getSystemService(AudioManager::class.java).requestAudioFocus(req)
+        focus = req
+    }
+
+    private fun abandonFocus() {
+        focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
+        focus = null
+    }
+
+    companion object {
+        private const val TAG = "SpeakingToMe"
+        /** Held this long, the microphone is push-to-talk; shorter, a tap. */
+        private const val HOLD_MS = 300L
+        private const val MAX_RECORDING_MS = 120_000L
+        private val PASSWORD_VARIATIONS = setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
+    }
+}

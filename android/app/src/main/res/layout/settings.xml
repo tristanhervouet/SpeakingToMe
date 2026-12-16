@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView style="@style/Section" android:layout_marginTop="0dp" android:text="@string/setup" />
+        <TextView android:id="@+id/mic_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" />
+        <Button android:id="@+id/mic_allow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/mic_allow" />
+        <TextView android:id="@+id/ime_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="15sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <Button android:id="@+id/ime_enable" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/ime_enable" />
+            <Button android:id="@+id/ime_pick" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/ime_pick" />
+        </LinearLayout>
+
+        <TextView style="@style/Section" android:text="@string/try_it" />
+        <EditText android:id="@+id/try_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" android:gravity="top" />
+
+        <TextView style="@style/Section" android:text="@string/keys" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/keys_note" android:textSize="13sp" />
+        <EditText android:id="@+id/key_mistral" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_mistral" android:inputType="textPassword" android:importantForAutofill="no" />
+        <EditText android:id="@+id/key_gemini" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_gemini" android:inputType="textPassword" android:importantForAutofill="no" />
+        <EditText android:id="@+id/key_azure" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/key_azure" android:inputType="textPassword" android:importantForAutofill="no" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <Button android:id="@+id/azure_find" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/azure_find" />
+            <TextView android:id="@+id/azure_region" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" />
+        </LinearLayout>
+
+        <TextView style="@style/Section" android:text="@string/dictation" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/language" />
+        <Spinner android:id="@+id/language" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/languages" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/style" />
+        <Spinner android:id="@+id/style" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/styles" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/level" />
+        <Spinner android:id="@+id/level" android:layout_width="match_parent" android:layout_height="wrap_content" android:entries="@array/levels" />
+        <Switch android:id="@+id/voice_commands" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/voice_commands" />
+        <Switch android:id="@+id/use_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/use_field" />
+        <Switch android:id="@+id/auto_return" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/auto_return" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/instructions" />
+        <EditText android:id="@+id/instructions" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/instructions_hint" android:inputType="textMultiLine|textCapSentences" android:maxLength="600" />
+
+        <TextView style="@style/Section" android:text="@string/dictionary" />
+        <EditText android:id="@+id/dictionary" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="top" android:hint="@string/dictionary_hint" android:inputType="textMultiLine|textNoSuggestions" android:minLines="4" />
+    </LinearLayout>
+</ScrollView>

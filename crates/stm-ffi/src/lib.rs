@@ -1,0 +1,358 @@
+//! The dictation core as the Android keyboard sees it, through UniFFI.
+//!
+//! Kotlin records the microphone and reads the field; everything else (the
+//! providers in the user's order, the rewrite, the dictionary, the spaces
+//! around the text) happens here, with the same code as on Windows.
+//!
+//! Prototype: the pipeline order and the models are those of the Windows app
+//! (`app/src-tauri/src/dictation.rs`). Moving them into a crate shared by
+//! both apps is step 0 of docs/PLAN-ANDROID.md.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use voice_core::audio::AudioClip;
+use voice_core::dictionary::Dictionary;
+use voice_core::pipeline::{DictationSettings, Pipeline};
+use voice_core::prompt::{Context, Level, Style, Surrounding};
+use voice_core::providers::ChatModel;
+use voice_core::providers::azure_speech::{self, MAI_MODEL, MaiTranscriber};
+use voice_core::providers::gemini::Gemini;
+use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
+
+uniffi::setup_scaffolding!();
+
+const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
+const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";
+const GEMINI_MODEL: &str = "gemini-flash-latest";
+
+/// Text read on each side of the cursor (about 500 tokens in all).
+const BEFORE_CHARS: usize = 1500;
+const AFTER_CHARS: usize = 300;
+
+#[derive(uniffi::Record, Clone, PartialEq)]
+pub struct AzureKey {
+    pub region: String,
+    pub key: String,
+}
+
+#[derive(uniffi::Record, Clone, PartialEq)]
+pub struct Keys {
+    pub mistral: String,
+    pub gemini: String,
+    /// Azure Speech (MAI-Transcribe): one key per region.
+    pub azure: Vec<AzureKey>,
+}
+
+impl Keys {
+    fn any(&self) -> bool {
+        !self.mistral.is_empty() || !self.gemini.is_empty() || !self.azure.is_empty()
+    }
+
+    /// Identifies the keys without keeping them in clear twice.
+    fn signature(&self) -> String {
+        let mut s = format!("{}|{}", self.mistral.len(), self.gemini.len());
+        for k in &self.azure {
+            s.push_str(&format!("|{}:{}", k.region, k.key.len()));
+        }
+        format!("{s}|{:x}", fnv(&format!("{}{}{:?}", self.mistral, self.gemini, self.azure.iter().map(|k| &k.key).collect::<Vec<_>>())))
+    }
+}
+
+fn fnv(s: &str) -> u64 {
+    s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+#[derive(uniffi::Record, Clone)]
+pub struct DictationConfig {
+    /// formal | casual | very-casual
+    pub style: String,
+    /// raw | clean | rewrite
+    pub level: String,
+    /// auto, or an ISO 639-1 code.
+    pub language: String,
+    /// email | messaging | ai | document | other
+    pub category: String,
+    /// Read spoken formatting commands ("à la ligne", "virgule").
+    pub voice_commands: bool,
+    /// Terms and `a -> b` replacements, one per line.
+    pub dictionary: String,
+    /// The user's own style instructions.
+    pub instructions: String,
+}
+
+/// The text around the cursor, read from the field (never stored or logged).
+#[derive(uniffi::Record, Clone)]
+pub struct FieldText {
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct Dictation {
+    /// What to insert at the cursor, spaces included.
+    pub text: String,
+    /// The transcript before the rewrite.
+    pub raw: String,
+    pub language: Option<String>,
+    /// The providers that answered, for the log.
+    pub pipeline: String,
+    pub audio_ms: u64,
+    pub total_ms: u64,
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum DictationError {
+    /// `code` is one of the codes of the Windows app: E:no_key, E:silence,
+    /// E:network, E:timeout, E:bad_key, E:quota, E:service, E:provider, E:audio.
+    #[error("{code}: {detail}")]
+    Failed { code: String, detail: String },
+}
+
+fn failed(code: &str, detail: impl Into<String>) -> DictationError {
+    DictationError::Failed { code: code.into(), detail: detail.into() }
+}
+
+impl From<voice_core::Error> for DictationError {
+    fn from(e: voice_core::Error) -> Self {
+        failed(e.code(), e.to_string())
+    }
+}
+
+/// One pipeline per speech engine (MAI, Voxtral, Gemini in one call), each
+/// trying the rewrite models in order (Mistral, Gemini). Engines without a
+/// key are skipped.
+fn build_pipelines(keys: &Keys) -> Vec<Pipeline> {
+    let gemini = (!keys.gemini.is_empty())
+        .then(|| Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+    let mut rewriters: Vec<Arc<dyn ChatModel>> = Vec::new();
+    if !keys.mistral.is_empty() {
+        rewriters.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CHAT_MODEL)));
+    }
+    if let Some(g) = &gemini {
+        rewriters.push(g.clone());
+    }
+    let mut out = Vec::new();
+    if !keys.azure.is_empty() {
+        let pairs: Vec<(String, String)> = keys.azure.iter().map(|k| (k.region.clone(), k.key.clone())).collect();
+        out.push(Pipeline::TwoStep {
+            transcriber: Arc::new(MaiTranscriber::regions(&pairs, MAI_MODEL)),
+            rewriters: rewriters.clone(),
+        });
+    }
+    if !keys.mistral.is_empty() {
+        out.push(Pipeline::TwoStep {
+            transcriber: Arc::new(OpenAiTranscriber::mistral(keys.mistral.clone(), MISTRAL_STT_MODEL)),
+            rewriters,
+        });
+    }
+    if let Some(g) = gemini {
+        out.push(Pipeline::GeminiOneShot(g));
+    }
+    out
+}
+
+#[derive(uniffi::Object)]
+pub struct Engine {
+    /// Reused so the HTTP connections stay open between dictations.
+    pipelines: Mutex<Option<(String, Arc<Vec<Pipeline>>)>>,
+}
+
+impl Engine {
+    fn pipelines(&self, keys: &Keys) -> Arc<Vec<Pipeline>> {
+        let sig = keys.signature();
+        let mut cached = self.pipelines.lock().unwrap();
+        if let Some((s, p)) = cached.as_ref()
+            && *s == sig
+        {
+            return p.clone();
+        }
+        let p = Arc::new(build_pipelines(keys));
+        *cached = Some((sig, p.clone()));
+        p
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Engine {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { pipelines: Mutex::new(None) })
+    }
+
+    /// Opens the connection to the first provider while the user speaks.
+    pub async fn warm(&self, keys: Keys) {
+        if let Some(p) = self.pipelines(&keys).first() {
+            p.warm().await;
+        }
+    }
+
+    /// From the recording (16-bit little-endian mono PCM, as `AudioRecord`
+    /// gives it) to the text to insert.
+    pub async fn dictate(
+        &self,
+        pcm: Vec<u8>,
+        sample_rate: u32,
+        keys: Keys,
+        config: DictationConfig,
+        field: Option<FieldText>,
+    ) -> Result<Dictation, DictationError> {
+        if !keys.any() {
+            return Err(failed("E:no_key", "no API key"));
+        }
+        let samples: Vec<f32> =
+            pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32).collect();
+        let clip = AudioClip::from_capture_trimmed(&samples, 1, sample_rate)?
+            .ok_or_else(|| failed("E:silence", "no speech"))?;
+        let surrounding = field
+            .map(|f| Surrounding::new(&f.before, &f.after, BEFORE_CHARS, AFTER_CHARS))
+            .filter(|s| !s.is_empty());
+        let settings = DictationSettings {
+            style: Style::parse(&config.style).unwrap_or(Style::Formal),
+            level: Level::parse(&config.level).unwrap_or(Level::Clean),
+            language: (config.language != "auto" && !config.language.is_empty()).then(|| config.language.clone()),
+            dictionary: Dictionary::parse(&config.dictionary),
+            context: Context::parse(&config.category),
+            surrounding: surrounding.clone(),
+            rewrite_sentence: false,
+            instructions: config.instructions.chars().take(600).collect(),
+            voice_commands: config.voice_commands,
+        };
+        let pipelines = self.pipelines(&keys);
+        if pipelines.is_empty() {
+            return Err(failed("E:no_engine", "no engine for these keys"));
+        }
+        let start = Instant::now();
+        let mut last = failed("E:no_key", "no engine answered");
+        for p in pipelines.iter() {
+            match p.run(&clip, &settings).await {
+                Ok(r) if r.final_text.trim().is_empty() => return Err(failed("E:silence", "empty transcript")),
+                Ok(r) => {
+                    let text = match &surrounding {
+                        Some(s) => {
+                            let (before, after) = s.spacing(&r.final_text);
+                            format!("{before}{}{after}", r.final_text)
+                        }
+                        None => r.final_text.clone(),
+                    };
+                    return Ok(Dictation {
+                        text,
+                        raw: r.raw,
+                        language: r.language,
+                        pipeline: p.name(),
+                        audio_ms: clip.duration_ms,
+                        total_ms: start.elapsed().as_millis() as u64,
+                    });
+                }
+                Err(e) => last = e.into(),
+            }
+        }
+        Err(last)
+    }
+}
+
+/// The region an Azure Speech key belongs to.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn find_azure_region(key: String) -> Result<String, DictationError> {
+    Ok(azure_speech::find_region(key.trim()).await?.to_string())
+}
+
+/// Apps whose fields are never read: password managers.
+const NO_FIELD_TEXT: [&str; 9] = [
+    "com.agilebits.onepassword",
+    "com.x8bit.bitwarden",
+    "keepass2android.keepass2android",
+    "com.kunzisoft.keepass.libre",
+    "com.dashlane",
+    "com.lastpass.lpandroid",
+    "com.callpod.android_apps.keeper",
+    "com.nordpass.android.app.password.manager",
+    "proton.android.pass",
+];
+
+/// Whether the text of this app's fields may be read (when the user allows it).
+#[uniffi::export]
+pub fn field_text_allowed(package: String) -> bool {
+    !NO_FIELD_TEXT.contains(&package.as_str())
+}
+
+/// The kind of app, from its Android package name.
+#[uniffi::export]
+pub fn category_of_package(package: String) -> String {
+    category_of(&package).to_string()
+}
+
+fn category_of(p: &str) -> &'static str {
+    let any = |names: &[&str]| names.iter().any(|n| p == *n || p.starts_with(&format!("{n}.")));
+    if any(&[
+        "com.google.android.gm",
+        "com.microsoft.office.outlook",
+        "ch.protonmail.android",
+        "me.proton.android.mail",
+        "com.yahoo.mobile.client.android.mail",
+        "com.samsung.android.email.provider",
+        "com.fsck.k9",
+        "net.thunderbird.android",
+        "com.readdle.spark",
+    ]) {
+        "email"
+    } else if any(&[
+        "com.whatsapp",
+        "org.telegram.messenger",
+        "org.thoughtcrime.securesms",
+        "com.facebook.orca",
+        "com.slack",
+        "com.discord",
+        "com.microsoft.teams",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.linkedin.android",
+        "im.vector.app",
+        "com.google.android.apps.dynamite",
+    ]) {
+        "messaging"
+    } else if any(&[
+        "com.openai.chatgpt",
+        "com.anthropic.claude",
+        "com.google.android.apps.bard",
+        "ai.perplexity.app.android",
+        "ai.mistral.chat",
+        "com.microsoft.copilot",
+    ]) {
+        "ai"
+    } else if any(&[
+        "com.google.android.apps.docs",
+        "com.google.android.keep",
+        "com.microsoft.office.word",
+        "com.microsoft.office.onenote",
+        "com.microsoft.office.officehubrow",
+        "md.obsidian",
+        "notion.id",
+        "com.evernote",
+        "com.samsung.android.app.notes",
+    ]) {
+        "document"
+    } else {
+        "other"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn categories() {
+        assert_eq!(category_of_package("com.google.android.gm".into()), "email");
+        assert_eq!(category_of_package("com.whatsapp.w4b".into()), "messaging");
+        assert_eq!(category_of_package("com.whatsappx".into()), "other");
+        assert_eq!(category_of_package("com.google.android.apps.docs.editors.docs".into()), "document");
+    }
+
+    #[test]
+    fn signature_changes_with_the_key() {
+        let a = Keys { mistral: "abc".into(), gemini: String::new(), azure: vec![] };
+        let b = Keys { mistral: "abd".into(), ..a.clone() };
+        assert_ne!(a.signature(), b.signature());
+    }
+}

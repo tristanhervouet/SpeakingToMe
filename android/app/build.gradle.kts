@@ -1,0 +1,80 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val repoRoot = rootProject.projectDir.parentFile
+val sdkDir: String = Properties().run {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+    getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: ""
+}
+val cargo: String = File(System.getProperty("user.home"), ".cargo/bin/cargo.exe").takeIf { it.exists() }?.path ?: "cargo"
+val jniDir = layout.projectDirectory.dir("src/main/jniLibs")
+val bindingsDir: File = layout.buildDirectory.dir("generated/uniffi").get().asFile
+
+// The Rust core (crates/stm-ffi) for the phone (arm64) and the emulator (x86_64).
+val cargoBuild = tasks.register<Exec>("cargoBuild") {
+    group = "rust"
+    workingDir = repoRoot
+    environment("ANDROID_HOME", sdkDir)
+    // Resolving the NDK directory installs the NDK version below if it is missing.
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
+    commandLine(cargo, "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "28", "-o", jniDir.asFile.path,
+        "build", "--profile", "android", "-p", "stm-ffi")
+}
+
+// The Kotlin side of the bindings, read from the library itself.
+val uniffiBindgen = tasks.register<Exec>("uniffiBindgen") {
+    group = "rust"
+    dependsOn(cargoBuild)
+    workingDir = repoRoot
+    commandLine(cargo, "run", "-q", "-p", "stm-ffi", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
+        "generate", "--library", jniDir.file("arm64-v8a/libstm_ffi.so").asFile.path,
+        "--language", "kotlin", "--no-format", "--out-dir", bindingsDir.path)
+}
+
+tasks.named("preBuild") { dependsOn(uniffiBindgen) }
+
+android {
+    namespace = "com.speakingtome.keyboard"
+    compileSdk = 37
+    ndkVersion = "30.0.16248370"
+
+    defaultConfig {
+        applicationId = "com.speakingtome.keyboard"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    sourceSets["main"].java.srcDir(bindingsDir)
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // UniFFI's Kotlin bindings call the Rust library through JNA.
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
+}

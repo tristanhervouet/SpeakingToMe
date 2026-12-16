@@ -1,0 +1,11 @@
+<resources>
+    <color name="kb_bg">#FFE8EAED</color>
+    <color name="key">#FFFFFFFF</color>
+    <color name="key_pressed">#33000000</color>
+    <color name="key_text">#FF202124</color>
+    <color name="muted">#FF5F6368</color>
+    <color name="accent">#FF0A5FD6</color>
+    <color name="mic_active">#FFD93025</color>
+    <color name="level">#330A5FD6</color>
+    <color name="error">#FFC5221F</color>
+</resources>

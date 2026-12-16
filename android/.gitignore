@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+# Built by the cargoBuild task from crates/stm-ffi
+app/src/main/jniLibs/

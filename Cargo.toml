@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/voice-core", "tools/bench", "app/src-tauri"]
+members = ["crates/voice-core", "crates/stm-ffi", "tools/bench", "app/src-tauri"]
 
 [workspace.package]
 version = "1.6.0"
@@ -19,3 +19,14 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Android keyboard (android/app, cargoBuild task): like release, but a panic
+# unwinds so UniFFI turns it into an exception instead of killing the keyboard,
+# thin LTO keeps rebuilds short, and the symbols stay: UniFFI reads its
+# metadata from them to generate the Kotlin bindings.
+[profile.android]
+inherits = "release"
+panic = "unwind"
+strip = "debuginfo"
+lto = "thin"
+codegen-units = 16
