@@ -267,7 +267,7 @@ async fn ask(model: &dyn ChatModel, mode: Mode, case: &Case, spec: &RewriteSpec,
                 let text = prompt::clean_model_output(&c.text);
                 match (mode, &case.surrounding) {
                     (Mode::WithContext, Some(s)) => s.insertion(&text),
-                    (Mode::Sentence, Some(s)) => match voice_core::sentence::Sentence::find(s) {
+                    (Mode::Sentence, Some(s)) => match voice_core::sentence::Sentence::for_dictation(s) {
                         Some(sentence) => sentence.trim_context(&text),
                         None => text,
                     },
@@ -444,7 +444,7 @@ fn build_report(args: &TextArgs, all: &Cases, runs: &[Run]) -> String {
                 };
                 let label = if mode == Mode::WithContext { format!(", {}", r.mode.label()) } else { String::new() };
                 // Level 2: would the app have used this sentence, or fallen back to inserting?
-                let guard = match (&a.text, mode, case.surrounding.as_ref().and_then(voice_core::sentence::Sentence::find)) {
+                let guard = match (&a.text, mode, case.surrounding.as_ref().and_then(voice_core::sentence::Sentence::for_dictation)) {
                     (Ok(t), Mode::Sentence, Some(s)) if !s.keeps_existing(t, &case.raw) => " (refusée par le garde-fou)",
                     _ => "",
                 };

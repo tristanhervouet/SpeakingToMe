@@ -4,7 +4,7 @@
 //! always tell the model to keep the speaker's language and never translate.
 
 
-use crate::sentence::{SENTENCE_RULE, Sentence};
+use crate::sentence::{FOLLOW_RULE, SENTENCE_RULE, Sentence};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {
@@ -302,9 +302,10 @@ impl RewriteSpec {
         self.surrounding.as_ref().filter(|s| !s.is_empty())
     }
 
-    /// The sentence to rewrite, in level 2 when the cursor is inside one.
+    /// The sentence to rewrite, in level 2: the one the cursor is in, or the
+    /// one that ends just before it.
     pub fn sentence(&self) -> Option<Sentence> {
-        self.surrounding().filter(|_| self.rewrite_sentence).and_then(Sentence::find)
+        self.surrounding().filter(|_| self.rewrite_sentence).and_then(Sentence::for_dictation)
     }
 }
 
@@ -379,8 +380,8 @@ fn commands_rule(spec: &RewriteSpec) -> String {
 }
 
 fn surrounding_rule(spec: &RewriteSpec) -> String {
-    if spec.sentence().is_some() {
-        return format!("\n\n{SENTENCE_RULE}");
+    if let Some(sentence) = spec.sentence() {
+        return format!("\n\n{}", if sentence.follows() { FOLLOW_RULE } else { SENTENCE_RULE });
     }
     match spec.surrounding() {
         Some(_) => format!("\n\n{SURROUNDING_RULE}"),
@@ -505,7 +506,12 @@ pub fn one_shot_system(spec: &RewriteSpec) -> String {
 /// Text sent with the audio in the one-call pipeline.
 pub fn one_shot_user(spec: &RewriteSpec) -> String {
     if let Some(sentence) = spec.sentence() {
-        return format!("{}\nWrite the sentence with the dictated words.", sentence.field_message());
+        let ask = if sentence.follows() {
+            "Write the sentence with the dictated words joined to it, or followed by them as a new sentence."
+        } else {
+            "Write the sentence with the dictated words."
+        };
+        return format!("{}\n{ask}", sentence.field_message());
     }
     match spec.surrounding() {
         Some(s) => format!(

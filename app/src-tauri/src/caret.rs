@@ -227,7 +227,7 @@ pub fn text_around(max_before: i32, max_after: i32) -> Option<(String, String)> 
 const MAX_SELECTION: i32 = 4000;
 
 /// What the correction shortcut works on: the selected text (true), or else
-/// the sentence at the cursor (false). `None` when the field cannot be read,
+/// the sentence at the cursor, or the one that ends just before it (false). `None` when the field cannot be read,
 /// is a password field, or the selection is too long.
 pub fn correction_target() -> Option<(voice_core::sentence::Sentence, bool)> {
     unsafe { correction_target_in(&focused_element()?) }
@@ -248,7 +248,9 @@ pub(crate) unsafe fn correction_target_in(el: &IUIAutomationElement) -> Option<(
             }
             return Some((Sentence { left: selected, right: String::new(), before, after }, true));
         }
-        Sentence::find(&Surrounding::new(&before, &after, 1500, 300)).map(|s| (s, false))
+        // At the end of a sentence, the one just written.
+        let field = Surrounding::new(&before, &after, 1500, 300);
+        Sentence::find(&field).or_else(|| Sentence::previous(&field)).map(|s| (s, false))
     }
 }
 
