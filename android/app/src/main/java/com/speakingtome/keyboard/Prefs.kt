@@ -46,6 +46,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_return", false)
         set(v) = sp.edit().putBoolean("auto_return", v).apply()
 
+    /** Where the bubble was left: side (0 left, 1 right) and height in pixels; -1 before the first move. */
+    var bubbleSide: Int
+        get() = sp.getInt("bubble_side", 1)
+        set(v) = sp.edit().putInt("bubble_side", v).apply()
+
+    var bubbleY: Int
+        get() = sp.getInt("bubble_y", -1)
+        set(v) = sp.edit().putInt("bubble_y", v).apply()
+
     var dictionary: String
         get() = sp.getString("dictionary", "")!!
         set(v) = sp.edit().putString("dictionary", v).apply()

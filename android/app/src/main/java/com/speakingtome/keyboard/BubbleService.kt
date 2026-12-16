@@ -1,0 +1,367 @@
+package com.speakingtome.keyboard
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.PixelFormat
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.Toast
+import com.speakingtome.core.DictationException
+import com.speakingtome.core.Engine
+import com.speakingtome.core.FieldText
+import com.speakingtome.core.fieldTextAllowed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * The floating microphone: a bubble over the other apps, shown while a text
+ * field has the focus, that keeps the user's own keyboard. It never takes the
+ * focus, so the field stays active while the user speaks; the text is then
+ * written at the cursor through accessibility, or pasted when the app refuses.
+ *
+ * Accessibility is used for that only: the service reads the focused field
+ * (its text only when the user allows it, never a password) and nothing else.
+ */
+class BubbleService : AccessibilityService() {
+    private enum class Phase { IDLE, RECORDING, PROCESSING }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val engine by lazy { Engine() }
+    private val recorder = Recorder()
+    private lateinit var prefs: Prefs
+    private val audioFocus by lazy { AudioFocus(this) }
+
+    private var phase = Phase.IDLE
+    private var handsFree = false
+    private var job: Job? = null
+    private var meter: Job? = null
+    private var visibilityCheck: Job? = null
+
+    private lateinit var wm: WindowManager
+    private lateinit var bubble: FrameLayout
+    private lateinit var mic: ImageView
+    private lateinit var level: View
+    private lateinit var params: WindowManager.LayoutParams
+    private var shown = false
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        prefs = Prefs(this)
+        wm = getSystemService(WindowManager::class.java)
+        createBubble()
+        updateVisibility()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Focus moves come in bursts: look once they settle.
+        visibilityCheck?.cancel()
+        visibilityCheck = scope.launch {
+            delay(150)
+            updateVisibility()
+        }
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        recorder.cancel()
+        audioFocus.abandon()
+        if (shown) runCatching { wm.removeView(bubble) }
+        scope.cancel()
+        engine.close()
+        super.onDestroy()
+    }
+
+    // --- Bubble ---------------------------------------------------------------
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createBubble() {
+        val size = dp(64)
+        val micSize = dp(52)
+        level = View(this).apply {
+            setBackgroundResource(R.drawable.level_ring)
+            visibility = View.INVISIBLE
+        }
+        mic = ImageView(this).apply {
+            setBackgroundResource(R.drawable.mic_bg)
+            setImageResource(R.drawable.ic_mic)
+            scaleType = ImageView.ScaleType.CENTER
+            elevation = dp(4).toFloat()
+            contentDescription = getString(R.string.bubble_label)
+        }
+        bubble = FrameLayout(this).apply {
+            addView(level, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            addView(mic, FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER))
+            setOnTouchListener { _, e -> onTouch(e); true }
+        }
+        params = WindowManager.LayoutParams(
+            dp(76), dp(76),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            // Never focusable: the field of the app below keeps the focus and its keyboard.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val screen = resources.displayMetrics
+            y = prefs.bubbleY.takeIf { it >= 0 } ?: (screen.heightPixels * 0.35).toInt()
+            x = if (prefs.bubbleSide == 0) 0 else screen.widthPixels - dp(76)
+        }
+    }
+
+    /** Shown while an editable field has the focus, and always during a dictation. */
+    private fun updateVisibility() {
+        if (!::bubble.isInitialized) return
+        val want = phase != Phase.IDLE || focusedField()?.isEditable == true
+        if (want && !shown) {
+            runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
+        } else if (!want && shown) {
+            runCatching { wm.removeView(bubble) }
+            shown = false
+        }
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var pressedAt = 0L
+    private var dragging = false
+
+    private fun onTouch(e: MotionEvent) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX; downY = e.rawY
+                startX = params.x; startY = params.y
+                pressedAt = SystemClock.uptimeMillis()
+                dragging = false
+                // Listen at once, so push-to-talk loses no word; a drag cancels it.
+                if (phase == Phase.IDLE) {
+                    bubble.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    handsFree = false
+                    start()
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                if (!dragging && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
+                    dragging = true
+                    if (phase == Phase.RECORDING && !handsFree) cancelDictation()
+                }
+                if (dragging) {
+                    params.x = startX + dx.toInt()
+                    params.y = startY + dy.toInt()
+                    if (shown) wm.updateViewLayout(bubble, params)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging) {
+                    snapToEdge()
+                    return
+                }
+                if (phase != Phase.RECORDING) return
+                val held = SystemClock.uptimeMillis() - pressedAt
+                when {
+                    handsFree -> finish()
+                    held >= HOLD_MS -> finish()
+                    else -> handsFree = true // A short tap: hands-free, until the next tap.
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> if (phase == Phase.RECORDING && !handsFree) cancelDictation()
+        }
+    }
+
+    private fun snapToEdge() {
+        val width = resources.displayMetrics.widthPixels
+        val right = params.x + params.width / 2 > width / 2
+        params.x = if (right) width - params.width else 0
+        params.y = params.y.coerceIn(0, resources.displayMetrics.heightPixels - params.height)
+        if (shown) wm.updateViewLayout(bubble, params)
+        prefs.bubbleSide = if (right) 1 else 0
+        prefs.bubbleY = params.y
+    }
+
+    // --- Dictation ------------------------------------------------------------
+
+    private fun start() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            toast(getString(R.string.need_mic_app))
+            return
+        }
+        audioFocus.request()
+        if (!recorder.start()) {
+            audioFocus.abandon()
+            toast(getString(R.string.e_other))
+            return
+        }
+        phase = Phase.RECORDING
+        mic.isActivated = true
+        level.visibility = View.VISIBLE
+        val keys = prefs.keys
+        scope.launch { runCatching { engine.warm(keys) } }
+        val started = SystemClock.uptimeMillis()
+        meter = scope.launch {
+            while (isActive && phase == Phase.RECORDING) {
+                val s = 0.8f + recorder.level.coerceIn(0f, 1f) * 0.6f
+                level.animate().scaleX(s).scaleY(s).setDuration(60).start()
+                if (SystemClock.uptimeMillis() - started > MAX_RECORDING_MS) {
+                    finish()
+                    break
+                }
+                delay(50)
+            }
+        }
+    }
+
+    private fun finish() {
+        if (phase != Phase.RECORDING) return
+        val pcm = recorder.stop()
+        audioFocus.abandon()
+        meter?.cancel()
+        phase = Phase.PROCESSING
+        mic.isActivated = false
+        level.visibility = View.INVISIBLE
+        mic.animate().alpha(0.5f).setDuration(150).start()
+
+        val node = focusedField()
+        val pkg = node?.packageName?.toString().orEmpty()
+        val field = node?.let { readField(it, pkg) }
+        val config = prefs.config(pkg)
+        val keys = prefs.keys
+        job = scope.launch {
+            try {
+                val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
+                Log.i(TAG, "bubble ${r.pipeline}: ${r.audioMs} ms of speech, ${r.totalMs} ms, ${r.text.length} chars")
+                insert(node, r.text)
+            } catch (e: DictationException.Failed) {
+                Log.w(TAG, "bubble dictation failed: ${e.code}: ${e.detail}") // Never the text.
+                toast(dictationError(e.code))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "bubble dictation failed", e)
+                toast(getString(R.string.e_other) + " (${e.javaClass.simpleName})")
+            } finally {
+                showIdle()
+            }
+        }
+    }
+
+    private fun cancelDictation() {
+        job?.cancel()
+        meter?.cancel()
+        recorder.cancel()
+        audioFocus.abandon()
+        showIdle()
+    }
+
+    private fun showIdle() {
+        phase = Phase.IDLE
+        mic.isActivated = false
+        mic.animate().alpha(1f).setDuration(150).start()
+        level.visibility = View.INVISIBLE
+        updateVisibility()
+    }
+
+    // --- The field --------------------------------------------------------------
+
+    private fun focusedField(): AccessibilityNodeInfo? =
+        runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+
+    /** The field's own text, without its hint. */
+    private fun textOf(node: AccessibilityNodeInfo): String =
+        if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+
+    /** The text around the cursor, when the user allows it: never in a password field or a password manager. */
+    private fun readField(node: AccessibilityNodeInfo, pkg: String): FieldText? {
+        if (!prefs.useFieldText || node.isPassword || !fieldTextAllowed(pkg)) return null
+        val text = textOf(node)
+        val (s, e) = selection(node, text)
+        return FieldText(text.substring(maxOf(0, s - 1500), s), text.substring(e, minOf(text.length, e + 300)))
+    }
+
+    private fun selection(node: AccessibilityNodeInfo, text: String): Pair<Int, Int> {
+        var s = node.textSelectionStart
+        var e = node.textSelectionEnd
+        if (s < 0 || e < 0 || s > text.length || e > text.length) { s = text.length; e = text.length }
+        return minOf(s, e) to maxOf(s, e)
+    }
+
+    /**
+     * At the cursor of the field that had the focus when the dictation ended:
+     * set as the field's text (the app is told, as when the user types), or
+     * pasted if the app ignores that; in the clipboard if the field is gone.
+     */
+    private fun insert(target: AccessibilityNodeInfo?, dictated: String) {
+        val node = target?.takeIf { it.refresh() && it.isEditable }
+        if (node == null || node.isPassword) {
+            copy(dictated)
+            toast(getString(R.string.copied))
+            return
+        }
+        val text = textOf(node)
+        val (s, e) = selection(node, text)
+        val wanted = text.substring(0, s) + dictated + text.substring(e)
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
+        })
+        if (set && node.refresh() && textOf(node) == wanted) {
+            val cursor = s + dictated.length
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+            })
+            return
+        }
+        // Rich editors and web pages: paste, which they all take.
+        copy(dictated)
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
+    }
+
+    private fun copy(text: String) {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Speaking To Me", text))
+    }
+
+    // --- Little things ----------------------------------------------------------
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "SpeakingToMe"
+        private const val HOLD_MS = 300L
+        private const val MAX_RECORDING_MS = 120_000L
+
+        /** Whether the user turned the bubble on in the accessibility settings. */
+        fun isEnabled(context: Context): Boolean {
+            val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            return list.split(':').any { it.startsWith(context.packageName + "/") }
+        }
+    }
+}

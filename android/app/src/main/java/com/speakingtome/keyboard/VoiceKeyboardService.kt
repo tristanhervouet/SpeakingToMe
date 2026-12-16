@@ -7,9 +7,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
@@ -21,11 +18,9 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.TextView
-import com.speakingtome.core.DictationConfig
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
 import com.speakingtome.core.FieldText
-import com.speakingtome.core.categoryOfPackage
 import com.speakingtome.core.fieldTextAllowed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,13 +43,13 @@ class VoiceKeyboardService : InputMethodService() {
     private val engine by lazy { Engine() }
     private val recorder = Recorder()
     private lateinit var prefs: Prefs
+    private val audioFocus by lazy { AudioFocus(this) }
 
     private var phase = Phase.IDLE
     private var handsFree = false
     private var pressedAt = 0L
     private var job: Job? = null
     private var meter: Job? = null
-    private var focus: AudioFocusRequest? = null
     /** Opened by another keyboard's microphone key: go back to it afterwards. */
     private var openedForVoice = false
 
@@ -229,15 +224,7 @@ class VoiceKeyboardService : InputMethodService() {
         val pkg = info?.packageName.orEmpty()
         val fieldId = info?.fieldId
         val field = readField(info)
-        val config = DictationConfig(
-            style = prefs.style,
-            level = prefs.level,
-            language = prefs.language,
-            category = categoryOfPackage(pkg),
-            voiceCommands = prefs.voiceCommands,
-            dictionary = prefs.dictionary,
-            instructions = prefs.instructions,
-        )
+        val config = prefs.config(pkg)
         val keys = prefs.keys
         job = scope.launch {
             try {
@@ -254,7 +241,7 @@ class VoiceKeyboardService : InputMethodService() {
                 }
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "dictation failed: ${e.code}: ${e.detail}") // Never the text.
-                showError(errorMessage(e.code) + " (${e.code.removePrefix("E:")})")
+                showError(dictationError(e.code))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -377,20 +364,6 @@ class VoiceKeyboardService : InputMethodService() {
         status.text = message
     }
 
-    private fun errorMessage(code: String) = getString(
-        when (code) {
-            "E:no_key" -> R.string.e_no_key
-            "E:no_engine" -> R.string.e_no_engine
-            "E:silence" -> R.string.e_silence
-            "E:network" -> R.string.e_network
-            "E:timeout" -> R.string.e_timeout
-            "E:bad_key" -> R.string.e_bad_key
-            "E:quota" -> R.string.e_quota
-            "E:service" -> R.string.e_service
-            else -> R.string.e_other
-        },
-    )
-
     // --- System ---------------------------------------------------------------
 
     private fun imm() = getSystemService(InputMethodManager::class.java)
@@ -405,24 +378,9 @@ class VoiceKeyboardService : InputMethodService() {
         v.performHapticFeedback(kind)
     }
 
-    /** What is playing pauses while the user speaks, and plays again after. */
-    private fun requestFocus() {
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .build()
-        getSystemService(AudioManager::class.java).requestAudioFocus(req)
-        focus = req
-    }
+    private fun requestFocus() = audioFocus.request()
 
-    private fun abandonFocus() {
-        focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
-        focus = null
-    }
+    private fun abandonFocus() = audioFocus.abandon()
 
     companion object {
         private const val TAG = "SpeakingToMe"

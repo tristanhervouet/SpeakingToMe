@@ -84,4 +84,14 @@
     <string name="azure_add">Add</string>
     <string name="azure_remove">Remove</string>
     <string name="azure_added">Key added (%1$s)</string>
+    <string name="bubble">Floating microphone</string>
+    <string name="bubble_label">Speaking To Me microphone</string>
+    <string name="bubble_description">Shows a microphone bubble over your apps while you type, and writes your dictation at the cursor. Your own keyboard stays. The text of a field is read only if you allow it in Speaking To Me, and never in password fields.</string>
+    <string name="bubble_note">A bubble appears while a text field is active, with your usual keyboard. Hold it to talk, or tap it for hands-free and tap again to finish. Drag it to move it.</string>
+    <string name="bubble_on">Bubble turned on</string>
+    <string name="bubble_enable">Turn on the bubble</string>
+    <string name="bubble_restricted">If Android says the setting is restricted: open App info, menu ⋮, “Allow restricted settings”, then try again.</string>
+    <string name="app_info">App info</string>
+    <string name="copied">No field to write in: the text is in the clipboard</string>
+    <string name="need_mic_app">Allow the microphone in Speaking To Me</string>
 </resources>

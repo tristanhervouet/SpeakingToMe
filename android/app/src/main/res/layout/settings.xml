@@ -19,6 +19,17 @@
             <Button android:id="@+id/ime_pick" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/ime_pick" />
         </LinearLayout>
 
+        <TextView style="@style/Section" android:text="@string/bubble" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/bubble_note" android:textSize="14sp" />
+        <TextView android:id="@+id/bubble_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textSize="15sp" />
+        <LinearLayout android:id="@+id/bubble_setup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/bubble_enable" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/bubble_enable" />
+                <Button android:id="@+id/app_info" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/app_info" />
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/bubble_restricted" android:textSize="13sp" />
+        </LinearLayout>
+
         <TextView style="@style/Section" android:text="@string/try_it" />
         <EditText android:id="@+id/try_field" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" android:gravity="top" />
 

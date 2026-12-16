@@ -79,4 +79,14 @@
     <string name="azure_add">Ajouter</string>
     <string name="azure_remove">Retirer</string>
     <string name="azure_added">Clé ajoutée (%1$s)</string>
+    <string name="bubble">Micro flottant</string>
+    <string name="bubble_label">Micro Speaking To Me</string>
+    <string name="bubble_description">Affiche une bulle micro par-dessus vos apps pendant que vous écrivez, et écrit votre dictée au curseur. Votre clavier habituel reste. Le texte d\'un champ n\'est lu que si vous l\'autorisez dans Speaking To Me, et jamais dans un champ de mot de passe.</string>
+    <string name="bubble_note">Une bulle apparaît quand un champ de texte est actif, avec ton clavier habituel. Maintiens-la pour parler, ou touche-la pour les mains libres et retouche pour finir. Fais-la glisser pour la déplacer.</string>
+    <string name="bubble_on">Bulle activée</string>
+    <string name="bubble_enable">Activer la bulle</string>
+    <string name="bubble_restricted">Si Android dit que le paramètre est restreint : ouvre Infos de l\'appli, menu ⋮, « Autoriser les paramètres restreints », puis réessaie.</string>
+    <string name="app_info">Infos de l\'appli</string>
+    <string name="copied">Aucun champ où écrire : le texte est dans le presse-papiers</string>
+    <string name="need_mic_app">Autorise le micro dans Speaking To Me</string>
 </resources>

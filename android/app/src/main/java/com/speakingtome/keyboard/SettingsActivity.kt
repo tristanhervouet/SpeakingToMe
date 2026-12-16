@@ -54,6 +54,12 @@ class SettingsActivity : Activity() {
         findViewById<Button>(R.id.ime_enable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
+        findViewById<Button>(R.id.bubble_enable).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<Button>(R.id.app_info).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+        }
         findViewById<Button>(R.id.ime_pick).setOnClickListener {
             getSystemService(InputMethodManager::class.java).showInputMethodPicker()
         }
@@ -117,6 +123,9 @@ class SettingsActivity : Activity() {
         val enabled = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
         findViewById<TextView>(R.id.ime_state).text = if (enabled) "✓ " + getString(R.string.ime_ok) else ""
         findViewById<View>(R.id.ime_enable).visibility = if (enabled) View.GONE else View.VISIBLE
+        val bubble = BubbleService.isEnabled(this)
+        findViewById<TextView>(R.id.bubble_state).text = if (bubble) "✓ " + getString(R.string.bubble_on) else ""
+        findViewById<View>(R.id.bubble_setup).visibility = if (bubble) View.GONE else View.VISIBLE
     }
 
     private fun save() {
