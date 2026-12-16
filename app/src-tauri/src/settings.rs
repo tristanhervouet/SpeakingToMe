@@ -71,7 +71,7 @@ impl Default for Prices {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
-    /// Interface language: auto | fr | en
+    /// Interface language: auto, or one of `i18n::UI_LANGUAGES`
     pub language: String,
     /// auto | light | dark
     pub appearance: String,
@@ -300,7 +300,9 @@ impl Settings {
                 *v = default.into();
             }
         }
-        keep(&mut self.language, &["auto", "fr", "en"], "auto");
+        if self.language != "auto" && !crate::i18n::UI_LANGUAGES.contains(&self.language.as_str()) {
+            self.language = "auto".into();
+        }
         keep(&mut self.appearance, &["auto", "light", "dark"], "auto");
         keep(&mut self.trigger, &["lctrl", "rctrl", "ralt", "custom"], "lctrl");
         if self.correct_shortcut.as_ref().is_some_and(|s| !hotkey::valid_correct_shortcut(s)) {

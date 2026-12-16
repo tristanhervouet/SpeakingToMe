@@ -19,7 +19,7 @@ import SyncSettings from "./Sync";
 import { listen } from "@tauri-apps/api/event";
 import { UpdateBanner, UpdateCheck } from "./Updates";
 import { useAutoUpdateCheck } from "./updater";
-import { SPOKEN, errorText, setLanguage, t, type Key } from "./i18n";
+import { SPOKEN, UI_LANGUAGES, errorText, setLanguage, t, type Key } from "./i18n";
 
 type Page = "home" | "insights" | "dictionary" | "styles" | "correction" | "settings";
 
@@ -391,11 +391,7 @@ function SettingsPage({
         <h2>{t("s_general")}</h2>
         <label className="field">
           <span>{t("ui_language")}</span>
-          {select("language", [
-            ["auto", t("lang_auto")],
-            ["fr", "Français"],
-            ["en", "English"],
-          ])}
+          {select("language", [["auto", t("lang_auto")], ...UI_LANGUAGES])}
         </label>
         <label className="field">
           <span>{t("appearance")}</span>

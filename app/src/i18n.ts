@@ -1,5 +1,17 @@
-// Interface texts. To add a language: copy the `en` block, translate it and add
-// it to LANGUAGES. Missing keys fall back to English.
+// Interface texts. English and French are here, the other languages in
+// `locales/`. To add a language: copy a file of `locales/`, translate it, add
+// it to LANGUAGES and UI_LANGUAGES here, and to `UI_LANGUAGES` in
+// `src-tauri/src/i18n.rs` (tray menu). The `Dict` type makes the compiler
+// list any missing key.
+
+import de from "./locales/de";
+import es from "./locales/es";
+import it from "./locales/it";
+import ja from "./locales/ja";
+import nl from "./locales/nl";
+import pl from "./locales/pl";
+import ptBR from "./locales/pt-BR";
+import ptPT from "./locales/pt-PT";
 
 const en = {
   app_name: "Speaking To Me",
@@ -367,7 +379,7 @@ const en = {
   "E:db": "Could not save to the local database",
 };
 
-type Dict = typeof en;
+export type Dict = typeof en;
 
 const fr: Dict = {
   app_name: "Speaking To Me",
@@ -726,14 +738,32 @@ const fr: Dict = {
   "E:db": "Impossible d'enregistrer dans la base locale",
 };
 
-const LANGUAGES: Record<string, Dict> = { en, fr };
+const LANGUAGES: Record<string, Dict> = { en, fr, es, de, it, "pt-BR": ptBR, "pt-PT": ptPT, nl, pl, ja };
 export type Key = keyof Dict;
+
+/** Interface languages offered in the settings, with their own names. */
+export const UI_LANGUAGES: [string, string][] = [
+  ["fr", "Français"],
+  ["en", "English"],
+  ["es", "Español"],
+  ["de", "Deutsch"],
+  ["it", "Italiano"],
+  ["pt-BR", "Português (Brasil)"],
+  ["pt-PT", "Português (Portugal)"],
+  ["nl", "Nederlands"],
+  ["pl", "Polski"],
+  ["ja", "日本語"],
+];
 
 let current: Dict = en;
 
 export function resolveLanguage(setting: string): string {
-  if (setting === "fr" || setting === "en") return setting;
-  return navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en";
+  if (setting in LANGUAGES) return setting;
+  const system = navigator.language.toLowerCase();
+  // Portuguese from Portugal; any other Portuguese is Brazilian.
+  if (system.startsWith("pt")) return system === "pt-pt" ? "pt-PT" : "pt-BR";
+  const base = system.split("-")[0];
+  return base in LANGUAGES ? base : "en";
 }
 
 export function setLanguage(setting: string) {
