@@ -48,13 +48,26 @@ android {
         applicationId = "com.speakingtome.keyboard"
         minSdk = 28
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.4.2"
+        versionCode = 12
+        versionName = "0.5.0"
+    }
+
+    // The publishing key and its password live outside the repository, in
+    // ~/.gradle/gradle.properties (STM_KEYSTORE, STM_KEYSTORE_PASSWORD, STM_KEY_ALIAS).
+    val keystore = providers.gradleProperty("STM_KEYSTORE").orNull
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = providers.gradleProperty("STM_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.gradleProperty("STM_KEY_ALIAS").get()
+            keyPassword = providers.gradleProperty("STM_KEYSTORE_PASSWORD").get()
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
