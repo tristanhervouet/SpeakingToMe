@@ -393,13 +393,6 @@ class BubbleService : AccessibilityService() {
     /** The text around the cursor, when the user allows it: never in a password field or a password manager. */
     private fun readField(node: AccessibilityNodeInfo, pkg: String): FieldText? {
         if (!prefs.useFieldText || node.isPassword || !fieldTextAllowed(pkg)) return null
-        // No cursor reported: the field may only show its placeholder ("Message"), given by
-        // some apps as its text. Paste then, which goes at the real cursor and never keeps it.
-        if (node.textSelectionStart < 0 || node.textSelectionEnd < 0) {
-            copy(dictated.trim())
-            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
-            return
-        }
         if (node.textSelectionStart < 0) return null // Only a placeholder, or a field that hides its text.
         val text = textOf(node)
         val (s, e) = selection(node, text)
@@ -423,6 +416,13 @@ class BubbleService : AccessibilityService() {
         if (node == null || node.isPassword) {
             copy(dictated)
             toast(getString(R.string.copied))
+            return
+        }
+        // No cursor reported: the field may only show its placeholder ("Message"), given by
+        // some apps as its text. Paste then, which goes at the real cursor and never keeps it.
+        if (node.textSelectionStart < 0 || node.textSelectionEnd < 0) {
+            copy(dictated.trim())
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
             return
         }
         val text = textOf(node)
