@@ -403,9 +403,54 @@ pub fn edge_breaks(raw: &str, language: Option<&str>) -> (&'static str, &'static
     (lead, trail)
 }
 
+/// A dictation that is only an action, said on its own: "efface ça" takes back
+/// the last dictation, "envoie" sends the message. Said within a sentence, the
+/// words are text ("je t'envoie le fichier"), so only the whole dictation counts.
+pub fn action(raw: &str) -> Option<&'static str> {
+    const UNDO: &[&str] = &[
+        "efface ca", "efface", "effacer", "efface ca stp", "annule", "annuler", "annule ca", "supprime ca",
+        "undo", "delete that", "scratch that", "erase that",
+        "borra eso", "deshacer", "losch das", "rückgängig", "cancella", "annulla",
+    ];
+    const SEND: &[&str] = &[
+        "envoie", "envoyer", "envoie le", "envoie ca", "envoie le message", "envoyer le message",
+        "send", "send it", "send message", "send the message",
+        "envia", "enviar", "senden", "abschicken", "invia",
+    ];
+    let said: String = raw
+        .to_lowercase()
+        .replace(['ç'], "c")
+        .replace(['ö'], "o")
+        .replace(['í'], "i")
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
+        .collect();
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    if UNDO.contains(&said.as_str()) {
+        Some("undo")
+    } else if SEND.contains(&said.as_str()) {
+        Some("send")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actions_said_alone() {
+        assert_eq!(action("Efface ça."), Some("undo"));
+        assert_eq!(action("efface-ça !"), Some("undo"));
+        assert_eq!(action("Scratch that."), Some("undo"));
+        assert_eq!(action("Envoie."), Some("send"));
+        assert_eq!(action("Envoie le message"), Some("send"));
+        assert_eq!(action("Send it."), Some("send"));
+        assert_eq!(action("Je t'envoie le fichier."), None);
+        assert_eq!(action("Efface ça et recommence."), None);
+        assert_eq!(action(""), None);
+    }
 
     fn fr(t: &str) -> String {
         apply(t, Some("fr"))

@@ -47,7 +47,7 @@
     <string name="language">Language spoken</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Spoken commands (“new line”, “comma”…)</string>
+    <string name="voice_commands">Spoken commands (“new line”, “comma”…, and on their own “scratch that”, “send”)</string>
     <string name="use_field">Follow on from the text already written (the field\'s text is sent with the dictation)</string>
     <string name="auto_return">Go back to the previous keyboard after a dictation</string>
     <string name="dictionary">Dictionary</string>
@@ -182,4 +182,6 @@
     <string name="apps_note">The apps you dictated into, and the kind of text written there.</string>
     <string name="apps_empty">None yet: dictate in an app and it shows here.</string>
     <string name="cat_auto">Automatic (%1$s)</string>
+    <string name="nothing_to_undo">Nothing to undo: the field changed since the last dictation.</string>
+    <string name="no_send">No send button found in this app.</string>
 </resources>

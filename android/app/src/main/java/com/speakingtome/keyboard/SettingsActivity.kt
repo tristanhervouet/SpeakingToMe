@@ -370,13 +370,13 @@ class SettingsActivity : Activity() {
 
     // --- Settings ---------------------------------------------------------------
 
-    /** One box per language, three per row; the current language stays ticked. */
+    /** One box per language, two per row, on one line; the current language stays ticked. */
     private fun showFavoriteLanguages() {
         val box = findViewById<LinearLayout>(R.id.fav_langs)
         box.removeAllViews()
         val names = resources.getStringArray(R.array.languages)
         val favorites = prefs.favoriteLanguages
-        Prefs.LANGUAGES.chunked(3).forEach { codes ->
+        Prefs.LANGUAGES.chunked(2).forEach { codes ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             codes.forEach { code ->
                 row.addView(CheckBox(this).apply {
@@ -384,6 +384,11 @@ class SettingsActivity : Activity() {
                     textSize = 14f
                     setTextColor(getColor(R.color.fg))
                     buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    // Arabic too starts next to its box.
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                     isChecked = code in favorites
                     isEnabled = code != prefs.language
                     setOnCheckedChangeListener { _, on ->
@@ -393,7 +398,7 @@ class SettingsActivity : Activity() {
                     }
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
-            repeat(3 - codes.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
+            repeat(2 - codes.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
             box.addView(row)
         }
     }

@@ -42,7 +42,7 @@
     <string name="language">Langue parlée</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…)</string>
+    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…, et dites seules « efface ça », « envoie »)</string>
     <string name="use_field">Enchaîner avec le texte déjà écrit (le texte du champ est envoyé avec la dictée)</string>
     <string name="auto_return">Revenir au clavier précédent après une dictée</string>
     <string name="dictionary">Dictionnaire</string>
@@ -177,4 +177,6 @@
     <string name="apps_note">Les applications où vous avez dicté, et le type de texte qu\'on y écrit.</string>
     <string name="apps_empty">Aucune pour l\'instant : dictez dans une application et elle apparaîtra ici.</string>
     <string name="cat_auto">Automatique (%1$s)</string>
+    <string name="nothing_to_undo">Rien à effacer : le champ a changé depuis la dernière dictée.</string>
+    <string name="no_send">Pas de bouton d\'envoi trouvé dans cette application.</string>
 </resources>

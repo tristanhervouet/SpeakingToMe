@@ -1,5 +1,7 @@
 package com.speakingtome.keyboard
 
+import android.os.Build
+import com.speakingtome.core.spokenAction
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
@@ -309,9 +311,15 @@ class BubbleService : AccessibilityService() {
         job = scope.launch {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
-                insert(node, r.text)
-                prefs.saveTiming(r, releasedAt)
-                remember(prefs, r, pkg, config.category)
+                when (if (config.voiceCommands) spokenAction(r.raw) else null) {
+                    "undo" -> undo()
+                    "send" -> send(node)
+                    else -> {
+                        insert(node, r.text)
+                        prefs.saveTiming(r, releasedAt)
+                        remember(prefs, r, pkg, config.category)
+                    }
+                }
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "bubble dictation failed: ${e.code}: ${e.detail}") // Never the text.
                 toast(dictationError(e.code))
@@ -433,7 +441,64 @@ class BubbleService : AccessibilityService() {
      * set as the field's text (the app is told, as when the user types), or
      * pasted if the app ignores that; in the clipboard if the field is gone.
      */
+    /** The field as it was before the last dictation, and as that dictation left it, for "efface ça". */
+    private class Undo(val node: AccessibilityNodeInfo, val before: String, val after: String, val cursor: Int)
+    private var lastInsert: Undo? = null
+
+    private fun keepForUndo(node: AccessibilityNodeInfo, before: String, cursor: Int) {
+        lastInsert = if (node.refresh()) Undo(node, before, textOf(node), cursor) else null
+    }
+
+    /** "Efface ça": the field goes back to what it was, if nothing changed it since. */
+    private fun undo() {
+        val u = lastInsert
+        lastInsert = null
+        if (u == null || !u.node.refresh() || textOf(u.node) != u.after) {
+            toast(getString(R.string.nothing_to_undo))
+            return
+        }
+        u.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, u.before)
+        })
+        val cursor = u.cursor.coerceAtMost(u.before.length)
+        u.node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+        })
+    }
+
+    /** "Envoie": the app's send button, found by its name; else the keyboard's enter action. */
+    private fun send(target: AccessibilityNodeInfo?) {
+        lastInsert = null
+        val button = rootInActiveWindow?.let { findSendButton(it) }
+        if (button != null && button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+        val node = target?.takeIf { it.refresh() }
+        if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        ) return
+        toast(getString(R.string.no_send))
+    }
+
+    private fun findSendButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque(listOf(root))
+        var seen = 0
+        while (queue.isNotEmpty() && seen++ < 600) {
+            val n = queue.removeFirst()
+            if (n.isVisibleToUser && n.isEnabled && n.isClickable && isSendLabel(n)) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.addLast(it) }
+        }
+        return null
+    }
+
+    private fun isSendLabel(n: AccessibilityNodeInfo): Boolean {
+        val label = (n.contentDescription ?: n.text)?.toString()?.trim()?.lowercase().orEmpty()
+        val id = n.viewIdResourceName?.substringAfterLast('/')?.lowercase().orEmpty()
+        return label in SEND_LABELS || label.startsWith("send ") || label.startsWith("envoyer ") ||
+            id == "send" || id.startsWith("send_") || id.endsWith("_send") || id.contains("send_button")
+    }
+
     private fun insert(target: AccessibilityNodeInfo?, dictated: String) {
+        lastInsert = null
         val node = target?.takeIf { it.refresh() && it.isEditable }
         if (node == null || node.isPassword) {
             copy(dictated)
@@ -445,6 +510,7 @@ class BubbleService : AccessibilityService() {
         if (node.textSelectionStart < 0 || node.textSelectionEnd < 0) {
             copy(dictated.trim())
             if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
+            else keepForUndo(node, "", 0)
             return
         }
         val text = textOf(node)
@@ -461,11 +527,13 @@ class BubbleService : AccessibilityService() {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
             })
+            keepForUndo(node, text, s)
             return
         }
         // Rich editors and web pages: paste, which they all take.
         copy(dictated)
         if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
+        else keepForUndo(node, text, s)
     }
 
     private fun copy(text: String) {
@@ -481,6 +549,7 @@ class BubbleService : AccessibilityService() {
     companion object {
         private const val TAG = "SpeakingToMe"
         private const val HOLD_MS = 300L
+        private val SEND_LABELS = setOf("send", "envoyer", "envoi", "send message", "envoyer le message", "envoyer un message", "enviar", "senden", "invia")
         private const val MAX_RECORDING_MS = 120_000L
 
         /** Whether the user turned the bubble on in the accessibility settings. */

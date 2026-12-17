@@ -337,6 +337,12 @@ pub fn field_text_allowed(package: String) -> bool {
     !NO_FIELD_TEXT.contains(&package.as_str())
 }
 
+/// "undo" or "send" when the whole dictation is that action ("efface ça", "envoie").
+#[uniffi::export]
+pub fn spoken_action(raw: String) -> Option<String> {
+    voice_core::commands::action(&raw).map(str::to_string)
+}
+
 /// The kind of app, from its Android package name.
 #[uniffi::export]
 pub fn category_of_package(package: String) -> String {

@@ -1,5 +1,7 @@
 package com.speakingtome.keyboard
 
+import android.widget.Toast
+import com.speakingtome.core.spokenAction
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -232,12 +234,18 @@ class VoiceKeyboardService : InputMethodService() {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
                 val now = currentInputEditorInfo
-                if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                val action = if (config.voiceCommands) spokenAction(r.raw) else null
+                if (action != null && now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                    if (action == "undo") undo() else send(now)
+                    done()
+                } else if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
                     val ic = currentInputConnection
                     // The spaces that join it to the text around, even when that text is not sent.
                     val before = ic?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
                     val after = ic?.getTextAfterCursor(40, 0)?.toString().orEmpty()
-                    ic?.commitText(spaced(before, after, r.text.trim()), 1)
+                    val text = spaced(before, after, r.text.trim())
+                    ic?.commitText(text, 1)
+                    lastCommitted = text
                     prefs.saveTiming(r, releasedAt)
                     remember(prefs, r, pkg, config.category)
                     done()
@@ -389,6 +397,36 @@ class VoiceKeyboardService : InputMethodService() {
     private fun requestFocus() = audioFocus.request()
 
     private fun abandonFocus() = audioFocus.abandon()
+
+    /** The last dictation written, for "efface ça". */
+    private var lastCommitted: String? = null
+
+    /** "Efface ça": removes the last dictation if it is still just before the cursor. */
+    private fun undo() {
+        val text = lastCommitted
+        lastCommitted = null
+        val ic = currentInputConnection
+        if (text == null || ic == null || ic.getTextBeforeCursor(text.length, 0)?.toString() != text) {
+            Toast.makeText(this, R.string.nothing_to_undo, Toast.LENGTH_SHORT).show()
+            return
+        }
+        ic.deleteSurroundingText(text.length, 0)
+    }
+
+    /** "Envoie": the field's own action (send, go, search…), else the enter key. */
+    private fun send(info: EditorInfo) {
+        lastCommitted = null
+        val ic = currentInputConnection ?: return
+        val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0 &&
+            action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+        ) {
+            ic.performEditorAction(action)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
+    }
 
     companion object {
         private const val TAG = "SpeakingToMe"
