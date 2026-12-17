@@ -33,27 +33,47 @@ object Updates {
     /** A newer version: its number, and where to get it. */
     data class Release(val version: String, val url: String)
 
-    /** Looks at most every 12 hours; `force` looks now. */
-    fun check(context: Context, force: Boolean = false) {
+    /** What a check found: a newer version, none, or no answer. */
+    sealed interface Result {
+        data class Newer(val release: Release) : Result
+        data object UpToDate : Result
+        data object Failed : Result
+    }
+
+    /**
+     * Looks at most every 12 hours; `force` looks now (the button of the
+     * settings). `done` is called on the main thread with what was found.
+     */
+    fun check(context: Context, force: Boolean = false, done: ((Result) -> Unit)? = null) {
         val app = context.applicationContext
         val prefs = Prefs(app)
         val now = System.currentTimeMillis()
         if (!force && now - prefs.updateCheckedAt < EVERY_MS) return
         prefs.updateCheckedAt = now
         scope.launch {
-            val found = runCatching { latest() }.onFailure { Log.w("SpeakingToMe", "update check failed: ${it.javaClass.simpleName}") }.getOrNull()
-            val mine = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull().orEmpty()
-            if (found != null && newer(found.version, mine)) {
-                prefs.updateAvailable = found.version + "\n" + found.url
-                if (prefs.updateNotified != found.version) {
-                    prefs.updateNotified = found.version
-                    notify(app, found)
-                }
-            } else {
+            val answer = runCatching { latest() }.onFailure { Log.w("SpeakingToMe", "update check failed: ${it.javaClass.simpleName}") }
+            val found = answer.getOrNull()
+            val mine = version(app)
+            val result = when {
+                answer.isFailure -> Result.Failed
+                found != null && newer(found.version, mine) -> Result.Newer(found)
+                else -> Result.UpToDate
+            }
+            if (result is Result.Newer) {
+                prefs.updateAvailable = found!!.version + "\n" + found.url
+                // Marked only once shown: without the permission yet, the next check tries again.
+                if (prefs.updateNotified != found.version && notify(app, found)) prefs.updateNotified = found.version
+            } else if (result == Result.UpToDate) {
                 prefs.updateAvailable = ""
             }
+            if (answer.isFailure) prefs.updateCheckedAt = 0 // Try again at the next opening.
+            done?.let { android.os.Handler(android.os.Looper.getMainLooper()).post { it(result) } }
         }
     }
+
+    /** This app's version, "0.8.2". */
+    fun version(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
 
     /** The newer version found by the last check, if any. */
     fun available(context: Context): Release? =
@@ -98,10 +118,11 @@ object Updates {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun notify(context: Context, r: Release) {
+    /** True when the notification could be shown. */
+    private fun notify(context: Context, r: Release): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        ) return false
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT),
@@ -118,5 +139,6 @@ object Updates {
             .setAutoCancel(true)
             .build()
         nm.notify(1, n)
+        return true
     }
 }

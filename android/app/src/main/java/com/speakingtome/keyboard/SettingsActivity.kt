@@ -214,6 +214,29 @@ class SettingsActivity : Activity() {
         loadHistory()
     }
 
+    /** The button of the About card: looks now, and says what it found. */
+    private fun checkUpdate() {
+        val button = findViewById<TextView>(R.id.update_check)
+        val state = findViewById<TextView>(R.id.update_state)
+        button.isEnabled = false
+        state.visibility = View.VISIBLE
+        state.setText(R.string.update_checking)
+        Updates.check(this, force = true) { result ->
+            if (isDestroyed) return@check
+            button.isEnabled = true
+            when (result) {
+                is Updates.Result.Newer -> {
+                    state.text = getString(R.string.update_found, result.release.version)
+                    button.text = getString(R.string.update_download, result.release.version)
+                    button.setOnClickListener { Updates.open(this, result.release) }
+                }
+                Updates.Result.UpToDate -> state.text = getString(R.string.update_none, Updates.version(this))
+                Updates.Result.Failed -> state.setText(R.string.update_failed)
+            }
+            showUpdate()
+        }
+    }
+
     /** A newer version, on the home page; asks once to allow its notifications. */
     private fun showUpdate() {
         val r = Updates.available(this)
@@ -535,6 +558,8 @@ class SettingsActivity : Activity() {
         findViewById<View>(R.id.bubble_enable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
+        findViewById<TextView>(R.id.about_version).text = getString(R.string.about_version, Updates.version(this))
+        findViewById<View>(R.id.update_check).setOnClickListener { checkUpdate() }
         findViewById<View>(R.id.app_info).setOnClickListener {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }

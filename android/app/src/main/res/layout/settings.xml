@@ -228,6 +228,13 @@
                         <TextView style="@style/Hint" android:text="@string/history_note" />
                         <TextView android:id="@+id/history_clear" style="@style/Btn.Secondary" android:text="@string/history_clear" android:textColor="@color/danger" />
                     </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/about" />
+                        <TextView android:id="@+id/about_version" style="@style/Body" />
+                        <TextView android:id="@+id/update_check" style="@style/Btn.Secondary" android:text="@string/update_check" />
+                        <TextView android:id="@+id/update_state" style="@style/Hint" android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
             </ScrollView>
         </FrameLayout>

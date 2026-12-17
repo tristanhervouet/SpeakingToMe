@@ -226,4 +226,12 @@
     <string name="cmd_title">Spoken commands</string>
     <string name="cmd_text">While dictating, you can format the text by voice: say “new line”, “new paragraph”, “comma”, “period”, “question mark”…\n\nSaid alone, a few words act on the text:\n• “scratch that” removes the last dictation, or puts the text back as it was before a correction\n• “correct” fixes the mistakes of the selection, or of the sentence at the cursor\n• “send” sends the message</string>
     <string name="cmd_off">Spoken commands are turned off: turn them on in Settings.</string>
+    <string name="about">About</string>
+    <string name="about_version">Speaking To Me for Android, version %1$s</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Looking for a new version…</string>
+    <string name="update_found">Version %1$s is out.</string>
+    <string name="update_download">Download version %1$s</string>
+    <string name="update_none">You have the latest version (%1$s).</string>
+    <string name="update_failed">Could not reach GitHub: check the connection and try again.</string>
 </resources>
