@@ -22,9 +22,67 @@ class Prefs(context: Context) {
         get() = sp.getString("language", "auto")!!
         set(v) = sp.edit().putString("language", v).apply()
 
-    /** Languages offered by the label of the keyboard, in order. */
-    val favoriteLanguages: List<String>
-        get() = listOf("auto", "fr", "en").let { base -> if (language in base) base else base + language }
+    /**
+     * The languages of the quick switch (the bubble's badge, the keyboard's label), in the
+     * order of [LANGUAGES]: the ones chosen, and always the current one, as on Windows.
+     */
+    var favoriteLanguages: List<String>
+        get() {
+            val chosen = sp.getString("favorite_languages", null)?.split(',')?.filter { it in LANGUAGES }
+                ?.takeIf { it.isNotEmpty() } ?: listOf("auto", "fr", "en")
+            return LANGUAGES.filter { it in chosen || it == language }
+        }
+        set(v) = sp.edit().putString("favorite_languages", v.filter { it in LANGUAGES }.distinct().joinToString(",")).apply()
+
+    /** The style and level of one kind of app (email, messaging, ai, document, other). */
+    fun styleOf(category: String): Pair<String, String> {
+        val o = runCatching { JSONObject(sp.getString("styles", "{}")!!) }.getOrDefault(JSONObject()).optJSONObject(category)
+        val (style, level) = defaultStyle(category)
+        return (o?.optString("style")?.takeIf { it in STYLES } ?: style) to (o?.optString("level")?.takeIf { it in LEVELS } ?: level)
+    }
+
+    fun setStyleOf(category: String, style: String, level: String) {
+        val all = runCatching { JSONObject(sp.getString("styles", "{}")!!) }.getOrDefault(JSONObject())
+        all.put(category, JSONObject().put("style", style).put("level", level))
+        sp.edit().putString("styles", all.toString()).apply()
+    }
+
+    /** As on Windows: casual for messages and AI prompts, formal for the rest; "other" keeps the older single setting. */
+    private fun defaultStyle(category: String) = when (category) {
+        "messaging", "ai" -> "casual" to "clean"
+        "other" -> style to level
+        else -> "formal" to "clean"
+    }
+
+    /** The kind the user chose for an app, or null to let the app find it. */
+    fun categoryOverride(pkg: String): String? =
+        runCatching { JSONObject(sp.getString("app_categories", "{}")!!) }.getOrNull()?.optString(pkg)?.takeIf { it in CATEGORIES }
+
+    fun setCategoryOverride(pkg: String, category: String?) {
+        val all = runCatching { JSONObject(sp.getString("app_categories", "{}")!!) }.getOrDefault(JSONObject())
+        if (category == null) all.remove(pkg) else all.put(pkg, category)
+        sp.edit().putString("app_categories", all.toString()).apply()
+    }
+
+    /** The apps dictated into, most recent first (at most 30), for the per-app setting. */
+    val appsSeen: List<String>
+        get() = runCatching { JSONObject(sp.getString("apps_seen", "{}")!!) }.getOrDefault(JSONObject()).let { o ->
+            o.keys().asSequence().toList().sortedByDescending { o.optLong(it) }
+        }
+
+    fun sawApp(pkg: String) {
+        if (pkg.isEmpty() || pkg == "com.speakingtome.keyboard") return
+        val o = runCatching { JSONObject(sp.getString("apps_seen", "{}")!!) }.getOrDefault(JSONObject())
+        o.put(pkg, System.currentTimeMillis())
+        val keep = o.keys().asSequence().toList().sortedByDescending { o.optLong(it) }.take(30).toSet()
+        o.keys().asSequence().toList().filter { it !in keep }.forEach { o.remove(it) }
+        sp.edit().putString("apps_seen", o.toString()).apply()
+    }
+
+    /** When the shared settings (languages, styles) were last changed here, to merge with Windows. */
+    var settingsUpdatedAt: Long
+        get() = sp.getLong("settings_updated_at", 0)
+        set(v) = sp.edit().putLong("settings_updated_at", v).apply()
 
     var style: String
         get() = sp.getString("style", "formal")!!
@@ -170,6 +228,7 @@ class Prefs(context: Context) {
         private const val ALIAS = "speaking-to-me-keys"
         val STYLES = listOf("formal", "casual", "very-casual")
         val LEVELS = listOf("raw", "clean", "rewrite")
-        val LANGUAGES = listOf("auto", "fr", "en", "es", "de", "it", "pt", "nl", "pl", "ja")
+        val LANGUAGES = listOf("auto", "fr", "en", "es", "de", "it", "pt", "nl", "pl", "ja", "zh", "ar")
+        val CATEGORIES = listOf("email", "messaging", "ai", "document", "other")
     }
 }

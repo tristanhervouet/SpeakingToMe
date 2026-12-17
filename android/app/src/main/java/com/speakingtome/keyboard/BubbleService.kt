@@ -377,7 +377,7 @@ class BubbleService : AccessibilityService() {
     }
 
     private fun nextLanguage() {
-        val cycle = listOf("auto", "fr", "en")
+        val cycle = prefs.favoriteLanguages
         val now = cycle.indexOf(prefs.language)
         prefs.language = cycle[(now + 1) % cycle.size]
         showLanguage()

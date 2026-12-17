@@ -78,6 +78,8 @@
         <item>Nederlands</item>
         <item>Polski</item>
         <item>日本語</item>
+        <item>中文</item>
+        <item>العربية</item>
     </string-array>
     <string name="azure_title">MAI-Transcribe (Azure Speech): one key per region</string>
     <string name="azure_note">The region of each key is found on its own. With two regions, the faster one answers and the other takes over if it fails.</string>
@@ -172,4 +174,12 @@
     <string name="sync_e_other">Sync failed (%1$s).</string>
     <string name="pill_handsfree">Hands-free</string>
     <string name="lang_badge_show">Show the language on the bubble (a tap changes it)</string>
+    <string name="fav_languages">Quick switch languages</string>
+    <string name="fav_languages_note">The languages a tap on the bubble\'s badge (or the keyboard\'s label) goes through.</string>
+    <string name="category_pick">Style for</string>
+    <string name="category_note">Each kind of app has its own style. The app finds the kind by itself; you can change it per app below.</string>
+    <string name="apps_title">Apps</string>
+    <string name="apps_note">The apps you dictated into, and the kind of text written there.</string>
+    <string name="apps_empty">None yet: dictate in an app and it shows here.</string>
+    <string name="cat_auto">Automatic (%1$s)</string>
 </resources>

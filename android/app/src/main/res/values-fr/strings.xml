@@ -73,6 +73,8 @@
         <item>Nederlands</item>
         <item>Polski</item>
         <item>日本語</item>
+        <item>中文</item>
+        <item>العربية</item>
     </string-array>
     <string name="azure_title">MAI-Transcribe (Azure Speech) : une clé par région</string>
     <string name="azure_note">La région de chaque clé est trouvée toute seule. Avec deux régions, la plus rapide répond et l\'autre prend le relais.</string>
@@ -167,4 +169,12 @@
     <string name="sync_e_other">La synchro a échoué (%1$s).</string>
     <string name="pill_handsfree">Mains libres</string>
     <string name="lang_badge_show">Afficher la langue sur la bulle (un appui la change)</string>
+    <string name="fav_languages">Langues du changement rapide</string>
+    <string name="fav_languages_note">Les langues que parcourt un appui sur le badge de la bulle (ou sur l\'étiquette du clavier).</string>
+    <string name="category_pick">Style pour</string>
+    <string name="category_note">Chaque type d\'application a son style. L\'app reconnaît le type toute seule ; vous pouvez le changer par application plus bas.</string>
+    <string name="apps_title">Applications</string>
+    <string name="apps_note">Les applications où vous avez dicté, et le type de texte qu\'on y écrit.</string>
+    <string name="apps_empty">Aucune pour l\'instant : dictez dans une application et elle apparaîtra ici.</string>
+    <string name="cat_auto">Automatique (%1$s)</string>
 </resources>

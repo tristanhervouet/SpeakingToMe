@@ -163,6 +163,7 @@ object Sync {
         if (merge(context, history, remotes)) {
             prefs.dictionary = history.dictionaryText()
         }
+        takeSettings(prefs, remotes)
 
         // 2. Ours, only when it changed.
         val snapshot = snapshot(context, history, device)
@@ -248,6 +249,30 @@ object Sync {
     }
 
     /** Merges the other devices' rows; true when the dictionary changed. */
+    /**
+     * The languages and styles set on Windows, when changed there after here. Only read:
+     * the phone sends no settings, so the PC's own (shortcut, button…) stay as they are.
+     */
+    private fun takeSettings(prefs: Prefs, remotes: List<JSONObject>) {
+        val newest = remotes.mapNotNull { it.optJSONObject("settings") }.maxByOrNull { it.optLong("updated_at") } ?: return
+        val at = newest.optLong("updated_at")
+        if (at <= prefs.settingsUpdatedAt) return
+        newest.optString("dictation_language").takeIf { it in Prefs.LANGUAGES }?.let { prefs.language = it }
+        newest.optJSONArray("favorite_languages")?.let { a ->
+            val list = (0 until a.length()).map { a.optString(it) }.filter { it in Prefs.LANGUAGES }
+            if (list.isNotEmpty()) prefs.favoriteLanguages = list
+        }
+        newest.optJSONObject("styles")?.let { styles ->
+            for (category in Prefs.CATEGORIES) {
+                val o = styles.optJSONObject(category) ?: continue
+                val style = o.optString("style").takeIf { it in Prefs.STYLES } ?: continue
+                val level = o.optString("level").takeIf { it in Prefs.LEVELS } ?: continue
+                prefs.setStyleOf(category, style, level)
+            }
+        }
+        prefs.settingsUpdatedAt = at
+    }
+
     private fun merge(context: Context, history: History, remotes: List<JSONObject>): Boolean {
         val keepHistory = Prefs(context).historyOn
         var dictionaryChanged = false

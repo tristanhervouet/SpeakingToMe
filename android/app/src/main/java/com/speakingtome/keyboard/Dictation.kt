@@ -11,11 +11,21 @@ import com.speakingtome.core.categoryOfPackage
 /** What the keyboard and the bubble share. */
 
 /** The dictation settings, for a field of the app `pkg`. */
-fun Prefs.config(pkg: String) = DictationConfig(
+fun Prefs.config(pkg: String): DictationConfig {
+    sawApp(pkg)
+    val category = categoryOf(pkg)
+    val (style, level) = styleOf(category)
+    return config(category, style, level)
+}
+
+/** The kind of app: the user's choice for it, else the one found from its package. */
+fun Prefs.categoryOf(pkg: String) = categoryOverride(pkg) ?: categoryOfPackage(pkg)
+
+private fun Prefs.config(category: String, style: String, level: String) = DictationConfig(
     style = style,
     level = level,
     language = language,
-    category = categoryOfPackage(pkg),
+    category = category,
     voiceCommands = voiceCommands,
     dictionary = dictionary,
     instructions = instructions,

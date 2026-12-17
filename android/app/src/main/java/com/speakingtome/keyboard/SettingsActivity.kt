@@ -1,5 +1,6 @@
 package com.speakingtome.keyboard
 
+import com.speakingtome.core.categoryOfPackage
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -97,6 +98,7 @@ class SettingsActivity : Activity() {
         refreshSetup()
         refreshHome()
         refreshSync()
+        showApps()
         // Pick up what changed on Windows, at most once a minute.
         if (Sync.isOn(this) && System.currentTimeMillis() - prefs.syncLast > 60_000) syncNow(quiet = true)
     }
@@ -368,6 +370,100 @@ class SettingsActivity : Activity() {
 
     // --- Settings ---------------------------------------------------------------
 
+    /** One box per language, three per row; the current language stays ticked. */
+    private fun showFavoriteLanguages() {
+        val box = findViewById<LinearLayout>(R.id.fav_langs)
+        box.removeAllViews()
+        val names = resources.getStringArray(R.array.languages)
+        val favorites = prefs.favoriteLanguages
+        Prefs.LANGUAGES.chunked(3).forEach { codes ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            codes.forEach { code ->
+                row.addView(CheckBox(this).apply {
+                    text = names[Prefs.LANGUAGES.indexOf(code)]
+                    textSize = 14f
+                    setTextColor(getColor(R.color.fg))
+                    buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
+                    isChecked = code in favorites
+                    isEnabled = code != prefs.language
+                    setOnCheckedChangeListener { _, on ->
+                        val now = prefs.favoriteLanguages
+                        prefs.favoriteLanguages = if (on) now + code else now - code
+                        prefs.settingsUpdatedAt = System.currentTimeMillis()
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            repeat(3 - codes.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
+            box.addView(row)
+        }
+    }
+
+    private var styleCategory = "other"
+
+    /** The style and correction of the kind of app picked above them. */
+    private fun setUpStyles() {
+        val names = Prefs.CATEGORIES.map { categoryLabel(it) }
+        findViewById<Spinner>(R.id.category).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, R.layout.spinner_item, names)
+            setSelection(Prefs.CATEGORIES.indexOf(styleCategory))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, rowId: Long) {
+                    styleCategory = Prefs.CATEGORIES[position]
+                    showStyle()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        }
+        showStyle()
+    }
+
+    private fun showStyle() {
+        val category = styleCategory
+        val (style, level) = prefs.styleOf(category)
+        fun save(newStyle: String, newLevel: String) {
+            if (category != styleCategory || (newStyle to newLevel) == prefs.styleOf(category)) return
+            prefs.setStyleOf(category, newStyle, newLevel)
+            prefs.settingsUpdatedAt = System.currentTimeMillis()
+        }
+        spinner(R.id.style, R.array.styles, Prefs.STYLES, style) { save(it, prefs.styleOf(category).second) }
+        spinner(R.id.level, R.array.levels, Prefs.LEVELS, level) { save(prefs.styleOf(category).first, it) }
+    }
+
+    /** The apps dictated into, each with its kind: found by the app, or chosen by the user. */
+    private fun showApps() {
+        val list = findViewById<LinearLayout>(R.id.apps_list)
+        list.removeAllViews()
+        val apps = prefs.appsSeen
+        findViewById<View>(R.id.apps_empty).visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
+        for (pkg in apps) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            row.addView(TextView(this).apply {
+                text = appLabel(pkg) ?: pkg
+                textSize = 14f
+                setTextColor(getColor(R.color.fg))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val values = listOf<String?>(null) + Prefs.CATEGORIES
+            val names = listOf(getString(R.string.cat_auto, categoryLabel(categoryOfPackage(pkg)))) + Prefs.CATEGORIES.map { categoryLabel(it) }
+            row.addView(Spinner(this).apply {
+                adapter = ArrayAdapter(this@SettingsActivity, R.layout.spinner_item, names)
+                setPopupBackgroundResource(R.color.card_strong)
+                setSelection(values.indexOf(prefs.categoryOverride(pkg)).coerceAtLeast(0))
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, rowId: Long) =
+                        prefs.setCategoryOverride(pkg, values[position])
+                    override fun onNothingSelected(parent: AdapterView<*>?) {}
+                }
+            }, LinearLayout.LayoutParams(dp(190), LinearLayout.LayoutParams.WRAP_CONTENT))
+            list.addView(row)
+        }
+    }
+
     private fun setUpSettings() {
         findViewById<View>(R.id.mic_allow).setOnClickListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
@@ -400,9 +496,15 @@ class SettingsActivity : Activity() {
         findViewById<View>(R.id.azure_add).setOnClickListener { addAzureKey() }
         azure.setOnEditorActionListener { _, _, _ -> addAzureKey(); true }
 
-        spinner(R.id.language, R.array.languages, Prefs.LANGUAGES, prefs.language) { prefs.language = it }
-        spinner(R.id.style, R.array.styles, Prefs.STYLES, prefs.style) { prefs.style = it }
-        spinner(R.id.level, R.array.levels, Prefs.LEVELS, prefs.level) { prefs.level = it }
+        spinner(R.id.language, R.array.languages, Prefs.LANGUAGES, prefs.language) {
+            if (it != prefs.language) {
+                prefs.language = it
+                prefs.settingsUpdatedAt = System.currentTimeMillis()
+            }
+            showFavoriteLanguages()
+        }
+        showFavoriteLanguages()
+        setUpStyles()
         check(R.id.voice_commands, prefs.voiceCommands) { prefs.voiceCommands = it }
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
         check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }

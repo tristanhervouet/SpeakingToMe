@@ -163,12 +163,26 @@
                         <TextView style="@style/H2" android:text="@string/dictation" />
                         <TextView style="@style/Label" android:layout_marginTop="4dp" android:text="@string/language" />
                         <Spinner android:id="@+id/language" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
+                        <TextView style="@style/Label" android:text="@string/fav_languages" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/fav_languages_note" />
+                        <LinearLayout android:id="@+id/fav_langs" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+
+                        <TextView style="@style/Label" android:layout_marginTop="18dp" android:text="@string/category_pick" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/category_note" />
+                        <Spinner android:id="@+id/category" android:layout_marginTop="6dp" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
                         <TextView style="@style/Label" android:text="@string/style" />
                         <Spinner android:id="@+id/style" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
                         <TextView style="@style/Label" android:text="@string/level" />
                         <Spinner android:id="@+id/level" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
                         <CheckBox android:id="@+id/voice_commands" style="@style/Check" android:layout_marginTop="14dp" android:text="@string/voice_commands" />
                         <CheckBox android:id="@+id/use_field" style="@style/Check" android:text="@string/use_field" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/apps_title" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/apps_note" />
+                        <TextView android:id="@+id/apps_empty" style="@style/Body" android:layout_marginTop="10dp" android:textColor="@color/muted" android:text="@string/apps_empty" />
+                        <LinearLayout android:id="@+id/apps_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
                     </LinearLayout>
 
                     <LinearLayout style="@style/Card">
