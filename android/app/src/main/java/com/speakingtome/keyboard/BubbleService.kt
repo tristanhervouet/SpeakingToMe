@@ -200,7 +200,9 @@ class BubbleService : AccessibilityService() {
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
-                if (!dragging && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
+                // Held long enough to be push-to-talk: a finger that moves a little does not drag.
+                val talking = phase == Phase.RECORDING && !handsFree && SystemClock.uptimeMillis() - pressedAt >= HOLD_MS
+                if (!dragging && !talking && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
                     dragging = true
                     if (phase == Phase.RECORDING && !handsFree) cancelDictation()
                 }

@@ -51,7 +51,8 @@ class Pill(context: Context, private val level: () -> Float) : View(context) {
     private val text: String
         get() = context.getString(
             when (mode) {
-                Mode.LISTENING, Mode.HANDS_FREE -> R.string.pill_listening
+                Mode.LISTENING -> R.string.pill_listening
+                Mode.HANDS_FREE -> R.string.pill_handsfree
                 Mode.WRITING -> R.string.pill_writing
             },
         )

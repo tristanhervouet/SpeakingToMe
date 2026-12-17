@@ -170,4 +170,5 @@
     <string name="sync_e_network">No connection to Google Drive.</string>
     <string name="sync_e_drive_403">Google Drive refused (403): the Drive API may not be turned on in the Google Cloud project.</string>
     <string name="sync_e_other">Sync failed (%1$s).</string>
+    <string name="pill_handsfree">Hands-free</string>
 </resources>
