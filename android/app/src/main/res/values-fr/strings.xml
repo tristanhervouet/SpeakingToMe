@@ -218,4 +218,7 @@
     <string name="update_title">Speaking To Me %1$s est disponible</string>
     <string name="update_text">Touchez pour la télécharger, puis ouvrez le fichier pour l’installer.</string>
     <string name="update_banner">La version %1$s est disponible : touchez pour la télécharger</string>
+    <string name="cmd_title">Commandes vocales</string>
+    <string name="cmd_text">Pendant la dictée, vous pouvez mettre le texte en forme à la voix : dites « à la ligne », « nouveau paragraphe », « virgule », « point », « point d’interrogation »…\n\nDits seuls, quelques mots agissent sur le texte :\n• « efface ça » retire la dernière dictée, ou remet le texte tel qu’il était avant une correction\n• « corrige » corrige les fautes de la sélection, ou de la phrase du curseur\n• « envoie » envoie le message</string>
+    <string name="cmd_off">Les commandes vocales sont désactivées : activez-les dans les Réglages.</string>
 </resources>

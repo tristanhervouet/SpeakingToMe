@@ -153,7 +153,13 @@ class SettingsActivity : Activity() {
             findViewById<View>(page).visibility = if (n == nav) View.VISIBLE else View.GONE
         }
         if (nav == R.id.nav_home && ::prefs.isInitialized && ::mistral.isInitialized) refreshHome()
+        if (nav == R.id.nav_dictionary && ::prefs.isInitialized) showCommands()
         currentFocus?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+    }
+
+    /** The spoken commands, as on the Windows dictionary page; their switch is in the settings. */
+    private fun showCommands() {
+        findViewById<View>(R.id.cmd_off).visibility = if (prefs.voiceCommands) View.GONE else View.VISIBLE
     }
 
     // --- Home -------------------------------------------------------------------

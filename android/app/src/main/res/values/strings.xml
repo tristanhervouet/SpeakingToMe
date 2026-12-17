@@ -223,4 +223,7 @@
     <string name="update_title">Speaking To Me %1$s is out</string>
     <string name="update_text">Tap to download it, then open the file to install it.</string>
     <string name="update_banner">Version %1$s is out: tap to download it</string>
+    <string name="cmd_title">Spoken commands</string>
+    <string name="cmd_text">While dictating, you can format the text by voice: say “new line”, “new paragraph”, “comma”, “period”, “question mark”…\n\nSaid alone, a few words act on the text:\n• “scratch that” removes the last dictation, or puts the text back as it was before a correction\n• “correct” fixes the mistakes of the selection, or of the sentence at the cursor\n• “send” sends the message</string>
+    <string name="cmd_off">Spoken commands are turned off: turn them on in Settings.</string>
 </resources>

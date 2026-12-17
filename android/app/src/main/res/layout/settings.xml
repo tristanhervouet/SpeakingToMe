@@ -118,6 +118,11 @@
                         <TextView style="@style/Body" android:layout_marginTop="6dp" android:textColor="@color/muted" android:text="@string/instructions_note" />
                         <EditText android:id="@+id/instructions" style="@style/Field" android:layout_marginTop="12dp" android:gravity="top" android:hint="@string/instructions_hint" android:inputType="textMultiLine|textCapSentences" android:maxLength="600" android:minLines="3" />
                     </LinearLayout>
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H1" android:text="@string/cmd_title" />
+                        <TextView style="@style/Body" android:layout_marginTop="6dp" android:lineSpacingExtra="4dp" android:text="@string/cmd_text" />
+                        <TextView android:id="@+id/cmd_off" style="@style/Hint" android:layout_marginTop="10dp" android:text="@string/cmd_off" />
+                    </LinearLayout>
                 </LinearLayout>
             </ScrollView>
 
