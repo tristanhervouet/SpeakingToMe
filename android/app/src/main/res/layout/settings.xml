@@ -125,6 +125,7 @@
                             </LinearLayout>
                             <TextView style="@style/Hint" android:text="@string/bubble_restricted" />
                         </LinearLayout>
+                        <CheckBox android:id="@+id/lang_badge" style="@style/Check" android:text="@string/lang_badge_show" />
 
                         <TextView style="@style/Label" android:layout_marginTop="16dp" android:text="@string/keyboard" />
                         <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/keyboard_note" />

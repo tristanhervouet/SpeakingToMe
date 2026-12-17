@@ -42,6 +42,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("use_field", false)
         set(v) = sp.edit().putBoolean("use_field", v).apply()
 
+    var showLanguageBadge: Boolean
+        get() = sp.getBoolean("lang_badge", true)
+        set(v) = sp.edit().putBoolean("lang_badge", v).apply()
+
     var autoReturn: Boolean
         get() = sp.getBoolean("auto_return", false)
         set(v) = sp.edit().putBoolean("auto_return", v).apply()

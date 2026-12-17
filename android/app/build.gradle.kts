@@ -48,8 +48,8 @@ android {
         applicationId = "com.speakingtome.keyboard"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.5.0"
+        versionCode = 13
+        versionName = "0.5.1"
     }
 
     // The publishing key and its password live outside the repository, in

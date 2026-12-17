@@ -166,4 +166,5 @@
     <string name="sync_e_drive_403">Google Drive a refusé (403) : l\'API Drive n\'est peut-être pas activée dans le projet Google Cloud.</string>
     <string name="sync_e_other">La synchro a échoué (%1$s).</string>
     <string name="pill_handsfree">Mains libres</string>
+    <string name="lang_badge_show">Afficher la langue sur la bulle (un appui la change)</string>
 </resources>

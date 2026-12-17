@@ -187,9 +187,14 @@ class BubbleService : AccessibilityService() {
                 startX = params.x; startY = params.y
                 pressedAt = SystemClock.uptimeMillis()
                 dragging = false
-                // On the language: change it on release, without listening.
-                onLang = phase == Phase.IDLE && e.y >= lang.top - dp(6) && e.x >= lang.left - dp(8) && e.x <= lang.right + dp(8)
-                if (onLang) return
+                // On the badge itself: a short tap changes the language; held, it is push-to-talk
+                // like the rest of the bubble (the words of its first moments are lost).
+                onLang = phase == Phase.IDLE && lang.visibility == View.VISIBLE &&
+                    e.x >= lang.left && e.x <= lang.right && e.y >= lang.top && e.y <= lang.bottom
+                if (onLang) {
+                    bubble.postDelayed(langHeld, HOLD_MS)
+                    return
+                }
                 // Listen at once, so push-to-talk loses no word; a drag cancels it.
                 if (phase == Phase.IDLE) {
                     bubble.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -204,6 +209,7 @@ class BubbleService : AccessibilityService() {
                 val talking = phase == Phase.RECORDING && !handsFree && SystemClock.uptimeMillis() - pressedAt >= HOLD_MS
                 if (!dragging && !talking && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
                     dragging = true
+                    bubble.removeCallbacks(langHeld)
                     if (phase == Phase.RECORDING && !handsFree) cancelDictation()
                 }
                 if (dragging) {
@@ -218,6 +224,7 @@ class BubbleService : AccessibilityService() {
                     return
                 }
                 if (onLang) {
+                    bubble.removeCallbacks(langHeld)
                     bubble.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     nextLanguage()
                     return
@@ -233,7 +240,10 @@ class BubbleService : AccessibilityService() {
                     }
                 }
             }
-            MotionEvent.ACTION_CANCEL -> if (phase == Phase.RECORDING && !handsFree) cancelDictation()
+            MotionEvent.ACTION_CANCEL -> {
+                bubble.removeCallbacks(langHeld)
+                if (phase == Phase.RECORDING && !handsFree) cancelDictation()
+            }
         }
     }
 
@@ -357,6 +367,15 @@ class BubbleService : AccessibilityService() {
     }
 
     /** Auto → FR → EN → Auto; another language chosen in the app comes back to Auto. */
+    /** The badge held: no language change, a push-to-talk dictation instead. */
+    private val langHeld = Runnable {
+        if (!onLang || dragging || phase != Phase.IDLE) return@Runnable
+        onLang = false
+        bubble.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        handsFree = false
+        start()
+    }
+
     private fun nextLanguage() {
         val cycle = listOf("auto", "fr", "en")
         val now = cycle.indexOf(prefs.language)
@@ -366,6 +385,7 @@ class BubbleService : AccessibilityService() {
 
     private fun showLanguage() {
         val code = prefs.language.takeIf { it != "auto" && it.isNotEmpty() }?.uppercase() ?: getString(R.string.lang_auto)
+        lang.visibility = if (prefs.showLanguageBadge) View.VISIBLE else View.GONE
         lang.text = code
         lang.contentDescription = getString(R.string.lang_badge, code)
     }
