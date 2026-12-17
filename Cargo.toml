@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/voice-core", "crates/stm-ffi", "tools/bench", "app/src-tauri"]
+members = ["crates/voice-core", "crates/stm-sync", "crates/stm-ffi", "tools/bench", "app/src-tauri"]
 
 [workspace.package]
 version = "1.6.0"
@@ -9,6 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 voice-core = { path = "crates/voice-core" }
+stm-sync = { path = "crates/stm-sync" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

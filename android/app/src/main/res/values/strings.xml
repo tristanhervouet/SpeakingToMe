@@ -111,7 +111,7 @@
     <string name="history_title">History</string>
     <string name="history_search">Search</string>
     <string name="history_no_match">No dictation contains this text.</string>
-    <string name="recent_empty">Your dictations appear here. Only the text is kept, on this phone; audio is never stored.</string>
+    <string name="recent_empty">Your dictations appear here. Only the text is kept (on your devices, if synced); audio is never stored.</string>
     <string name="history_more">Show older dictations</string>
     <string name="history_off">History is turned off in the settings: new dictations are not kept.</string>
     <string name="today">Today</string>
@@ -126,7 +126,7 @@
     <string name="suggest_words">Add to the dictionary?</string>
     <string name="dict_word_added">“%1$s” added to the dictionary</string>
     <string name="history_keep">Keep the history of dictations</string>
-    <string name="history_note">Only the text, on this phone. Statistics stay when it is erased.</string>
+    <string name="history_note">Only the text, on this phone and on your synced devices. Statistics stay when it is erased.</string>
     <string name="history_clear">Erase the history</string>
     <string name="history_clear_confirm">Erase every dictated text? Statistics are kept.</string>
     <string name="history_clear_yes">Erase</string>
@@ -149,4 +149,25 @@
     <string name="pill_listening">Listening</string>
     <string name="pill_writing">Writing…</string>
     <string name="lang_badge">Dictation language: %1$s. Tap to change.</string>
+    <string name="sync_title">Sync with Windows</string>
+    <string name="sync_note">The phone joins the folder the Windows app keeps in Google Drive: dictionary, history and statistics, encrypted with your passphrase. API keys stay on each device.</string>
+    <string name="sync_pass">Sync passphrase (the one set on Windows)</string>
+    <string name="sync_pass_hint">At least 8 characters</string>
+    <string name="sync_join">Connect Google Drive and join</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_leave">Stop</string>
+    <string name="sync_off">Not synced. On Windows, turn on the sync in a Google Drive folder first.</string>
+    <string name="sync_joining">Connecting to Google Drive…</string>
+    <string name="sync_running">Syncing…</string>
+    <string name="sync_done">✓ Synced %1$s with %2$d other device(s)</string>
+    <string name="sync_never">Joined, first sync pending</string>
+    <string name="sync_e_no_sync_folder">No sync folder found in this Google Drive. Turn on the sync on Windows, in Google Drive.</string>
+    <string name="sync_e_pass_wrong">Wrong passphrase for this folder.</string>
+    <string name="sync_e_pass_short">The passphrase has at least 8 characters.</string>
+    <string name="sync_e_pass_changed">The folder\'s passphrase changed on Windows: stop, then join again.</string>
+    <string name="sync_e_drive_auth">Google Drive access was not allowed. Try again and allow it.</string>
+    <string name="sync_e_drive_signin">Google sign-in failed. Check that Google Play services are up to date.</string>
+    <string name="sync_e_network">No connection to Google Drive.</string>
+    <string name="sync_e_drive_403">Google Drive refused (403): the Drive API may not be turned on in the Google Cloud project.</string>
+    <string name="sync_e_other">Sync failed (%1$s).</string>
 </resources>

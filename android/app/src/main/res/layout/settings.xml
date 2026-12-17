@@ -171,6 +171,21 @@
                     </LinearLayout>
 
                     <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/sync_title" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/sync_note" />
+                        <TextView android:id="@+id/sync_state" style="@style/Body" android:layout_marginTop="10dp" />
+                        <LinearLayout android:id="@+id/sync_join_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                            <TextView style="@style/Label" android:text="@string/sync_pass" />
+                            <EditText android:id="@+id/sync_pass" style="@style/Field" android:inputType="textPassword" android:imeOptions="actionDone" android:hint="@string/sync_pass_hint" />
+                            <TextView android:id="@+id/sync_join" style="@style/Btn.Primary" android:text="@string/sync_join" />
+                        </LinearLayout>
+                        <LinearLayout android:id="@+id/sync_on_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                            <TextView android:id="@+id/sync_now" style="@style/Btn.Secondary" android:layout_width="0dp" android:layout_weight="1" android:layout_marginEnd="8dp" android:text="@string/sync_now" />
+                            <TextView android:id="@+id/sync_leave" style="@style/Btn.Ghost" android:layout_width="wrap_content" android:text="@string/sync_leave" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
                         <TextView style="@style/H2" android:text="@string/history_title" />
                         <CheckBox android:id="@+id/history_on" style="@style/Check" android:layout_marginTop="0dp" android:text="@string/history_keep" />
                         <TextView style="@style/Hint" android:text="@string/history_note" />

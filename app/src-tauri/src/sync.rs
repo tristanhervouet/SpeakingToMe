@@ -16,10 +16,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use argon2::Argon2;
-use base64::Engine;
-use chacha20poly1305::aead::{Aead, KeyInit};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -29,9 +25,6 @@ use crate::db::now_ms;
 use crate::settings::{Settings, SyncedSettings};
 use crate::{AppState, secrets};
 
-const FOLDER: &str = "SpeakingToMe-Sync";
-const CHECK: &[u8] = b"speaking-to-me-sync-v1";
-const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 #[derive(Default)]
 pub struct Runtime {
@@ -118,12 +111,6 @@ struct Snapshot {
     settings: Option<SyncedSettings>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Meta {
-    v: u32,
-    salt: String,
-    check: String,
-}
 
 impl Runtime {
     pub fn with_key(key: Option<[u8; 32]>) -> Self {
@@ -131,35 +118,9 @@ impl Runtime {
     }
 }
 
-// ---------- Encryption ----------
+// ---------- Encryption (shared with Android) ----------
 
-fn derive_key(pass: &str, salt: &[u8]) -> Result<[u8; 32], String> {
-    let mut key = [0u8; 32];
-    Argon2::default().hash_password_into(pass.as_bytes(), salt, &mut key).map_err(|e| e.to_string())?;
-    Ok(key)
-}
-
-fn encrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut nonce = [0u8; 24];
-    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-    let ct = XChaCha20Poly1305::new(&(*key).into())
-        .encrypt(&XNonce::from(nonce), data)
-        .map_err(|_| "E:encrypt".to_string())?;
-    let mut out = nonce.to_vec();
-    out.extend(ct);
-    Ok(out)
-}
-
-fn decrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>, String> {
-    if data.len() < 24 + 16 {
-        return Err("E:decrypt".into());
-    }
-    let (nonce, ct) = data.split_at(24);
-    let nonce: [u8; 24] = nonce.try_into().map_err(|_| "E:decrypt".to_string())?;
-    XChaCha20Poly1305::new(&(*key).into())
-        .decrypt(&XNonce::from(nonce), ct)
-        .map_err(|_| "E:decrypt".to_string())
-}
+use stm_sync::{FOLDER, decrypt, encrypt};
 
 // ---------- Key storage (protected by Windows, tied to the user) ----------
 
@@ -199,21 +160,10 @@ fn setup(dir: &str, passphrase: &str) -> Result<[u8; 32], String> {
     fs::create_dir_all(root.join("devices")).map_err(|e| e.to_string())?;
     let meta_path = root.join("meta.json");
     if meta_path.exists() {
-        let meta: Meta = serde_json::from_slice(&fs::read(&meta_path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        let salt = B64.decode(&meta.salt).map_err(|e| e.to_string())?;
-        let key = derive_key(passphrase, &salt)?;
-        let check = B64.decode(&meta.check).map_err(|e| e.to_string())?;
-        match decrypt(&key, &check) {
-            Ok(v) if v == CHECK => Ok(key),
-            _ => Err("E:pass_wrong".into()),
-        }
+        stm_sync::join(&fs::read(&meta_path).map_err(|e| e.to_string())?, passphrase)
     } else {
-        let mut salt = [0u8; 16];
-        getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
-        let key = derive_key(passphrase, &salt)?;
-        let meta = Meta { v: 1, salt: B64.encode(salt), check: B64.encode(encrypt(&key, CHECK)?) };
-        atomic_write(&meta_path, &serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?)?;
+        let (meta, key) = stm_sync::create(passphrase)?;
+        atomic_write(&meta_path, &meta)?;
         Ok(key)
     }
 }
@@ -845,5 +795,23 @@ mod tests {
         sync_cycle(&a, &ka).unwrap();
         let o = sync_cycle(&b, &kb).unwrap();
         assert_eq!(o.settings.map(|s| s.hold_ms), Some(500));
+    }
+
+    /// The file the Android app writes (Sync.kt): Windows must read it.
+    #[test]
+    fn reads_the_android_snapshot() {
+        let json = r#"{"v":1,"device":"android-0123456789ab",
+            "dictionary":[{"id":"a1","kind":"replace","source":"stm","target":"Speaking To Me","created_at":1,"updated_at":2,"deleted":false}],
+            "apps":[],
+            "dictations":[{"id":"d1","created_at":10,"app":"Gmail","category":"email","language":"fr","raw_text":"r","final_text":"f",
+                "audio_ms":1200,"words":1,"corrections":0,"total_ms":0,"updated_at":10,"deleted":false},
+                {"id":"d2","created_at":11,"app":null,"category":"other","language":null,"raw_text":"","final_text":"",
+                "audio_ms":0,"words":0,"corrections":0,"total_ms":0,"updated_at":12,"deleted":true}],
+            "stats":[{"day":"2026-12-17","category":"other","dictations":2,"words":30,"audio_ms":9000,"corrections":0}]}"#;
+        let s: Snapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(s.dictionary[0].target, "Speaking To Me");
+        assert_eq!(s.dictations.len(), 2);
+        assert_eq!(s.stats[0].words, 30);
+        assert!(s.settings.is_none());
     }
 }

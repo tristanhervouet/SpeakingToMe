@@ -272,6 +272,32 @@ pub async fn check_key(provider: String, key: String) -> Result<String, Dictatio
 }
 
 /// Accepts a key pasted with extras: spaces, quotes, or a `NAME=` prefix.
+// --- Sync -------------------------------------------------------------------
+// The phone joins the folder the Windows app made: same passphrase, same
+// encryption. Files are reached by the app (Google Drive); only the
+// cryptography is here, shared with Windows.
+
+/// The key of the sync folder, from its `meta.json` and the passphrase.
+#[uniffi::export]
+pub fn sync_join(meta_json: Vec<u8>, passphrase: String) -> Result<Vec<u8>, DictationError> {
+    stm_sync::join(&meta_json, &passphrase).map(|k| k.to_vec()).map_err(|e| failed(&e, "sync join"))
+}
+
+/// A device file, opened: the JSON snapshot of the device that wrote it.
+#[uniffi::export]
+pub fn sync_open(key: Vec<u8>, data: Vec<u8>) -> Result<String, DictationError> {
+    let key: [u8; 32] = key.try_into().map_err(|_| failed("E:sync_key", "bad key"))?;
+    let plain = stm_sync::decrypt(&key, &data).map_err(|e| failed(&e, "sync open"))?;
+    String::from_utf8(plain).map_err(|_| failed("E:decrypt", "not text"))
+}
+
+/// This device's snapshot, sealed for the folder.
+#[uniffi::export]
+pub fn sync_seal(key: Vec<u8>, json: String) -> Result<Vec<u8>, DictationError> {
+    let key: [u8; 32] = key.try_into().map_err(|_| failed("E:sync_key", "bad key"))?;
+    stm_sync::encrypt(&key, json.as_bytes()).map_err(|e| failed(&e, "sync seal"))
+}
+
 /// The dictated text with the spaces that join it to the field's text, as
 /// on Windows: "phrase." + "Next" gives " Next".
 #[uniffi::export]

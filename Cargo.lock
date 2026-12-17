@@ -4826,9 +4826,6 @@ dependencies = [
 name = "speaking-to-me"
 version = "1.6.0"
 dependencies = [
- "argon2",
- "base64 0.22.1",
- "chacha20poly1305",
  "chrono",
  "clipboard-win",
  "cpal",
@@ -4838,6 +4835,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "stm-sync",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -4882,10 +4880,23 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 name = "stm-ffi"
 version = "1.6.0"
 dependencies = [
+ "stm-sync",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
  "voice-core",
+]
+
+[[package]]
+name = "stm-sync"
+version = "1.6.0"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

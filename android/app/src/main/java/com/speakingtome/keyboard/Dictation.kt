@@ -84,4 +84,6 @@ fun Context.remember(prefs: Prefs, r: Dictation, pkg: String, category: String) 
     runCatching {
         History.get(this).add(r.text.trim(), r.raw, pkg, category, r.language, r.audioMs.toLong(), prefs.historyOn)
     }.onFailure { android.util.Log.w("SpeakingToMe", "history not saved", it) }
+    // Sent to the other devices a little later, once the user is done.
+    Sync.request(this, delayMs = 5_000)
 }

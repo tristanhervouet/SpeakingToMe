@@ -86,7 +86,9 @@ class SettingsActivity : Activity() {
         setUpNavigation()
         setUpHome()
         setUpSettings()
-        findViewById<EditText>(R.id.dictionary).setText(prefs.dictionary)
+        setUpSync()
+        dictionaryShown = prefs.dictionary
+        findViewById<EditText>(R.id.dictionary).setText(dictionaryShown)
         findViewById<EditText>(R.id.instructions).setText(prefs.instructions)
     }
 
@@ -94,6 +96,9 @@ class SettingsActivity : Activity() {
         super.onResume()
         refreshSetup()
         refreshHome()
+        refreshSync()
+        // Pick up what changed on Windows, at most once a minute.
+        if (Sync.isOn(this) && System.currentTimeMillis() - prefs.syncLast > 60_000) syncNow(quiet = true)
     }
 
     override fun onPause() {
@@ -327,7 +332,7 @@ class SettingsActivity : Activity() {
         val now = field.text.toString().trimEnd()
         val updated = if (now.isEmpty()) word else "$now\n$word"
         field.setText(updated)
-        prefs.dictionary = updated
+        save()
     }
 
     private fun dayLabel(ms: Long): String {
@@ -443,7 +448,14 @@ class SettingsActivity : Activity() {
 
     private fun save() {
         prefs.keys = Keys(cleanKey(mistral.text.toString()), cleanKey(gemini.text.toString()), azureKeys)
-        prefs.dictionary = findViewById<EditText>(R.id.dictionary).text.toString()
+        // Only an edit made here: a dictionary changed by a sync meanwhile is not overwritten.
+        val dictionary = findViewById<EditText>(R.id.dictionary).text.toString()
+        if (dictionary != dictionaryShown) {
+            prefs.dictionary = dictionary
+            dictionaryShown = dictionary
+            runCatching { history.setDictionary(dictionary) }
+            Sync.request(this, delayMs = 2_000)
+        }
         prefs.instructions = findViewById<EditText>(R.id.instructions).text.toString()
     }
 
@@ -550,6 +562,125 @@ class SettingsActivity : Activity() {
             buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
             setOnCheckedChangeListener { _, on -> set(on) }
         }
+    }
+
+    // --- Sync with Windows -------------------------------------------------------
+
+    /** The text last put in the dictionary field, to tell the user's edits from a sync's. */
+    private var dictionaryShown = ""
+    private var syncing: Job? = null
+    private var pendingPassphrase: String? = null
+
+    private fun setUpSync() {
+        findViewById<View>(R.id.sync_join).setOnClickListener { joinSync(null) }
+        findViewById<EditText>(R.id.sync_pass).setOnEditorActionListener { _, _, _ -> joinSync(null); true }
+        findViewById<View>(R.id.sync_now).setOnClickListener { syncNow(quiet = false) }
+        findViewById<View>(R.id.sync_leave).setOnClickListener {
+            Sync.leave(this)
+            refreshSync()
+        }
+    }
+
+    private fun refreshSync(running: Int = 0) {
+        val on = Sync.isOn(this)
+        findViewById<View>(R.id.sync_join_box).visibility = if (on) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.sync_on_box).visibility = if (on) View.VISIBLE else View.GONE
+        val state = findViewById<TextView>(R.id.sync_state)
+        val error = prefs.syncError
+        state.setTextColor(getColor(if (running == 0 && error.isNotEmpty()) R.color.error else R.color.muted))
+        state.text = when {
+            running != 0 -> getString(running)
+            error.isNotEmpty() -> syncError(error)
+            !on -> getString(R.string.sync_off)
+            prefs.syncLast == 0L -> getString(R.string.sync_never)
+            else -> getString(
+                R.string.sync_done,
+                android.text.format.DateUtils.getRelativeTimeSpanString(prefs.syncLast, System.currentTimeMillis(), 60_000),
+                prefs.syncDevices,
+            )
+        }
+        if (!on) state.setTextColor(getColor(if (running == 0 && error.isNotEmpty()) R.color.error else R.color.muted))
+        // A dictionary brought by the sync, unless the user is editing it.
+        val field = findViewById<EditText>(R.id.dictionary)
+        if (prefs.dictionary != dictionaryShown && field.text.toString() == dictionaryShown) {
+            dictionaryShown = prefs.dictionary
+            field.setText(dictionaryShown)
+        }
+    }
+
+    private fun syncError(code: String): String {
+        val id = resources.getIdentifier("sync_" + code.replace(':', '_').lowercase(), "string", packageName)
+        return if (id != 0) getString(id) else getString(R.string.sync_e_other, code.removePrefix("E:"))
+    }
+
+    /** Signs in to Drive (a Google screen the first time), finds the Windows folder, checks the passphrase. */
+    private fun joinSync(token: String?) {
+        val pass = pendingPassphrase.takeIf { token != null } ?: findViewById<EditText>(R.id.sync_pass).text.toString()
+        if (pass.length < 8) {
+            prefs.syncError = "E:pass_short"
+            refreshSync()
+            return
+        }
+        syncing?.cancel()
+        refreshSync(R.string.sync_joining)
+        syncing = scope.launch {
+            try {
+                Sync.join(this@SettingsActivity, pass, token)
+                pendingPassphrase = null
+                findViewById<EditText>(R.id.sync_pass).setText("")
+                prefs.syncError = ""
+                refreshHome()
+            } catch (e: Sync.NeedsConsent) {
+                pendingPassphrase = pass
+                startIntentSenderForResult(e.intent.intentSender, REQ_DRIVE_JOIN, null, 0, 0, 0)
+            } catch (e: Sync.Failed) {
+                prefs.syncError = e.code
+            } catch (e: java.io.IOException) {
+                prefs.syncError = "E:network"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("SpeakingToMe", "sync join failed", e)
+                prefs.syncError = "E:" + e.javaClass.simpleName
+            }
+            refreshSync()
+        }
+    }
+
+    private fun syncNow(quiet: Boolean) {
+        if (syncing?.isActive == true) return
+        if (!quiet) refreshSync(R.string.sync_running)
+        syncing = scope.launch {
+            try {
+                Sync.now(this@SettingsActivity)
+                refreshHome()
+            } catch (e: Sync.NeedsConsent) {
+                // In the background, no Google screen without a tap.
+                if (!quiet) startIntentSenderForResult(e.intent.intentSender, REQ_DRIVE_SYNC, null, 0, 0, 0)
+            } catch (_: Sync.Failed) {
+            }
+            refreshSync()
+        }
+    }
+
+    @Deprecated("The Activity result API needs androidx; this app uses the platform Activity.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_DRIVE_JOIN && requestCode != REQ_DRIVE_SYNC) return
+        if (resultCode != RESULT_OK) {
+            prefs.syncError = "E:drive_auth"
+            refreshSync()
+            return
+        }
+        val token = runCatching {
+            com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data).accessToken
+        }.getOrNull()
+        if (requestCode == REQ_DRIVE_JOIN) joinSync(token ?: return) else syncNow(quiet = false)
+    }
+
+    private companion object {
+        const val REQ_DRIVE_JOIN = 20
+        const val REQ_DRIVE_SYNC = 21
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

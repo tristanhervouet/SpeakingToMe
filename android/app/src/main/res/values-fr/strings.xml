@@ -106,7 +106,7 @@
     <string name="history_title">Historique</string>
     <string name="history_search">Rechercher</string>
     <string name="history_no_match">Aucune dictée ne contient ce texte.</string>
-    <string name="recent_empty">Vos dictées s\'affichent ici. Seul le texte est conservé, sur ce téléphone ; l\'audio n\'est jamais gardé.</string>
+    <string name="recent_empty">Vos dictées s\'affichent ici. Seul le texte est conservé (sur vos appareils, si synchronisés) ; l\'audio n\'est jamais gardé.</string>
     <string name="history_more">Afficher les dictées plus anciennes</string>
     <string name="history_off">L\'historique est désactivé dans les réglages : les nouvelles dictées ne sont pas conservées.</string>
     <string name="today">Aujourd\'hui</string>
@@ -121,7 +121,7 @@
     <string name="suggest_words">Ajouter au dictionnaire ?</string>
     <string name="dict_word_added">« %1$s » ajouté au dictionnaire</string>
     <string name="history_keep">Garder l\'historique des dictées</string>
-    <string name="history_note">Seulement le texte, sur ce téléphone. Les statistiques restent quand il est effacé.</string>
+    <string name="history_note">Seulement le texte, sur ce téléphone et vos appareils synchronisés. Les statistiques restent quand il est effacé.</string>
     <string name="history_clear">Effacer l\'historique</string>
     <string name="history_clear_confirm">Effacer tous les textes dictés ? Les statistiques sont conservées.</string>
     <string name="history_clear_yes">Effacer</string>
@@ -144,4 +144,25 @@
     <string name="pill_listening">J\'écoute</string>
     <string name="pill_writing">J\'écris…</string>
     <string name="lang_badge">Langue de dictée : %1$s. Touchez pour changer.</string>
+    <string name="sync_title">Synchronisation avec Windows</string>
+    <string name="sync_note">Le téléphone rejoint le dossier que l\'app Windows garde dans Google Drive : dictionnaire, historique et statistiques, chiffrés avec votre phrase secrète. Les clés API restent sur chaque appareil.</string>
+    <string name="sync_pass">Phrase secrète de synchro (celle choisie sur Windows)</string>
+    <string name="sync_pass_hint">8 caractères au moins</string>
+    <string name="sync_join">Connecter Google Drive et rejoindre</string>
+    <string name="sync_now">Synchroniser</string>
+    <string name="sync_leave">Arrêter</string>
+    <string name="sync_off">Non synchronisé. Sur Windows, activez d\'abord la synchro dans un dossier Google Drive.</string>
+    <string name="sync_joining">Connexion à Google Drive…</string>
+    <string name="sync_running">Synchronisation…</string>
+    <string name="sync_done">✓ Synchronisé %1$s avec %2$d autre(s) appareil(s)</string>
+    <string name="sync_never">Rejoint, première synchro en attente</string>
+    <string name="sync_e_no_sync_folder">Aucun dossier de synchro dans ce Google Drive. Activez la synchro sur Windows, dans Google Drive.</string>
+    <string name="sync_e_pass_wrong">Phrase secrète incorrecte pour ce dossier.</string>
+    <string name="sync_e_pass_short">La phrase secrète fait au moins 8 caractères.</string>
+    <string name="sync_e_pass_changed">La phrase secrète du dossier a changé sur Windows : arrêtez, puis rejoignez à nouveau.</string>
+    <string name="sync_e_drive_auth">L\'accès à Google Drive n\'a pas été autorisé. Réessayez et autorisez-le.</string>
+    <string name="sync_e_drive_signin">La connexion Google a échoué. Vérifiez que les services Google Play sont à jour.</string>
+    <string name="sync_e_network">Pas de connexion à Google Drive.</string>
+    <string name="sync_e_drive_403">Google Drive a refusé (403) : l\'API Drive n\'est peut-être pas activée dans le projet Google Cloud.</string>
+    <string name="sync_e_other">La synchro a échoué (%1$s).</string>
 </resources>

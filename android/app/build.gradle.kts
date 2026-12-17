@@ -48,8 +48,8 @@ android {
         applicationId = "com.speakingtome.keyboard"
         minSdk = 28
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.3.2"
+        versionCode = 9
+        versionName = "0.4.0"
     }
 
     buildTypes {
@@ -77,4 +77,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // Sign-in to Google Drive, for the sync with the Windows app.
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }

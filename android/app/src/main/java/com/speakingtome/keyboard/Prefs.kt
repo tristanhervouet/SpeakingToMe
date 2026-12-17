@@ -73,6 +73,49 @@ class Prefs(context: Context) {
         get() = sp.getString("instructions", "")!!
         set(v) = sp.edit().putString("instructions", v).apply()
 
+    // --- Sync with Windows, through the Google Drive folder ---
+
+    /** The key of the sync folder (from its passphrase), encrypted like the API keys; null when off. */
+    var syncKey: ByteArray?
+        get() = sp.getString("sync_key", null)?.let { runCatching { Base64.decode(decrypt(it), Base64.NO_WRAP) }.getOrNull() }
+        set(v) = sp.edit().apply { if (v == null) remove("sync_key") else putString("sync_key", encrypt(Base64.encodeToString(v, Base64.NO_WRAP))) }.apply()
+
+    /** This phone's name in the folder: `devices/<id>.stm`, written by this phone only. */
+    val deviceId: String
+        get() = sp.getString("device_id", null) ?: ("android-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12))
+            .also { sp.edit().putString("device_id", it).apply() }
+
+    /** The Google account the folder is reached with. */
+    var syncAccount: String
+        get() = sp.getString("sync_account", "")!!
+        set(v) = sp.edit().putString("sync_account", v).apply()
+
+    /** Drive ids of the folder, its `devices` folder and this phone's file, found once. */
+    var syncFolder: String
+        get() = sp.getString("sync_folder", "")!!
+        set(v) = sp.edit().putString("sync_folder", v).apply()
+    var syncDevicesFolder: String
+        get() = sp.getString("sync_devices", "")!!
+        set(v) = sp.edit().putString("sync_devices", v).apply()
+    var syncOwnFile: String
+        get() = sp.getString("sync_own", "")!!
+        set(v) = sp.edit().putString("sync_own", v).apply()
+
+    /** The last pass: when, with how many other devices, and its error code if it failed. */
+    var syncLast: Long
+        get() = sp.getLong("sync_last", 0)
+        set(v) = sp.edit().putLong("sync_last", v).apply()
+    var syncDevices: Int
+        get() = sp.getInt("sync_count", 0)
+        set(v) = sp.edit().putInt("sync_count", v).apply()
+    var syncError: String
+        get() = sp.getString("sync_error", "")!!
+        set(v) = sp.edit().putString("sync_error", v).apply()
+    /** The hash of the last snapshot sent, so an unchanged one is not sent again. */
+    var syncSentHash: Int
+        get() = sp.getInt("sync_hash", 0)
+        set(v) = sp.edit().putInt("sync_hash", v).apply()
+
     var keys: Keys
         get() = sp.getString("keys", null)?.let { runCatching { decodeKeys(decrypt(it)) }.getOrNull() }
             ?: Keys("", "", emptyList())
