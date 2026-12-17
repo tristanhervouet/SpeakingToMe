@@ -316,12 +316,13 @@ class BubbleService : AccessibilityService() {
                     "send" -> send(node)
                     else -> {
                         insert(node, r.text)
-                        prefs.saveTiming(r, releasedAt, micName(recorder.lastDevice))
+                        prefs.saveTiming(r, releasedAt, micLine(recorder))
                         remember(prefs, r, pkg, config.category)
                     }
                 }
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "bubble dictation failed: ${e.code}: ${e.detail}") // Never the text.
+                prefs.saveFailure(e, releasedAt, micLine(recorder))
                 toast(dictationError(e.code))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

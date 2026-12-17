@@ -38,6 +38,14 @@ class Recorder(context: Context) {
     var level = 0f
         private set
 
+    /** The loudest moment and the noise of the last recording, in dB (0 = the loudest possible). */
+    @Volatile
+    var peakDb = -120.0
+        private set
+    @Volatile
+    var noiseDb = -120.0
+        private set
+
     /** Starts recording; false if the microphone could not be opened. */
     @SuppressLint("MissingPermission") // Checked by the caller.
     fun start(): Boolean {
@@ -62,6 +70,8 @@ class Recorder(context: Context) {
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
             ?.let { r.preferredDevice = it }
         pcm = ByteArrayOutputStream(RATE * 2 * 10)
+        peakDb = -120.0
+        noiseDb = -120.0
         r.startRecording()
         record = r
         val out = pcm
@@ -82,6 +92,8 @@ class Recorder(context: Context) {
                 val db = 20 * log10(maxOf(sqrt(sum / maxOf(1, n / 2)), 1.0) / 32768.0)
                 if (floor.isNaN()) { if (db > -85) floor = db else continue } // The first buffers may be empty.
                 floor = if (db < floor) db else floor + (db - floor) * 0.03
+                if (db > peakDb) peakDb = db
+                noiseDb = floor
                 // Voice is well above the noise: 10 dB over it starts the wave, 40 dB fills it.
                 level = ((db - maxOf(floor, -70.0) - 10) / 30).coerceIn(0.0, 1.0).toFloat()
             }

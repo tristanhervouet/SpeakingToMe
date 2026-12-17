@@ -6,7 +6,9 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import com.speakingtome.core.Dictation
 import com.speakingtome.core.DictationConfig
+import com.speakingtome.core.DictationException
 import com.speakingtome.core.categoryOfPackage
+import kotlin.math.roundToInt
 
 /** What the keyboard and the bubble share. */
 
@@ -81,6 +83,20 @@ fun Prefs.saveTiming(r: Dictation, releasedAt: Long, mic: String) {
     android.util.Log.i("SpeakingToMe", "${r.answered}: ${r.audioMs} ms of speech, stt ${r.sttMs} ms, rewrite ${r.rewriteMs} ms, core ${r.totalMs} ms, $total ms from release to text, failures ${r.failures}")
 }
 
+/**
+ * Keeps why the last dictation failed, with what was recorded: the line
+ * that tells a microphone that gave silence from a network that dropped.
+ */
+fun Prefs.saveFailure(e: DictationException.Failed, releasedAt: Long, mic: String) {
+    val total = android.os.SystemClock.uptimeMillis() - releasedAt
+    lastTiming = "!" + total + "," + e.code.removePrefix("E:") + ": " + e.detail.take(160) + " · " + mic
+}
+
+/** The microphone of the last recording and how loud it was. */
+fun Context.micLine(recorder: Recorder): String =
+    micName(recorder.lastDevice) + " · " +
+        getString(R.string.sound_levels, recorder.peakDb.roundToInt(), recorder.noiseDb.roundToInt())
+
 /** The microphone a recording went through, for the last dictation's line. */
 fun Context.micName(device: android.media.AudioDeviceInfo?): String = when (device?.type) {
     null -> getString(R.string.mic_unknown)
@@ -92,6 +108,11 @@ fun Context.micName(device: android.media.AudioDeviceInfo?): String = when (devi
 
 /** The timings kept by `saveTiming`, as a sentence; empty before the first dictation. */
 fun Context.timingText(saved: String): String {
+    if (saved.startsWith("!")) {
+        val (ms, why) = saved.drop(1).split(",", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        val s = String.format(java.util.Locale.getDefault(), "%.1f", (ms.toLongOrNull() ?: 0) / 1000.0)
+        return getString(R.string.last_failure, s, why)
+    }
     val parts = saved.split(",", limit = 5)
     if (parts.size < 5) return ""
     fun s(ms: String) = String.format(java.util.Locale.getDefault(), "%.1f", (ms.toLongOrNull() ?: 0) / 1000.0)

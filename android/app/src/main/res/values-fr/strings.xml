@@ -183,4 +183,6 @@
     <string name="mic_bluetooth">micro Bluetooth (%1$s)</string>
     <string name="mic_other">micro : %1$s</string>
     <string name="mic_unknown">micro inconnu</string>
+    <string name="sound_levels">son max %1$d dB, bruit %2$d dB</string>
+    <string name="last_failure">Dernière dictée : échec après %1$s s\n%2$s</string>
 </resources>

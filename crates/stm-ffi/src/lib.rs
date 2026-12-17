@@ -210,7 +210,7 @@ impl Engine {
         let samples: Vec<f32> =
             pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32).collect();
         let clip = AudioClip::from_capture_trimmed(&samples, 1, sample_rate)?
-            .ok_or_else(|| failed("E:silence", "no speech"))?;
+            .ok_or_else(|| failed("E:silence", format!("no voice in {} ms of sound", samples.len() as u64 * 1000 / sample_rate.max(1) as u64)))?;
         let surrounding = field
             .map(|f| Surrounding::new(&f.before, &f.after, BEFORE_CHARS, AFTER_CHARS))
             .filter(|s| !s.is_empty());
@@ -231,9 +231,13 @@ impl Engine {
         }
         let start = Instant::now();
         let mut last = failed("E:no_key", "no engine answered");
+        // Engines that failed before one answered: shown with the result.
+        let mut earlier = Vec::new();
         for p in pipelines.iter() {
             match p.run(&clip, &settings).await {
-                Ok(r) if r.final_text.trim().is_empty() => return Err(failed("E:silence", "empty transcript")),
+                Ok(r) if r.final_text.trim().is_empty() => {
+                    return Err(failed("E:silence", format!("{} heard nothing in {} ms", p.name(), clip.duration_ms)))
+                }
                 Ok(r) => {
                     let text = match &surrounding {
                         Some(s) => {
@@ -251,11 +255,14 @@ impl Engine {
                         stt_ms: r.stt_ms,
                         rewrite_ms: r.rewrite_ms,
                         answered: r.usage.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(" → "),
-                        failures: r.failures,
+                        failures: earlier.into_iter().chain(r.failures).collect(),
                         total_ms: start.elapsed().as_millis() as u64,
                     });
                 }
-                Err(e) => last = e.into(),
+                Err(e) => {
+                    earlier.push(format!("{} failed: {e}", p.name()));
+                    last = e.into();
+                }
             }
         }
         Err(last)

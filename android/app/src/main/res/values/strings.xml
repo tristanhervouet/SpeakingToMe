@@ -188,4 +188,6 @@
     <string name="mic_bluetooth">Bluetooth microphone (%1$s)</string>
     <string name="mic_other">microphone: %1$s</string>
     <string name="mic_unknown">microphone unknown</string>
+    <string name="sound_levels">loudest %1$d dB, noise %2$d dB</string>
+    <string name="last_failure">Last dictation: failed after %1$s s\n%2$s</string>
 </resources>

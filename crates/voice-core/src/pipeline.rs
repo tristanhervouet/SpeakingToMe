@@ -184,19 +184,38 @@ impl Pipeline {
                 let mut usage = vec![(provider_key(&transcriber.name()), transcript.usage)];
                 let mut failures = Vec::new();
                 let language = settings.language.as_deref().or(transcript.language.as_deref());
-                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() || rewriters.is_empty() {
+                let as_heard = || {
                     if spec.voice_commands {
                         crate::commands::apply(&transcript.text, language)
                     } else {
                         transcript.text.clone()
                     }
+                };
+                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() || rewriters.is_empty() {
+                    as_heard()
                 } else {
                     let input = model_input(&spec, &transcript.text, language);
-                    let (text, provider, u, failed) = rewrite_with(rewriters, &spec, &input).await?;
-                    usage.push((provider, u));
-                    failures = failed;
-                    let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
-                    with_dictated_breaks(&spec, &transcript.text, &input, text, language)
+                    // What was heard is never lost to the rewrite: when every
+                    // model fails (no network) or answers nothing, the
+                    // transcript goes in as it is.
+                    match rewrite_with(rewriters, &spec, &input).await {
+                        Ok((text, provider, u, failed)) => {
+                            usage.push((provider, u));
+                            failures = failed;
+                            let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
+                            let text = with_dictated_breaks(&spec, &transcript.text, &input, text, language);
+                            if text.trim().is_empty() {
+                                failures.push(format!("{provider} answered nothing: transcript kept"));
+                                as_heard()
+                            } else {
+                                text
+                            }
+                        }
+                        Err(e) => {
+                            failures.push(format!("rewrite failed ({e}): transcript kept"));
+                            as_heard()
+                        }
+                    }
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 
@@ -255,4 +274,55 @@ async fn rewrite_with(
         }
     }
     Err(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::{Completion, Transcript};
+    use async_trait::async_trait;
+
+    struct Heard;
+    #[async_trait]
+    impl Transcriber for Heard {
+        fn name(&self) -> String { "azure test".into() }
+        async fn transcribe(&self, _: &AudioClip, _: &TranscribeOptions) -> Result<Transcript> {
+            Ok(Transcript { text: "bonjour à tous".into(), language: Some("fr".into()), usage: Usage::default() })
+        }
+    }
+
+    /// A rewrite model that answers nothing, or fails.
+    struct Model(bool);
+    #[async_trait]
+    impl ChatModel for Model {
+        fn name(&self) -> String { "mistral test".into() }
+        async fn complete(&self, _: &str, _: &str) -> Result<Completion> {
+            if self.0 { Ok(Completion { text: "  ".into(), usage: Usage::default() }) } else { Err(crate::Error::MissingKey("test")) }
+        }
+    }
+
+    fn settings() -> DictationSettings {
+        DictationSettings {
+            style: Style::Formal,
+            level: Level::Clean,
+            language: None,
+            dictionary: Dictionary::parse(""),
+            context: None,
+            surrounding: None,
+            rewrite_sentence: false,
+            instructions: String::new(),
+            voice_commands: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn transcript_kept_when_the_rewrite_gives_nothing() {
+        let clip = AudioClip::from_mono_16k(&vec![0.1; 16_000]).unwrap();
+        for answers in [true, false] {
+            let p = Pipeline::TwoStep { transcriber: Arc::new(Heard), rewriters: vec![Arc::new(Model(answers))] };
+            let r = p.run(&clip, &settings()).await.unwrap();
+            assert_eq!(r.final_text, "bonjour à tous");
+            assert!(r.failures.last().unwrap().ends_with("transcript kept"));
+        }
+    }
 }

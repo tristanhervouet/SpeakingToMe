@@ -246,7 +246,7 @@ class VoiceKeyboardService : InputMethodService() {
                     val text = spaced(before, after, r.text.trim())
                     ic?.commitText(text, 1)
                     lastCommitted = text
-                    prefs.saveTiming(r, releasedAt, micName(recorder.lastDevice))
+                    prefs.saveTiming(r, releasedAt, micLine(recorder))
                     remember(prefs, r, pkg, config.category)
                     done()
                 } else {
@@ -257,6 +257,7 @@ class VoiceKeyboardService : InputMethodService() {
                 }
             } catch (e: DictationException.Failed) {
                 Log.w(TAG, "dictation failed: ${e.code}: ${e.detail}") // Never the text.
+                prefs.saveFailure(e, releasedAt, micLine(recorder))
                 showError(dictationError(e.code))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
