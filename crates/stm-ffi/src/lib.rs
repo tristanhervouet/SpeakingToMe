@@ -106,6 +106,17 @@ pub struct Dictation {
     pub answered: String,
     /// Providers that failed before one answered, with the reason.
     pub failures: Vec<String>,
+    /// What each provider consumed, for the cost estimate.
+    pub usage: Vec<ProviderUsage>,
+}
+
+/// What one provider consumed: "azure", "mistral", "gemini" or "mistral-small".
+#[derive(uniffi::Record, Clone)]
+pub struct ProviderUsage {
+    pub provider: String,
+    pub audio_ms: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -255,6 +266,16 @@ impl Engine {
                         stt_ms: r.stt_ms,
                         rewrite_ms: r.rewrite_ms,
                         answered: r.usage.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(" → "),
+                        usage: r
+                            .usage
+                            .iter()
+                            .map(|(p, u)| ProviderUsage {
+                                provider: p.to_string(),
+                                audio_ms: u.audio_ms,
+                                input_tokens: u.input_tokens,
+                                output_tokens: u.output_tokens,
+                            })
+                            .collect(),
                         failures: earlier.into_iter().chain(r.failures).collect(),
                         total_ms: start.elapsed().as_millis() as u64,
                     });
@@ -266,6 +287,118 @@ impl Engine {
             }
         }
         Err(last)
+    }
+}
+
+/// A correction of text already written, to apply in the field.
+#[derive(uniffi::Record)]
+pub struct Correction {
+    /// The text the correction replaces: the selection, or else the
+    /// sentence around the cursor, `left` (UTF-16 units before the cursor)
+    /// plus `right` (after it).
+    pub selection: bool,
+    pub left: u32,
+    pub right: u32,
+    pub old: String,
+    pub new: String,
+    /// Each change, as "old → new", for the user.
+    pub changes: Vec<String>,
+    /// The model that answered, and what it consumed.
+    pub provider: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+const MISTRAL_CORRECT_MODEL: &str = "mistral-small-latest";
+/// A longer selection is refused, as on Windows.
+const MAX_SELECTION: usize = 4000;
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Engine {
+    /// Proofreads the selection, or else the sentence at the cursor (or the
+    /// one just before it), as the correction shortcut of the Windows app.
+    /// `None` when there is no mistake. Fails with E:no_text when there is
+    /// nothing to correct, E:correct_refused when the answer changes too much.
+    pub async fn correct(
+        &self,
+        keys: Keys,
+        language: String,
+        dictionary: String,
+        instructions: String,
+        field: FieldText,
+        selected: String,
+    ) -> Result<Option<Correction>, DictationError> {
+        use voice_core::sentence::{Sentence, changes};
+        let selection = !selected.trim().is_empty();
+        let sentence = if selection {
+            if selected.chars().count() > MAX_SELECTION {
+                return Err(failed("E:no_text", "selection too long"));
+            }
+            Sentence { left: selected, right: String::new(), before: field.before, after: field.after }
+        } else {
+            let around = Surrounding::new(&field.before, &field.after, BEFORE_CHARS, AFTER_CHARS);
+            Sentence::find(&around)
+                .or_else(|| Sentence::previous(&around))
+                .ok_or_else(|| failed("E:no_text", "no sentence at the cursor"))?
+        };
+        let mut models: Vec<Arc<dyn ChatModel>> = Vec::new();
+        if !keys.mistral.is_empty() {
+            models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CORRECT_MODEL)));
+        }
+        if !keys.gemini.is_empty() {
+            models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+        }
+        if models.is_empty() {
+            return Err(failed("E:no_key", "no model to correct with"));
+        }
+        let language = (language != "auto" && !language.is_empty()).then_some(language);
+        let dictionary = Dictionary::parse(&dictionary);
+        let instructions: String = instructions.chars().take(600).collect();
+        let old = sentence.old();
+        let system = voice_core::prompt::correct_system(language.as_deref(), &dictionary.vocabulary(), &instructions);
+        let user = voice_core::prompt::correct_user(old.trim());
+        let mut last = failed("E:no_key", "no model answered");
+        let mut answer = None;
+        for m in &models {
+            match m.complete(&system, &user).await {
+                Ok(out) => {
+                    let provider = if m.name().starts_with("Mistral") { "mistral-small" } else { "gemini" };
+                    answer = Some((voice_core::prompt::clean_model_output(&out.text), provider, out.usage));
+                    break;
+                }
+                Err(e) => last = e.into(),
+            }
+        }
+        let (answer, provider, usage) = answer.ok_or(last)?;
+        // The spaces around the text stay as they are in the field.
+        let lead = &old[..old.len() - old.trim_start().len()];
+        let trail = &old[old.trim_end().len()..];
+        let new = format!("{lead}{}{trail}", answer.trim());
+        if new == old {
+            return Ok(None);
+        }
+        if !sentence.proofread_ok(&new) {
+            return Err(failed("E:correct_refused", "the answer changes too much"));
+        }
+        let found = changes(&old, &new);
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let utf16 = |t: &str| t.encode_utf16().count() as u32;
+        Ok(Some(Correction {
+            selection,
+            left: utf16(&sentence.left),
+            right: utf16(&sentence.right),
+            changes: found
+                .iter()
+                .map(|c| format!("{} → {}", c.old.trim(), c.new.trim()))
+                .collect(),
+            old,
+            new,
+            provider: provider.into(),
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+        }))
     }
 }
 

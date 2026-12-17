@@ -358,6 +358,7 @@ const nl: Dict = {
   "E:correct_refused": "Correctie geweigerd: die veranderde te veel",
   "E:text_changed": "De tekst is veranderd, er is niets gecorrigeerd",
   "I:no_mistake": "Geen fout gevonden",
+  "I:nothing_to_undo": "Niets om ongedaan te maken: de tekst is gewijzigd sinds het laatste dictaat",
   correcting: "Bezig met corrigeren…",
   "E:autostart": "Kan het starten met Windows niet wijzigen",
   "E:empty": "Plak eerst een sleutel",

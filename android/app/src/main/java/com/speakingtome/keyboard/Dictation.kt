@@ -44,9 +44,23 @@ fun Context.dictationError(code: String) = getString(
         "E:bad_key" -> R.string.e_bad_key
         "E:quota" -> R.string.e_quota
         "E:service" -> R.string.e_service
+        "E:no_text" -> R.string.e_no_text
+        "E:correct_refused" -> R.string.e_correct_refused
         else -> R.string.e_other
     },
 ) + " (${code.removePrefix("E:")})"
+
+/** Counts a correction in the statistics, with what it cost. */
+fun Context.recordCorrection(prefs: Prefs, c: com.speakingtome.core.Correction, pkg: String, category: String) {
+    runCatching {
+        History.get(this).addCorrection(category, com.speakingtome.core.ProviderUsage(c.provider, 0u, c.inputTokens, c.outputTokens))
+    }.onFailure { android.util.Log.w("SpeakingToMe", "correction not counted", it) }
+}
+
+/** What a correction did, for the user: "2 corrections: fautte → faute, …". */
+fun Context.correctionText(c: com.speakingtome.core.Correction): String =
+    resources.getQuantityString(R.plurals.corrected, c.changes.size, c.changes.size, c.changes.take(3).joinToString(", ")) +
+        if (c.changes.size > 3) "…" else ""
 
 /** What is playing pauses while the user speaks, and plays again after. */
 class AudioFocus(context: Context) {
@@ -122,7 +136,7 @@ fun Context.timingText(saved: String): String {
 /** Keeps a dictation that reached a field: in the history if it is on, in the statistics always. */
 fun Context.remember(prefs: Prefs, r: Dictation, pkg: String, category: String) {
     runCatching {
-        History.get(this).add(r.text.trim(), r.raw, pkg, category, r.language, r.audioMs.toLong(), prefs.historyOn)
+        History.get(this).add(r.text.trim(), r.raw, pkg, category, r.language, r.audioMs.toLong(), prefs.historyOn, r.usage)
     }.onFailure { android.util.Log.w("SpeakingToMe", "history not saved", it) }
     // Sent to the other devices a little later, once the user is done.
     Sync.request(this, delayMs = 5_000)

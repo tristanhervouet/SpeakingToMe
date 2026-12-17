@@ -48,7 +48,20 @@
             android:text="✕"
             android:textColor="@color/key_text"
             android:textSize="16sp"
-            android:visibility="invisible" />
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/correct"
+            android:layout_width="64dp"
+            android:layout_height="32dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/key_bg"
+            android:contentDescription="@string/key_correct"
+            android:gravity="center"
+            android:text="Aa✓"
+            android:textColor="@color/key_text"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <FrameLayout

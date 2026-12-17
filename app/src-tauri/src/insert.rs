@@ -20,6 +20,8 @@ struct LastPaste {
     window: isize,
     at: Instant,
     ends_with_space: bool,
+    /// The dictation pasted, for "efface ça" (empty after a correction).
+    text: String,
 }
 static LAST: Mutex<Option<LastPaste>> = Mutex::new(None);
 
@@ -266,6 +268,57 @@ pub fn replace(span: &crate::caret::Span, new: &str, ours: &[isize]) -> Result<b
     paste_now(new, window, crate::flash::replaced).map(|()| true)
 }
 
+/// "Efface ça": removes the last dictation, if it is still just before the
+/// cursor of the same window and nothing was typed or clicked since. False
+/// (nothing changed) otherwise.
+pub fn undo_last(ours: &[isize]) -> Result<bool, String> {
+    let Some(last) = LAST.lock().unwrap().take() else { return Ok(false) };
+    refocus_target(ours);
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    if last.text.is_empty() || last.window != window || target_blocks_input() {
+        return Ok(false);
+    }
+    let n = last.text.chars().count() as i32;
+    let span = crate::caret::Span { start: -n, end: 0, old: last.text.clone(), left: last.text, right: String::new() };
+    if !crate::caret::select_span(&span) {
+        return Ok(false);
+    }
+    send_keys(&[windows::Win32::UI::Input::KeyboardAndMouse::VK_BACK]);
+    Ok(true)
+}
+
+/// "Envoie": the Enter key, which sends in chat apps and mail clients.
+pub fn press_enter(ours: &[isize]) -> Result<(), String> {
+    refocus_target(ours);
+    if target_blocks_input() {
+        return Err("E:elevated".into());
+    }
+    LAST.lock().unwrap().take();
+    send_keys(&[windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN]);
+    Ok(())
+}
+
+/// Presses and releases each key, marked as ours so the hooks ignore it.
+fn send_keys(keys: &[windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY]) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: crate::hotkey::OWN_INPUT_MARK,
+            },
+        },
+    };
+    let inputs: Vec<INPUT> = keys.iter().flat_map(|&k| [key(k, false), key(k, true)]).collect();
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 /// Applies corrections to the text around the cursor. `old` is the text
 /// the changes were computed on, the cursor `caret` characters into it.
 /// Each change is selected exactly (see [`crate::caret::select_span`]) and
@@ -314,7 +367,7 @@ pub fn apply_changes(
     if let Some(prev) = previous {
         restore(&prev);
     }
-    *LAST.lock().unwrap() = Some(LastPaste { window, at: Instant::now(), ends_with_space: false });
+    *LAST.lock().unwrap() = Some(LastPaste { window, at: Instant::now(), ends_with_space: false, text: String::new() });
     Ok(done)
 }
 
@@ -334,6 +387,7 @@ fn paste_now(text: &str, window: isize, effect: fn(&str)) -> Result<(), String> 
         window,
         at: Instant::now(),
         ends_with_space: text.ends_with(char::is_whitespace),
+        text: text.to_string(),
     });
     Ok(())
 }
@@ -417,7 +471,7 @@ mod tests {
 
     #[test]
     fn joins_consecutive_dictations() {
-        *LAST.lock().unwrap() = Some(LastPaste { window: 7, at: Instant::now(), ends_with_space: false });
+        *LAST.lock().unwrap() = Some(LastPaste { window: 7, at: Instant::now(), ends_with_space: false, text: String::new() });
         assert_eq!(join_with_previous("Second.", 7), " Second.");
         assert_eq!(join_with_previous(", and more", 7), ", and more");
         assert_eq!(join_with_previous("Elsewhere.", 8), "Elsewhere.");

@@ -358,6 +358,7 @@ const de: Dict = {
   "E:correct_refused": "Korrektur abgelehnt: Sie hat zu viel geändert",
   "E:text_changed": "Der Text hat sich geändert, nichts wurde korrigiert",
   "I:no_mistake": "Kein Fehler gefunden",
+  "I:nothing_to_undo": "Nichts rückgängig zu machen: der Text hat sich seit dem letzten Diktat geändert",
   correcting: "Wird korrigiert…",
   "E:autostart": "Der Start mit Windows konnte nicht geändert werden",
   "E:empty": "Fügen Sie zuerst einen Schlüssel ein",

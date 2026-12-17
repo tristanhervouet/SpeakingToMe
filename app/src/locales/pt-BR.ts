@@ -358,6 +358,7 @@ const ptBR: Dict = {
   "E:correct_refused": "Correção recusada: ela mudava demais",
   "E:text_changed": "O texto mudou, nada foi corrigido",
   "I:no_mistake": "Nenhum erro encontrado",
+  "I:nothing_to_undo": "Nada para desfazer: o texto mudou desde o último ditado",
   correcting: "Corrigindo…",
   "E:autostart": "Não foi possível alterar a inicialização com o Windows",
   "E:empty": "Cole uma chave primeiro",

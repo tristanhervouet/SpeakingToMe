@@ -58,6 +58,7 @@ class BubbleService : AccessibilityService() {
     private val recorder by lazy { Recorder(this) }
     private lateinit var prefs: Prefs
     private val audioFocus by lazy { AudioFocus(this) }
+    private val sounds by lazy { Sounds(this) }
 
     private var phase = Phase.IDLE
     private var handsFree = false
@@ -82,6 +83,7 @@ class BubbleService : AccessibilityService() {
         wm = getSystemService(WindowManager::class.java)
         createBubble()
         updateVisibility()
+        Updates.check(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -102,6 +104,7 @@ class BubbleService : AccessibilityService() {
         if (shown) runCatching { wm.removeView(bubble) }
         scope.cancel()
         engine.close()
+        sounds.release()
         super.onDestroy()
     }
 
@@ -273,6 +276,7 @@ class BubbleService : AccessibilityService() {
             return
         }
         phase = Phase.RECORDING
+        if (prefs.dictationSounds) sounds.start()
         mic.isActivated = true
         showPill(Pill.Mode.LISTENING)
         level.visibility = View.VISIBLE
@@ -297,6 +301,7 @@ class BubbleService : AccessibilityService() {
         val releasedAt = SystemClock.uptimeMillis()
         val pcm = recorder.stop()
         audioFocus.abandon()
+        if (prefs.dictationSounds) sounds.end()
         meter?.cancel()
         phase = Phase.PROCESSING
         mic.isActivated = false
@@ -314,6 +319,7 @@ class BubbleService : AccessibilityService() {
                 when (if (config.voiceCommands) spokenAction(r.raw) else null) {
                     "undo" -> undo()
                     "send" -> send(node)
+                    "correct" -> correct(node, pkg, config)
                     else -> {
                         insert(node, r.text)
                         prefs.saveTiming(r, releasedAt, micLine(recorder))
@@ -468,6 +474,59 @@ class BubbleService : AccessibilityService() {
         })
     }
 
+    /**
+     * "Corrige": proofreads the selection, or else the sentence at the
+     * cursor, as the correction shortcut of the Windows app. "Efface ça"
+     * puts the text back.
+     */
+    private suspend fun correct(target: AccessibilityNodeInfo?, pkg: String, config: com.speakingtome.core.DictationConfig) {
+        lastInsert = null
+        val node = target?.takeIf { it.refresh() && it.isEditable && !it.isPassword && fieldTextAllowed(pkg) && it.textSelectionStart >= 0 }
+            ?: return toast(dictationError("E:no_text"))
+        val text = textOf(node)
+        val (s, e) = selection(node, text)
+        showPill(Pill.Mode.WRITING)
+        val c = try {
+            engine.correct(
+                prefs.keys, prefs.language, prefs.dictionary, config.instructions,
+                FieldText(text.substring(maxOf(0, s - 1500), s), text.substring(e, minOf(text.length, e + 300))),
+                text.substring(s, e),
+            )
+        } catch (x: DictationException.Failed) {
+            Log.w(TAG, "correction failed: ${x.code}: ${x.detail}") // Never the text.
+            return toast(dictationError(x.code))
+        } ?: return toast(getString(R.string.no_mistake))
+        // The part of the field it replaces, which must not have changed meanwhile.
+        val from = if (c.selection) s else s - c.left.toInt()
+        val to = if (c.selection) e else s + c.right.toInt()
+        if (!node.refresh() || textOf(node) != text || from < 0 || to > text.length || text.substring(from, to) != c.old) {
+            return toast(getString(R.string.text_changed))
+        }
+        val wanted = text.substring(0, from) + c.new + text.substring(to)
+        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
+        })
+        val cursor = from + c.new.length
+        if (set && node.refresh() && textOf(node) == wanted) {
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+            })
+            glow(node, from, cursor, corrected = true)
+        } else {
+            // Rich editors: select the old text and paste the new one over it.
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
+            })
+            copy(c.new)
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return toast(getString(R.string.copied))
+        }
+        keepForUndo(node, text, s)
+        recordCorrection(prefs, c, pkg, config.category)
+        toast(correctionText(c))
+    }
+
     /** "Envoie": the app's send button, found by its name; else the keyboard's enter action. */
     private fun send(target: AccessibilityNodeInfo?) {
         lastInsert = null
@@ -529,12 +588,19 @@ class BubbleService : AccessibilityService() {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
             })
             keepForUndo(node, text, s)
+            glow(node, s, cursor, corrected = false)
             return
         }
         // Rich editors and web pages: paste, which they all take.
         copy(dictated)
         if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
         else keepForUndo(node, text, s)
+    }
+
+    /** The glow over what was just written, once the field has drawn it. */
+    private fun glow(node: AccessibilityNodeInfo, start: Int, end: Int, corrected: Boolean) {
+        if (!prefs.insertEffect) return
+        bubble.postDelayed({ if (node.refresh()) Glow.show(this, wm, node, start, end, corrected) }, 60)
     }
 
     private fun copy(text: String) {

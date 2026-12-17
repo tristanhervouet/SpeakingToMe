@@ -99,6 +99,8 @@ class SettingsActivity : Activity() {
         refreshHome()
         refreshSync()
         showApps()
+        Updates.check(this)
+        showUpdate()
         // Pick up what changed on Windows, at most once a minute.
         if (Sync.isOn(this) && System.currentTimeMillis() - prefs.syncLast > 60_000) syncNow(quiet = true)
     }
@@ -197,12 +199,63 @@ class SettingsActivity : Activity() {
             findViewById<TextView>(R.id.stat_wpm).text = stats.wordsPerMinute.toString()
             findViewById<TextView>(R.id.stat_streak).text = if (stats.streak > 0) "${stats.streak} 🔥" else "0"
         }
+        runCatching { history.details() }.onFailure { android.util.Log.w("SpeakingToMe", "statistics", it) }.getOrNull()?.let { showDetails(it) }
         findViewById<TextView>(R.id.last_timing).apply {
             text = timingText(prefs.lastTiming)
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         findViewById<View>(R.id.history_off).visibility = if (prefs.historyOn) View.GONE else View.VISIBLE
         loadHistory()
+    }
+
+    /** A newer version, on the home page; asks once to allow its notifications. */
+    private fun showUpdate() {
+        val r = Updates.available(this)
+        findViewById<TextView>(R.id.update_banner).apply {
+            visibility = if (r == null) View.GONE else View.VISIBLE
+            if (r != null) {
+                text = getString(R.string.update_banner, r.version)
+                setOnClickListener { Updates.open(this@SettingsActivity, r) }
+            }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.askedNotifications &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            prefs.askedNotifications = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        }
+    }
+
+    /** The statistics and cost cards, as the Windows statistics page. */
+    private fun showDetails(d: History.Details) {
+        val card = findViewById<View>(R.id.stats_card)
+        card.visibility = if (d.dictations > 0 || d.corrections > 0) View.VISIBLE else View.GONE
+        findViewById<Bars>(R.id.stats_days).values = d.days.map { it.second }
+        fun n(v: Long) = "%,d".format(v)
+        fun time(min: Double) = if (min < 60) getString(R.string.minutes_n, min.toInt()) else getString(R.string.hours_n, "%.1f".format(min / 60))
+        val lines = mutableListOf(
+            getString(R.string.stats_dictations, n(d.dictations), n(d.words)),
+            getString(R.string.stats_spoken, time(d.audioMs / 60_000.0)),
+            getString(R.string.stats_saved, time(d.minutesSaved)),
+            getString(R.string.stats_corrections, n(d.corrections)),
+            getString(R.string.stats_best_streak, d.bestStreak),
+        )
+        val total = d.byCategory.sumOf { it.second }.coerceAtLeast(1)
+        if (d.byCategory.isNotEmpty()) {
+            lines += getString(R.string.stats_by_category) + " " +
+                d.byCategory.joinToString(" · ") { (c, w) -> "${categoryLabel(c)} ${w * 100 / total} %" }
+        }
+        findViewById<TextView>(R.id.stats_lines).text = lines.joinToString("\n")
+        fun usd(v: Double) = if (v > 0 && v < 0.01) "%.4f $".format(v) else "%.2f $".format(v)
+        val month = d.usageMonth.cost()
+        val all = d.usageTotal.cost()
+        val sum = all.first + all.second + all.third
+        findViewById<TextView>(R.id.cost_lines).text = if (d.priced == 0L) getString(R.string.cost_none) else listOf(
+            getString(R.string.cost_month, usd(month.first + month.second + month.third)),
+            getString(R.string.cost_total, usd(sum), n(d.priced)),
+            getString(R.string.cost_avg, usd(sum / d.priced)),
+            getString(R.string.cost_split, usd(all.third), usd(all.first), usd(all.second)),
+        ).joinToString("\n")
     }
 
     /** The history, grouped by day; `more` adds the older page. */
@@ -511,6 +564,8 @@ class SettingsActivity : Activity() {
         showFavoriteLanguages()
         setUpStyles()
         check(R.id.voice_commands, prefs.voiceCommands) { prefs.voiceCommands = it }
+        check(R.id.dictation_sounds, prefs.dictationSounds) { prefs.dictationSounds = it }
+        check(R.id.insert_effect, prefs.insertEffect) { prefs.insertEffect = it }
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
         check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
         check(R.id.lang_badge, prefs.showLanguageBadge) { prefs.showLanguageBadge = it }

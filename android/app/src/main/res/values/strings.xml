@@ -47,7 +47,7 @@
     <string name="language">Language spoken</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Spoken commands (“new line”, “comma”…, and on their own “scratch that”, “send”)</string>
+    <string name="voice_commands">Voice commands (\"new line\", \"comma\"…, and said alone \"scratch that\", \"send\", \"correct\")</string>
     <string name="use_field">Follow on from the text already written (the field\'s text is sent with the dictation)</string>
     <string name="auto_return">Go back to the previous keyboard after a dictation</string>
     <string name="dictionary">Dictionary</string>
@@ -190,4 +190,37 @@
     <string name="mic_unknown">microphone unknown</string>
     <string name="sound_levels">loudest %1$d dB, noise %2$d dB</string>
     <string name="last_failure">Last dictation: failed after %1$s s\n%2$s</string>
+    <string name="e_no_text">Nothing to correct here: select text, or put the cursor in a sentence.</string>
+    <string name="e_correct_refused">Correction refused: the answer changed the text too much.</string>
+    <string name="correcting">Correcting…</string>
+    <string name="no_mistake">No mistake found.</string>
+    <string name="text_changed">The text changed in the meantime: nothing was corrected.</string>
+    <string name="key_correct">Correct the text</string>
+    <plurals name="corrected">
+        <item quantity="one">1 correction: %2$s</item>
+        <item quantity="other">%1$d corrections: %2$s</item>
+    </plurals>
+    <string name="stats_title">Statistics</string>
+    <string name="stats_days">Words per day, the last 14 days</string>
+    <string name="stats_dictations">%1$s dictations · %2$s words</string>
+    <string name="stats_spoken">Time spoken: %1$s</string>
+    <string name="stats_saved">Time saved compared with typing: %1$s</string>
+    <string name="stats_corrections">Corrections: %1$s</string>
+    <string name="stats_best_streak">Best streak: %1$d days in a row</string>
+    <string name="stats_by_category">By kind of app:</string>
+    <string name="minutes_n">%1$d min</string>
+    <string name="hours_n">%1$s h</string>
+    <string name="cost_title">Estimated cost</string>
+    <string name="cost_none">Nothing counted yet: the next dictations will be.</string>
+    <string name="cost_month">This month: %1$s</string>
+    <string name="cost_total">In all: %1$s (%2$s dictations and corrections counted)</string>
+    <string name="cost_avg">On average: %1$s each</string>
+    <string name="cost_split">Azure %1$s · Mistral %2$s · Gemini %3$s</string>
+    <string name="cost_note">Estimated from what this phone sent, at the list prices of the Windows app: the providers do not show the bill to an API key.</string>
+    <string name="dictation_sounds">Play a sound when the dictation starts and ends</string>
+    <string name="insert_effect">Make the text glow when it is written (bubble)</string>
+    <string name="update_channel">New versions</string>
+    <string name="update_title">Speaking To Me %1$s is out</string>
+    <string name="update_text">Tap to download it, then open the file to install it.</string>
+    <string name="update_banner">Version %1$s is out: tap to download it</string>
 </resources>

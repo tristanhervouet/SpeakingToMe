@@ -358,6 +358,7 @@ const ja: Dict = {
   "E:correct_refused": "校正を拒否しました: 変更が多すぎます",
   "E:text_changed": "テキストが変わったため、何も校正しませんでした",
   "I:no_mistake": "誤りは見つかりませんでした",
+  "I:nothing_to_undo": "元に戻すものがありません：前回の音声入力のあとにテキストが変更されました",
   correcting: "校正中…",
   "E:autostart": "Windows の起動時の設定を変更できませんでした",
   "E:empty": "先にキーを貼り付けてください",

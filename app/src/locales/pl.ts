@@ -360,6 +360,7 @@ const pl: Dict = {
   "E:correct_refused": "Korekta odrzucona: zmieniała za dużo",
   "E:text_changed": "Tekst się zmienił, nic nie poprawiono",
   "I:no_mistake": "Nie znaleziono błędów",
+  "I:nothing_to_undo": "Nie ma czego cofnąć: tekst zmienił się od ostatniego dyktowania",
   correcting: "Poprawianie…",
   "E:autostart": "Nie udało się zmienić uruchamiania z Windows",
   "E:empty": "Najpierw wklej klucz",

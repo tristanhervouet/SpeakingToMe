@@ -104,6 +104,30 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("lang_badge", true)
         set(v) = sp.edit().putBoolean("lang_badge", v).apply()
 
+    /** When the releases were last looked at, the newer one found ("version\nurl"), and the one notified. */
+    var updateCheckedAt: Long
+        get() = sp.getLong("update_checked", 0)
+        set(v) = sp.edit().putLong("update_checked", v).apply()
+    var updateAvailable: String
+        get() = sp.getString("update_available", "")!!
+        set(v) = sp.edit().putString("update_available", v).apply()
+    var askedNotifications: Boolean
+        get() = sp.getBoolean("asked_notifications", false)
+        set(v) = sp.edit().putBoolean("asked_notifications", v).apply()
+    var updateNotified: String
+        get() = sp.getString("update_notified", "")!!
+        set(v) = sp.edit().putString("update_notified", v).apply()
+
+    /** A sound when listening starts and ends; off by default, as on Windows. */
+    var dictationSounds: Boolean
+        get() = sp.getBoolean("dictation_sounds", false)
+        set(v) = sp.edit().putBoolean("dictation_sounds", v).apply()
+
+    /** A short glow over the text written (by the bubble); on by default, as on Windows. */
+    var insertEffect: Boolean
+        get() = sp.getBoolean("insert_effect", true)
+        set(v) = sp.edit().putBoolean("insert_effect", v).apply()
+
     var autoReturn: Boolean
         get() = sp.getBoolean("auto_return", false)
         set(v) = sp.edit().putBoolean("auto_return", v).apply()

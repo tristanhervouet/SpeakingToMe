@@ -358,6 +358,7 @@ const it: Dict = {
   "E:correct_refused": "Correzione rifiutata: cambiava troppo",
   "E:text_changed": "Il testo è cambiato, non è stato corretto nulla",
   "I:no_mistake": "Nessun errore trovato",
+  "I:nothing_to_undo": "Niente da annullare: il testo è cambiato dall'ultima dettatura",
   correcting: "Correzione…",
   "E:autostart": "Impossibile modificare l'avvio con Windows",
   "E:empty": "Incolla prima una chiave",

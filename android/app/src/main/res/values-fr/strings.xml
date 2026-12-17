@@ -42,7 +42,7 @@
     <string name="language">Langue parlée</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…, et dites seules « efface ça », « envoie »)</string>
+    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…, et dites seules « efface ça », « envoie », « corrige »)</string>
     <string name="use_field">Enchaîner avec le texte déjà écrit (le texte du champ est envoyé avec la dictée)</string>
     <string name="auto_return">Revenir au clavier précédent après une dictée</string>
     <string name="dictionary">Dictionnaire</string>
@@ -185,4 +185,37 @@
     <string name="mic_unknown">micro inconnu</string>
     <string name="sound_levels">son max %1$d dB, bruit %2$d dB</string>
     <string name="last_failure">Dernière dictée : échec après %1$s s\n%2$s</string>
+    <string name="e_no_text">Rien à corriger ici : sélectionnez du texte, ou placez le curseur dans une phrase.</string>
+    <string name="e_correct_refused">Correction refusée : la réponse changeait trop le texte.</string>
+    <string name="correcting">Correction…</string>
+    <string name="no_mistake">Aucune faute trouvée.</string>
+    <string name="text_changed">Le texte a changé entre-temps : rien n’a été corrigé.</string>
+    <string name="key_correct">Corriger le texte</string>
+    <plurals name="corrected">
+        <item quantity="one">1 correction : %2$s</item>
+        <item quantity="other">%1$d corrections : %2$s</item>
+    </plurals>
+    <string name="stats_title">Statistiques</string>
+    <string name="stats_days">Mots par jour, les 14 derniers jours</string>
+    <string name="stats_dictations">%1$s dictées · %2$s mots</string>
+    <string name="stats_spoken">Temps de parole : %1$s</string>
+    <string name="stats_saved">Temps gagné par rapport à la frappe : %1$s</string>
+    <string name="stats_corrections">Corrections : %1$s</string>
+    <string name="stats_best_streak">Meilleure série : %1$d jours d’affilée</string>
+    <string name="stats_by_category">Par type d’app :</string>
+    <string name="minutes_n">%1$d min</string>
+    <string name="hours_n">%1$s h</string>
+    <string name="cost_title">Coût estimé</string>
+    <string name="cost_none">Rien de compté pour l’instant : les prochaines dictées le seront.</string>
+    <string name="cost_month">Ce mois-ci : %1$s</string>
+    <string name="cost_total">Au total : %1$s (%2$s dictées et corrections comptées)</string>
+    <string name="cost_avg">En moyenne : %1$s chacune</string>
+    <string name="cost_split">Azure %1$s · Mistral %2$s · Gemini %3$s</string>
+    <string name="cost_note">Estimé d’après ce que ce téléphone a envoyé, aux prix publics de l’app Windows : les fournisseurs ne montrent pas la facture à une clé d’API.</string>
+    <string name="dictation_sounds">Jouer un son au début et à la fin de la dictée</string>
+    <string name="insert_effect">Faire briller le texte quand il est écrit (bulle)</string>
+    <string name="update_channel">Nouvelles versions</string>
+    <string name="update_title">Speaking To Me %1$s est disponible</string>
+    <string name="update_text">Touchez pour la télécharger, puis ouvrez le fichier pour l’installer.</string>
+    <string name="update_banner">La version %1$s est disponible : touchez pour la télécharger</string>
 </resources>

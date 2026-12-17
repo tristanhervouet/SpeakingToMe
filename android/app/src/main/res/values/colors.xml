@@ -14,6 +14,7 @@
     <color name="halo_1">#FFFFB59E</color>
     <color name="halo_2">#FF9BE7D4</color>
     <color name="halo_3">#FFA8D4FF</color>
+    <color name="glow_correct">#FF16A34A</color>
     <color name="error">#FFB91C1C</color>
     <color name="danger">#FFB91C1C</color>
 

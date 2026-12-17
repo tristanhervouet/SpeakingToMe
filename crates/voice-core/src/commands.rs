@@ -417,6 +417,11 @@ pub fn action(raw: &str) -> Option<&'static str> {
         "send", "send it", "send message", "send the message",
         "envia", "enviar", "senden", "abschicken", "invia",
     ];
+    const CORRECT: &[&str] = &[
+        "corrige", "corriger", "corrige ca", "corrige le texte", "corrige la phrase", "corrige les fautes",
+        "correct", "correct that", "correct this", "proofread", "fix that", "fix the spelling",
+        "corrige eso", "corregir", "korrigieren", "korrigiere das", "correggi",
+    ];
     let said: String = raw
         .to_lowercase()
         .replace(['ç'], "c")
@@ -430,6 +435,8 @@ pub fn action(raw: &str) -> Option<&'static str> {
         Some("undo")
     } else if SEND.contains(&said.as_str()) {
         Some("send")
+    } else if CORRECT.contains(&said.as_str()) {
+        Some("correct")
     } else {
         None
     }
@@ -449,6 +456,8 @@ mod tests {
         assert_eq!(action("Send it."), Some("send"));
         assert_eq!(action("Je t'envoie le fichier."), None);
         assert_eq!(action("Efface ça et recommence."), None);
+        assert_eq!(action("Corrige ça."), Some("correct"));
+        assert_eq!(action("Corrige les fautes de Paul."), None);
         assert_eq!(action(""), None);
     }
 

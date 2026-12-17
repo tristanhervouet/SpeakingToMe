@@ -660,6 +660,37 @@ fn finish(app: &AppHandle, st: &AppState) {
             return show_error(&app, &st.engine, "E:silence".into());
         }
         let ours = crate::our_windows(&app);
+        // "Efface ça", "envoie", "corrige", said alone: done, not written.
+        if let Some(action) = settings.voice_commands.then(|| voice_core::commands::action(&r.raw)).flatten() {
+            crate::log!("spoken action: {action}");
+            match action {
+                "undo" => {
+                    let done = tauri::async_runtime::spawn_blocking(move || insert::undo_last(&ours))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                    *st.engine.recent.lock().unwrap() = None;
+                    return match done {
+                        Ok(true) => go_idle(&app, &st.engine),
+                        Ok(false) => show_message(&app, &st.engine, "info", "I:nothing_to_undo".into()),
+                        Err(e) => show_error(&app, &st.engine, e),
+                    };
+                }
+                "send" => {
+                    let sent = tauri::async_runtime::spawn_blocking(move || insert::press_enter(&ours))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                    *st.engine.recent.lock().unwrap() = None;
+                    return match sent {
+                        Ok(()) => go_idle(&app, &st.engine),
+                        Err(e) => show_error(&app, &st.engine, e),
+                    };
+                }
+                _ => {
+                    go_idle(&app, &st.engine);
+                    return on_correct(&app, &st);
+                }
+            }
+        }
         // Level 2: the whole sentence came back rewritten; replace what changed in it.
         let mut replaced = false;
         if let Some(sentence) = r.sentence.take() {

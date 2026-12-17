@@ -47,6 +47,7 @@ class VoiceKeyboardService : InputMethodService() {
     private val recorder by lazy { Recorder(this) }
     private lateinit var prefs: Prefs
     private val audioFocus by lazy { AudioFocus(this) }
+    private val sounds by lazy { Sounds(this) }
 
     private var phase = Phase.IDLE
     private var handsFree = false
@@ -60,6 +61,7 @@ class VoiceKeyboardService : InputMethodService() {
     private lateinit var status: TextView
     private lateinit var lang: TextView
     private lateinit var cancel: TextView
+    private lateinit var correctKey: TextView
     private lateinit var mic: ImageView
     private lateinit var level: View
     private lateinit var enter: TextView
@@ -73,6 +75,7 @@ class VoiceKeyboardService : InputMethodService() {
         recorder.cancel()
         scope.cancel()
         engine.close()
+        sounds.release()
         super.onDestroy()
     }
 
@@ -82,6 +85,8 @@ class VoiceKeyboardService : InputMethodService() {
         status = v.findViewById(R.id.status)
         lang = v.findViewById(R.id.lang)
         cancel = v.findViewById(R.id.cancel)
+        correctKey = v.findViewById(R.id.correct)
+        correctKey.setOnClickListener { haptic(it); correct() }
         mic = v.findViewById(R.id.mic)
         level = v.findViewById(R.id.level)
         enter = v.findViewById(R.id.key_enter)
@@ -192,8 +197,10 @@ class VoiceKeyboardService : InputMethodService() {
             return
         }
         phase = Phase.RECORDING
+        if (prefs.dictationSounds) sounds.start()
         mic.isActivated = true
         cancel.visibility = View.VISIBLE
+        correctKey.visibility = View.GONE
         level.visibility = View.VISIBLE
         status.setTextColor(getColor(R.color.muted))
         status.text = getString(if (handsFree) R.string.listening_free else R.string.listening)
@@ -218,6 +225,7 @@ class VoiceKeyboardService : InputMethodService() {
         val releasedAt = SystemClock.uptimeMillis()
         val pcm = recorder.stop()
         abandonFocus()
+        if (prefs.dictationSounds) sounds.end()
         meter?.cancel()
         phase = Phase.PROCESSING
         mic.isActivated = false
@@ -235,7 +243,9 @@ class VoiceKeyboardService : InputMethodService() {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
                 val now = currentInputEditorInfo
                 val action = if (config.voiceCommands) spokenAction(r.raw) else null
-                if (action != null && now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                if (action == "correct" && now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                    correct()
+                } else if (action != null && now != null && now.packageName == pkg && now.fieldId == fieldId) {
                     if (action == "undo") undo() else send(now)
                     done()
                 } else if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
@@ -246,6 +256,7 @@ class VoiceKeyboardService : InputMethodService() {
                     val text = spaced(before, after, r.text.trim())
                     ic?.commitText(text, 1)
                     lastCommitted = text
+                    lastReplaced = ""
                     prefs.saveTiming(r, releasedAt, micLine(recorder))
                     remember(prefs, r, pkg, config.category)
                     done()
@@ -296,17 +307,93 @@ class VoiceKeyboardService : InputMethodService() {
      * the request only.
      */
     private fun readField(info: EditorInfo?): FieldText? {
-        if (!prefs.useFieldText || info == null) return null
+        if (!prefs.useFieldText || !mayRead(info)) return null
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(1500, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(300, 0)?.toString().orEmpty()
+        return FieldText(before, after)
+    }
+
+    /** Never a password field, incognito mode or a password manager. */
+    private fun mayRead(info: EditorInfo?): Boolean {
+        if (info == null) return false
         val variation = info.inputType and InputType.TYPE_MASK_VARIATION
         val cls = info.inputType and InputType.TYPE_MASK_CLASS
         val password = (cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
             (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         val incognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        if (password || incognito || !fieldTextAllowed(info.packageName.orEmpty())) return null
-        val ic = currentInputConnection ?: return null
-        val before = ic.getTextBeforeCursor(1500, 0)?.toString() ?: return null
+        return !password && !incognito && fieldTextAllowed(info.packageName.orEmpty())
+    }
+
+    // --- Correction ------------------------------------------------------------
+
+    /**
+     * Proofreads the selection, or else the sentence at the cursor, as the
+     * correction shortcut of the Windows app; "efface ça" puts it back.
+     */
+    private fun correct() {
+        if (phase == Phase.RECORDING) return
+        val info = currentInputEditorInfo
+        val ic = currentInputConnection
+        if (!mayRead(info) || ic == null) return showError(dictationError("E:no_text"))
+        val before = ic.getTextBeforeCursor(1500, 0)?.toString().orEmpty()
         val after = ic.getTextAfterCursor(300, 0)?.toString().orEmpty()
-        return FieldText(before, after)
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val pkg = info!!.packageName.orEmpty()
+        val fieldId = info.fieldId
+        val config = prefs.config(pkg)
+        phase = Phase.PROCESSING
+        correctKey.visibility = View.INVISIBLE
+        status.setTextColor(getColor(R.color.muted))
+        status.text = getString(R.string.correcting)
+        job = scope.launch {
+            try {
+                val c = engine.correct(prefs.keys, prefs.language, prefs.dictionary, config.instructions, FieldText(before, after), selected)
+                val now = currentInputEditorInfo
+                val ic2 = currentInputConnection
+                when {
+                    c == null -> { showIdle(); status.text = getString(R.string.no_mistake) }
+                    now == null || ic2 == null || now.packageName != pkg || now.fieldId != fieldId -> showError(getString(R.string.text_changed))
+                    !replace(ic2, c) -> showError(getString(R.string.text_changed))
+                    else -> {
+                        recordCorrection(prefs, c, pkg, config.category)
+                        showIdle()
+                        status.text = correctionText(c)
+                    }
+                }
+            } catch (e: DictationException.Failed) {
+                Log.w(TAG, "correction failed: ${e.code}: ${e.detail}") // Never the text.
+                showError(dictationError(e.code))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "correction failed", e)
+                showError(getString(R.string.e_other) + " (${e.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** Puts the corrected text in place of the old one, if the field still holds it. */
+    private fun replace(ic: android.view.inputmethod.InputConnection, c: com.speakingtome.core.Correction): Boolean {
+        val left = c.left.toInt()
+        val right = c.right.toInt()
+        ic.beginBatchEdit()
+        try {
+            if (c.selection) {
+                if (ic.getSelectedText(0)?.toString() != c.old) return false
+            } else {
+                if (ic.getTextBeforeCursor(left, 0)?.toString() != c.old.substring(0, left) ||
+                    ic.getTextAfterCursor(right, 0)?.toString() != c.old.substring(left)
+                ) return false
+                ic.deleteSurroundingText(left, right)
+            }
+            ic.commitText(c.new, 1)
+            lastCommitted = c.new
+            lastReplaced = c.old
+            return true
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
     // --- Keys ---------------------------------------------------------------
@@ -369,7 +456,8 @@ class VoiceKeyboardService : InputMethodService() {
         phase = Phase.IDLE
         if (root == null) return
         mic.isActivated = false
-        cancel.visibility = View.INVISIBLE
+        cancel.visibility = View.GONE
+        correctKey.visibility = View.VISIBLE
         level.visibility = View.INVISIBLE
         status.setTextColor(getColor(R.color.muted))
         status.text = getString(if (hasMicPermission()) R.string.hint_idle else R.string.need_mic)
@@ -401,6 +489,8 @@ class VoiceKeyboardService : InputMethodService() {
 
     /** The last dictation written, for "efface ça". */
     private var lastCommitted: String? = null
+    /** What a correction replaced, put back by "efface ça". */
+    private var lastReplaced = ""
 
     /** "Efface ça": removes the last dictation if it is still just before the cursor. */
     private fun undo() {
@@ -411,7 +501,11 @@ class VoiceKeyboardService : InputMethodService() {
             Toast.makeText(this, R.string.nothing_to_undo, Toast.LENGTH_SHORT).show()
             return
         }
+        ic.beginBatchEdit()
         ic.deleteSurroundingText(text.length, 0)
+        if (lastReplaced.isNotEmpty()) ic.commitText(lastReplaced, 1)
+        ic.endBatchEdit()
+        lastReplaced = ""
     }
 
     /** "Envoie": the field's own action (send, go, search…), else the enter key. */

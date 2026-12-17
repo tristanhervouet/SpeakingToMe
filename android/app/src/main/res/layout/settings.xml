@@ -70,6 +70,21 @@
                         </LinearLayout>
                     </LinearLayout>
 
+                    <TextView android:id="@+id/update_banner" style="@style/Card" android:background="@drawable/btn_primary" android:textColor="@color/accent_fg" android:textStyle="bold" android:textSize="15sp" android:visibility="gone" />
+
+                    <LinearLayout android:id="@+id/stats_card" style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/stats_title" />
+                        <com.speakingtome.keyboard.Bars android:id="@+id/stats_days" android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginTop="8dp" />
+                        <TextView style="@style/Hint" android:layout_marginTop="2dp" android:text="@string/stats_days" />
+                        <TextView android:id="@+id/stats_lines" style="@style/Body" android:layout_marginTop="10dp" android:lineSpacingExtra="3dp" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/cost_title" />
+                        <TextView android:id="@+id/cost_lines" style="@style/Body" android:layout_marginTop="6dp" android:lineSpacingExtra="3dp" />
+                        <TextView style="@style/Hint" android:layout_marginTop="6dp" android:text="@string/cost_note" />
+                    </LinearLayout>
+
                     <LinearLayout style="@style/Card">
                         <TextView style="@style/H2" android:text="@string/try_it" />
                         <EditText android:id="@+id/try_field" style="@style/Field" android:gravity="top" android:hint="@string/try_hint" android:inputType="textMultiLine|textCapSentences" android:minLines="3" />
@@ -175,6 +190,8 @@
                         <TextView style="@style/Label" android:text="@string/level" />
                         <Spinner android:id="@+id/level" style="@style/Field" android:paddingHorizontal="0dp" android:paddingVertical="0dp" android:popupBackground="@color/card_strong" />
                         <CheckBox android:id="@+id/voice_commands" style="@style/Check" android:layout_marginTop="14dp" android:text="@string/voice_commands" />
+                        <CheckBox android:id="@+id/dictation_sounds" style="@style/Check" android:text="@string/dictation_sounds" />
+                        <CheckBox android:id="@+id/insert_effect" style="@style/Check" android:text="@string/insert_effect" />
                         <CheckBox android:id="@+id/use_field" style="@style/Check" android:text="@string/use_field" />
                     </LinearLayout>
 

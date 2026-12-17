@@ -12,7 +12,7 @@ import java.util.Calendar
  * stay when the history is erased or turned off.
  */
 class History private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "history.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "history.db", null, 3) {
 
     data class Item(
         val id: Long,
@@ -26,6 +26,38 @@ class History private constructor(context: Context) :
     )
 
     data class Stats(val wordsThisWeek: Long, val wordsPerMinute: Int, val streak: Int)
+
+    /** What the voice services consumed, in the order of [USAGE]. */
+    class Usage(val values: LongArray = LongArray(USAGE.size)) {
+        operator fun get(col: String) = values[USAGE.indexOf(col)]
+
+        /** Estimated cost in US dollars: (Mistral, Gemini, Azure), at the Windows app's default prices. */
+        fun cost(): Triple<Double, Double, Double> {
+            val mistral = this["mistral_audio_ms"] / 60_000.0 * 0.0035 +
+                (this["mistral_in"] * 1.5 + this["mistral_out"] * 7.5) / 1e6 +
+                (this["mistral_small_in"] * 0.15 + this["mistral_small_out"] * 0.6) / 1e6
+            val gemini = (this["gemini_in"] * 0.75 + this["gemini_out"] * 3.75) / 1e6
+            val azure = this["azure_audio_ms"] / 60_000.0 * 0.006
+            return Triple(mistral, gemini, azure)
+        }
+    }
+
+    /** Everything the statistics page shows. */
+    data class Details(
+        val dictations: Long,
+        val words: Long,
+        val audioMs: Long,
+        val corrections: Long,
+        val minutesSaved: Double,
+        val bestStreak: Int,
+        val byCategory: List<Pair<String, Long>>,
+        /** Words per day, the last 14 days, oldest first. */
+        val days: List<Pair<String, Long>>,
+        val usageMonth: Usage,
+        val usageTotal: Usage,
+        /** Dictations and corrections whose consumption is known. */
+        val priced: Long,
+    )
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -71,10 +103,21 @@ class History private constructor(context: Context) :
             // The statistics of the other devices, replaced at each sync, added to ours.
             db.execSQL("CREATE TABLE remote_stats (device TEXT NOT NULL, day TEXT NOT NULL, words INTEGER NOT NULL, audio_ms INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(device, day))")
         }
+        if (oldVersion < 3) {
+            // This phone's statistics per day and kind of app, with what the services consumed.
+            db.execSQL(
+                "CREATE TABLE detail (day TEXT NOT NULL, category TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, " +
+                    "words INTEGER NOT NULL DEFAULT 0, corrections INTEGER NOT NULL DEFAULT 0, priced INTEGER NOT NULL DEFAULT 0, " +
+                    USAGE.joinToString(", ") { "$it INTEGER NOT NULL DEFAULT 0" } + ", PRIMARY KEY(day, category))",
+            )
+        }
     }
 
     /** A dictation written in a field; kept in the history only if it is on. */
-    fun add(text: String, raw: String, app: String, category: String, language: String?, audioMs: Long, keep: Boolean) {
+    fun add(
+        text: String, raw: String, app: String, category: String, language: String?, audioMs: Long, keep: Boolean,
+        usage: List<com.speakingtome.core.ProviderUsage> = emptyList(),
+    ) {
         val now = System.currentTimeMillis()
         val words = wordCount(text)
         writableDatabase.apply {
@@ -101,11 +144,41 @@ class History private constructor(context: Context) :
                         "ON CONFLICT(day) DO UPDATE SET words = words + excluded.words, audio_ms = audio_ms + excluded.audio_ms, count = count + 1",
                     arrayOf(dayOf(now), words, audioMs),
                 )
+                addDetail(this, category, count = 1, words = words.toLong(), corrections = 0, usage = usage)
                 setTransactionSuccessful()
             } finally {
                 endTransaction()
             }
         }
+    }
+
+    /** A correction of text already written. */
+    fun addCorrection(category: String, usage: com.speakingtome.core.ProviderUsage) {
+        addDetail(writableDatabase, category, count = 0, words = 0, corrections = 1, usage = listOf(usage))
+    }
+
+    private fun addDetail(
+        db: SQLiteDatabase, category: String, count: Int, words: Long, corrections: Int,
+        usage: List<com.speakingtome.core.ProviderUsage>,
+    ) {
+        val u = LongArray(USAGE.size)
+        for (p in usage) {
+            fun add(col: String, v: ULong) { u[USAGE.indexOf(col)] += v.toLong() }
+            when (p.provider) {
+                "azure" -> add("azure_audio_ms", p.audioMs)
+                "mistral" -> { add("mistral_audio_ms", p.audioMs); add("mistral_in", p.inputTokens); add("mistral_out", p.outputTokens) }
+                "mistral-small" -> { add("mistral_small_in", p.inputTokens); add("mistral_small_out", p.outputTokens) }
+                "gemini" -> { add("gemini_in", p.inputTokens); add("gemini_out", p.outputTokens) }
+            }
+        }
+        val priced = if (usage.isEmpty()) 0 else 1
+        val day = dayOf(System.currentTimeMillis())
+        db.execSQL("INSERT INTO detail(day, category) VALUES(?, ?) ON CONFLICT(day, category) DO NOTHING", arrayOf(day, category))
+        db.execSQL(
+            "UPDATE detail SET count = count + ?, words = words + ?, corrections = corrections + ?, priced = priced + ?, " +
+                USAGE.joinToString(", ") { "$it = $it + ?" } + " WHERE day = ? AND category = ?",
+            (listOf<Any>(count, words, corrections, priced) + u.toList() + listOf(day, category)).toTypedArray(),
+        )
     }
 
     /** Most recent first; `query` filters on the text; `before` pages. */
@@ -249,7 +322,66 @@ class History private constructor(context: Context) :
         return Stats(week, wpm, streak)
     }
 
+    /** The statistics page: ours and the other devices' words, this phone's consumption. */
+    fun details(): Details {
+        val db = readableDatabase
+        val all = db.rawQuery(
+            "SELECT day, SUM(words), SUM(audio_ms), SUM(count) FROM (SELECT day, words, audio_ms, count FROM daily " +
+                "UNION ALL SELECT day, words, audio_ms, count FROM remote_stats) GROUP BY day ORDER BY day",
+            null,
+        ).use { c -> buildList { while (c.moveToNext()) add(listOf(c.getString(0), c.getLong(1), c.getLong(2), c.getLong(3))) } }
+        val words = all.sumOf { it[1] as Long }
+        val audioMs = all.sumOf { it[2] as Long }
+        val count = all.sumOf { it[3] as Long }
+        val perDay = all.associate { it[0] as String to it[1] as Long }
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -13) }
+        val days = (0 until 14).map { dayOf(cal.timeInMillis).also { cal.add(Calendar.DAY_OF_YEAR, 1) } }.map { it to (perDay[it] ?: 0L) }
+        // The longest run of days in a row.
+        var best = 0
+        var run = 0
+        var prev: Calendar? = null
+        for (d in all.map { it[0] as String }) {
+            val c = Calendar.getInstance().apply {
+                val (y, m, dd) = d.split("-").map { it.toInt() }
+                set(y, m - 1, dd, 12, 0, 0)
+            }
+            run = if (prev != null && (c.timeInMillis - prev.timeInMillis) / 86_400_000.0 in 0.5..1.5) run + 1 else 1
+            best = maxOf(best, run)
+            prev = c
+        }
+        val byCategory = db.rawQuery("SELECT category, SUM(words) FROM detail GROUP BY category HAVING SUM(words) > 0 ORDER BY SUM(words) DESC", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getLong(1)) } }
+        fun usage(where: String, args: Array<String>): Pair<Usage, Long> =
+            db.rawQuery("SELECT " + USAGE.joinToString(", ") { "SUM($it)" } + ", SUM(corrections), SUM(priced) FROM detail $where", args).use { c ->
+                if (!c.moveToFirst()) Usage() to 0L
+                else Usage(LongArray(USAGE.size) { c.getLong(it) }) to c.getLong(USAGE.size + 1)
+            }
+        val monthStart = dayOf(System.currentTimeMillis()).substring(0, 8) + "01"
+        val (total, priced) = usage("", emptyArray())
+        val corrections = db.rawQuery("SELECT SUM(corrections) FROM detail", null).use { if (it.moveToFirst()) it.getLong(0) else 0 }
+        val minutes = audioMs / 60_000.0
+        return Details(
+            dictations = count,
+            words = words,
+            audioMs = audioMs,
+            corrections = corrections,
+            minutesSaved = maxOf(0.0, words / TYPING_WPM - minutes),
+            bestStreak = best,
+            byCategory = byCategory,
+            days = days,
+            usageMonth = usage("WHERE day >= ?", arrayOf(monthStart)).first,
+            usageTotal = total,
+            priced = priced,
+        )
+    }
+
     companion object {
+        /** The typing speed the time saved is counted against, as on Windows. */
+        private const val TYPING_WPM = 40.0
+        val USAGE = listOf(
+            "mistral_audio_ms", "mistral_in", "mistral_out", "gemini_in", "gemini_out",
+            "mistral_small_in", "mistral_small_out", "azure_audio_ms",
+        )
         const val PAGE = 50
         private const val MAX = 5000
 
