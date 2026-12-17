@@ -44,7 +44,7 @@ class VoiceKeyboardService : InputMethodService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine by lazy { Engine() }
-    private val recorder = Recorder()
+    private val recorder by lazy { Recorder(this) }
     private lateinit var prefs: Prefs
     private val audioFocus by lazy { AudioFocus(this) }
 
@@ -246,7 +246,7 @@ class VoiceKeyboardService : InputMethodService() {
                     val text = spaced(before, after, r.text.trim())
                     ic?.commitText(text, 1)
                     lastCommitted = text
-                    prefs.saveTiming(r, releasedAt)
+                    prefs.saveTiming(r, releasedAt, micName(recorder.lastDevice))
                     remember(prefs, r, pkg, config.category)
                     done()
                 } else {

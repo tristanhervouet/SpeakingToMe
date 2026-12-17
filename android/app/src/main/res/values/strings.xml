@@ -184,4 +184,8 @@
     <string name="cat_auto">Automatic (%1$s)</string>
     <string name="nothing_to_undo">Nothing to undo: the field changed since the last dictation.</string>
     <string name="no_send">No send button found in this app.</string>
+    <string name="mic_phone">phone microphone</string>
+    <string name="mic_bluetooth">Bluetooth microphone (%1$s)</string>
+    <string name="mic_other">microphone: %1$s</string>
+    <string name="mic_unknown">microphone unknown</string>
 </resources>

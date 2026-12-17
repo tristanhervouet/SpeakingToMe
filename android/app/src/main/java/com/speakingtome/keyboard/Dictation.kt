@@ -74,11 +74,20 @@ class AudioFocus(context: Context) {
  * Keeps how long the last dictation took, from the release of the
  * microphone to the text in the field, split as the Windows log does.
  */
-fun Prefs.saveTiming(r: Dictation, releasedAt: Long) {
+fun Prefs.saveTiming(r: Dictation, releasedAt: Long, mic: String) {
     val total = android.os.SystemClock.uptimeMillis() - releasedAt
     val failed = if (r.failures.isEmpty()) "" else "\n✗ " + r.failures.joinToString("\n✗ ") { it.take(120) }
-    lastTiming = listOf(r.audioMs, r.sttMs, r.rewriteMs, total).joinToString(",") + "," + r.answered + failed
+    lastTiming = listOf(r.audioMs, r.sttMs, r.rewriteMs, total).joinToString(",") + "," + r.answered + " · " + mic + failed
     android.util.Log.i("SpeakingToMe", "${r.answered}: ${r.audioMs} ms of speech, stt ${r.sttMs} ms, rewrite ${r.rewriteMs} ms, core ${r.totalMs} ms, $total ms from release to text, failures ${r.failures}")
+}
+
+/** The microphone a recording went through, for the last dictation's line. */
+fun Context.micName(device: android.media.AudioDeviceInfo?): String = when (device?.type) {
+    null -> getString(R.string.mic_unknown)
+    android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> getString(R.string.mic_phone)
+    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ->
+        getString(R.string.mic_bluetooth, device.productName)
+    else -> getString(R.string.mic_other, device.productName)
 }
 
 /** The timings kept by `saveTiming`, as a sentence; empty before the first dictation. */

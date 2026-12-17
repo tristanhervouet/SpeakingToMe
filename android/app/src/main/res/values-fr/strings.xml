@@ -179,4 +179,8 @@
     <string name="cat_auto">Automatique (%1$s)</string>
     <string name="nothing_to_undo">Rien à effacer : le champ a changé depuis la dernière dictée.</string>
     <string name="no_send">Pas de bouton d\'envoi trouvé dans cette application.</string>
+    <string name="mic_phone">micro du téléphone</string>
+    <string name="mic_bluetooth">micro Bluetooth (%1$s)</string>
+    <string name="mic_other">micro : %1$s</string>
+    <string name="mic_unknown">micro inconnu</string>
 </resources>
