@@ -95,7 +95,7 @@
     <string name="nav_settings">Réglages</string>
     <string name="ready_title">Prêt à dicter</string>
     <string name="ready_bubble">Touchez un champ de texte : la bulle micro apparaît. Maintenez-la pour parler, ou touchez-la pour les mains libres et retouchez pour finir.</string>
-    <string name="ready_hint">Votre clavier habituel reste. Faites glisser la bulle pour la déplacer ; ↺ à côté réécrit une dictée passée.</string>
+    <string name="ready_hint">Votre clavier habituel reste. Faites glisser la bulle pour la déplacer.</string>
     <string name="setup_title">Presque prêt</string>
     <string name="setup_text">Autorisez le micro et activez la bulle dans les Réglages, puis ajoutez une clé.</string>
     <string name="nokey_title">Ajoutez une clé API</string>

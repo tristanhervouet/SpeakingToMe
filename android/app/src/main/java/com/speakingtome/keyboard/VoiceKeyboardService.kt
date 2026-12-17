@@ -20,6 +20,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
+import com.speakingtome.core.spaced
 import com.speakingtome.core.FieldText
 import com.speakingtome.core.fieldTextAllowed
 import kotlinx.coroutines.CoroutineScope
@@ -232,7 +233,11 @@ class VoiceKeyboardService : InputMethodService() {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
                 val now = currentInputEditorInfo
                 if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
-                    currentInputConnection?.commitText(r.text, 1)
+                    val ic = currentInputConnection
+                    // The spaces that join it to the text around, even when that text is not sent.
+                    val before = ic?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+                    val after = ic?.getTextAfterCursor(40, 0)?.toString().orEmpty()
+                    ic?.commitText(spaced(before, after, r.text.trim()), 1)
                     prefs.saveTiming(r, releasedAt)
                     remember(prefs, r, pkg, config.category)
                     done()

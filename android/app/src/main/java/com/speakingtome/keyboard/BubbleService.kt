@@ -22,12 +22,12 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.TextView
 import android.widget.Toast
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
 import com.speakingtome.core.FieldText
 import com.speakingtome.core.fieldTextAllowed
+import com.speakingtome.core.spaced
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,8 +66,8 @@ class BubbleService : AccessibilityService() {
     private lateinit var bubble: FrameLayout
     private lateinit var mic: ImageView
     private lateinit var level: View
-    private lateinit var redo: TextView
-    private var panel: View? = null
+    private lateinit var pill: Pill
+    private var pillShown = false
     private lateinit var params: WindowManager.LayoutParams
     private var shown = false
 
@@ -93,7 +93,7 @@ class BubbleService : AccessibilityService() {
     override fun onDestroy() {
         recorder.cancel()
         audioFocus.abandon()
-        closePanel()
+        hidePill()
         if (shown) runCatching { wm.removeView(bubble) }
         scope.cancel()
         engine.close()
@@ -122,21 +122,9 @@ class BubbleService : AccessibilityService() {
             elevation = dp(6).toFloat()
             contentDescription = getString(R.string.bubble_label)
         }
-        // "Write again": the last dictations, to put back at the cursor.
-        redo = TextView(this).apply {
-            text = "↺"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundResource(R.drawable.bubble_chip)
-            elevation = dp(7).toFloat()
-            contentDescription = getString(R.string.recent_title)
-            setOnClickListener { togglePanel() }
-        }
         bubble = FrameLayout(this).apply {
             addView(level, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
             addView(mic, FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER))
-            addView(redo, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.START))
             setOnTouchListener { _, e -> onTouch(e); true }
         }
         params = WindowManager.LayoutParams(
@@ -151,18 +139,8 @@ class BubbleService : AccessibilityService() {
             y = prefs.bubbleY.takeIf { it >= 0 } ?: (screen.heightPixels * 0.35).toInt()
             x = if (prefs.bubbleSide == 0) 0 else screen.widthPixels - dp(76)
         }
-        placeRedo()
+        pill = Pill(this) { recorder.level }
     }
-
-    /** The ↺ chip sits on the side of the bubble facing the screen. */
-    private fun placeRedo() {
-        val right = prefs.bubbleSide != 0
-        (redo.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.BOTTOM or (if (right) Gravity.START else Gravity.END)
-        redo.requestLayout()
-        redo.visibility = if (phase == Phase.IDLE && hasHistory()) View.VISIBLE else View.GONE
-    }
-
-    private fun hasHistory() = prefs.historyOn && runCatching { History.get(this).list(limit = 1).isNotEmpty() }.getOrDefault(false)
 
     /** Shown while an editable field has the focus, and always during a dictation. */
     private fun updateVisibility() {
@@ -171,7 +149,6 @@ class BubbleService : AccessibilityService() {
         if (want && !shown) {
             runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
         } else if (!want && shown) {
-            closePanel()
             runCatching { wm.removeView(bubble) }
             shown = false
         }
@@ -204,7 +181,6 @@ class BubbleService : AccessibilityService() {
                 val dy = e.rawY - downY
                 if (!dragging && (abs(dx) > slop * 2 || abs(dy) > slop * 2)) {
                     dragging = true
-                    closePanel()
                     if (phase == Phase.RECORDING && !handsFree) cancelDictation()
                 }
                 if (dragging) {
@@ -223,7 +199,10 @@ class BubbleService : AccessibilityService() {
                 when {
                     handsFree -> finish()
                     held >= HOLD_MS -> finish()
-                    else -> handsFree = true // A short tap: hands-free, until the next tap.
+                    else -> {
+                        handsFree = true // A short tap: hands-free, until the next tap.
+                        showPill(Pill.Mode.HANDS_FREE)
+                    }
                 }
             }
             MotionEvent.ACTION_CANCEL -> if (phase == Phase.RECORDING && !handsFree) cancelDictation()
@@ -238,7 +217,6 @@ class BubbleService : AccessibilityService() {
         if (shown) wm.updateViewLayout(bubble, params)
         prefs.bubbleSide = if (right) 1 else 0
         prefs.bubbleY = params.y
-        placeRedo()
     }
 
     // --- Dictation ------------------------------------------------------------
@@ -255,9 +233,8 @@ class BubbleService : AccessibilityService() {
             return
         }
         phase = Phase.RECORDING
-        closePanel()
-        redo.visibility = View.GONE
         mic.isActivated = true
+        showPill(Pill.Mode.LISTENING)
         level.visibility = View.VISIBLE
         val keys = prefs.keys
         scope.launch { runCatching { engine.warm(keys) } }
@@ -284,8 +261,7 @@ class BubbleService : AccessibilityService() {
         phase = Phase.PROCESSING
         mic.isActivated = false
         level.visibility = View.INVISIBLE
-        // Busy, as on Windows: the microphone turns.
-        mic.animate().rotationBy(360f * 60).setDuration(60_000).setInterpolator(android.view.animation.LinearInterpolator()).start()
+        showPill(Pill.Mode.WRITING)
 
         val node = focusedField()
         val pkg = node?.packageName?.toString().orEmpty()
@@ -323,101 +299,39 @@ class BubbleService : AccessibilityService() {
     private fun showIdle() {
         phase = Phase.IDLE
         mic.isActivated = false
-        mic.animate().cancel()
-        mic.rotation = 0f
         level.visibility = View.INVISIBLE
-        placeRedo()
+        hidePill()
         updateVisibility()
     }
 
-    // --- Write again ----------------------------------------------------------
+    // --- Pill ---------------------------------------------------------------
 
-    private fun togglePanel() {
-        if (panel != null) closePanel() else openPanel()
-    }
-
-    /** The last dictations, beside the bubble; one tap writes it again at the cursor. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun openPanel() {
-        val items = runCatching { History.get(this).list(limit = 5) }.getOrDefault(emptyList())
-        if (items.isEmpty()) return
-        val font = resources.getFont(R.font.jakarta)
-        val box = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.panel_bg)
-            setPadding(dp(6), dp(8), dp(6), dp(6))
-            elevation = dp(8).toFloat()
-        }
-        box.addView(TextView(this).apply {
-            setText(R.string.recent_title)
-            typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.BOLD)
-            textSize = 12f
-            setTextColor(0xFF94A3B8.toInt())
-            setPadding(dp(10), dp(2), dp(10), dp(6))
-        })
-        for (item in items) {
-            box.addView(TextView(this).apply {
-                text = item.text
-                typeface = font
-                textSize = 14f
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(0xFFF1F5F9.toInt())
-                setBackgroundResource(R.drawable.btn_ghost)
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                setOnClickListener {
-                    closePanel()
-                    writeAgain(item.text)
-                }
-            })
-        }
-        box.addView(TextView(this).apply {
-            setText(R.string.recent_all)
-            typeface = android.graphics.Typeface.create(font, android.graphics.Typeface.BOLD)
-            textSize = 13f
-            setTextColor(getColor(R.color.bubble_icon))
-            setBackgroundResource(R.drawable.btn_ghost)
-            setPadding(dp(10), dp(8), dp(10), dp(6))
-            setOnClickListener {
-                closePanel()
-                startActivity(android.content.Intent(this@BubbleService, SettingsActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        })
-        // A tap anywhere else closes it.
-        box.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) closePanel()
-            false
-        }
-        val screen = resources.displayMetrics
-        val width = minOf(dp(300), screen.widthPixels - dp(90))
+    /** The pill of the Windows app, beside the bubble, on the side facing the screen. */
+    private fun showPill(mode: Pill.Mode) {
+        pill.mode = mode
+        pill.language = prefs.language.takeIf { it != "auto" && it.isNotEmpty() }?.uppercase() ?: getString(R.string.lang_auto)
+        pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val w = pill.measuredWidth
+        val h = pill.measuredHeight
         val p = WindowManager.LayoutParams(
-            width, WindowManager.LayoutParams.WRAP_CONTENT,
+            w, h,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (prefs.bubbleSide == 0) params.x + params.width else params.x - width
-            y = (params.y - dp(40)).coerceIn(dp(24), maxOf(dp(24), screen.heightPixels - dp(420)))
+            val width = resources.displayMetrics.widthPixels
+            x = if (prefs.bubbleSide == 0) params.x + params.width else params.x - w
+            x = x.coerceIn(0, maxOf(0, width - w))
+            y = params.y + (params.height - h) / 2
         }
-        runCatching { wm.addView(box, p) }.onSuccess { panel = box }
+        if (pillShown) runCatching { wm.updateViewLayout(pill, p) }
+        else runCatching { wm.addView(pill, p) }.onSuccess { pillShown = true }
     }
 
-    private fun closePanel() {
-        panel?.let { runCatching { wm.removeView(it) } }
-        panel = null
-    }
-
-    /** A past dictation, at the cursor of the focused field, with a space before it if needed. */
-    private fun writeAgain(text: String) {
-        val node = focusedField()
-        val before = node?.takeIf { !it.isPassword }?.let { n ->
-            val t = textOf(n)
-            val (s, _) = selection(n, t)
-            t.substring(0, s)
-        }.orEmpty()
-        val spaced = if (before.isNotEmpty() && !before.last().isWhitespace() && text.firstOrNull()?.isLetterOrDigit() == true) " $text" else text
-        insert(node, spaced)
+    private fun hidePill() {
+        if (pillShown) runCatching { wm.removeView(pill) }
+        pillShown = false
     }
 
     // --- The field --------------------------------------------------------------
@@ -426,8 +340,16 @@ class BubbleService : AccessibilityService() {
         runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
 
     /** The field's own text, without its hint. */
-    private fun textOf(node: AccessibilityNodeInfo): String =
-        if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+    /** The field's own text: never its placeholder ("Message"), which some apps give as text. */
+    private fun textOf(node: AccessibilityNodeInfo): String {
+        val text = node.text?.toString().orEmpty()
+        val hint = node.hintText?.toString()?.trim()
+        return when {
+            node.isShowingHintText -> ""
+            !hint.isNullOrEmpty() && text.trim().equals(hint, ignoreCase = true) -> ""
+            else -> text
+        }
+    }
 
     /** The text around the cursor, when the user allows it: never in a password field or a password manager. */
     private fun readField(node: AccessibilityNodeInfo, pkg: String): FieldText? {
@@ -458,6 +380,8 @@ class BubbleService : AccessibilityService() {
         }
         val text = textOf(node)
         val (s, e) = selection(node, text)
+        // The spaces that join it to the text around, as on Windows: "phrase." + " Next".
+        val dictated = spaced(text.substring(0, s), text.substring(e), dictated.trim())
         val wanted = text.substring(0, s) + dictated + text.substring(e)
         val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)

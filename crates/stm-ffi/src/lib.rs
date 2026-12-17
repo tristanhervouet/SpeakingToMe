@@ -272,6 +272,15 @@ pub async fn check_key(provider: String, key: String) -> Result<String, Dictatio
 }
 
 /// Accepts a key pasted with extras: spaces, quotes, or a `NAME=` prefix.
+/// The dictated text with the spaces that join it to the field's text, as
+/// on Windows: "phrase." + "Next" gives " Next".
+#[uniffi::export]
+pub fn spaced(before: String, after: String, text: String) -> String {
+    let s = Surrounding { before, after };
+    let (b, a) = s.spacing(&text);
+    format!("{b}{text}{a}")
+}
+
 #[uniffi::export]
 pub fn clean_key(key: String) -> String {
     voice_core::providers::clean_key(&key)

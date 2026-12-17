@@ -100,7 +100,7 @@
     <string name="nav_settings">Settings</string>
     <string name="ready_title">Ready to dictate</string>
     <string name="ready_bubble">Tap a text field: the microphone bubble appears. Hold it to talk, or tap it for hands-free and tap again to finish.</string>
-    <string name="ready_hint">Your usual keyboard stays. Drag the bubble to move it; ↺ next to it writes a past dictation again.</string>
+    <string name="ready_hint">Your usual keyboard stays. Drag the bubble to move it.</string>
     <string name="setup_title">Almost ready</string>
     <string name="setup_text">Allow the microphone and turn on the bubble in Settings, then add a key.</string>
     <string name="nokey_title">Add an API key</string>
