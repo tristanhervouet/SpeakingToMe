@@ -76,6 +76,8 @@ class BubbleService : AccessibilityService() {
     private var pillShown = false
     private lateinit var params: WindowManager.LayoutParams
     private var shown = false
+    /** Shrinking away: still in the window until its animation ends. */
+    private var hiding = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -168,12 +170,31 @@ class BubbleService : AccessibilityService() {
     private fun updateVisibility() {
         if (!::bubble.isInitialized) return
         val want = phase != Phase.IDLE || focusedField()?.isEditable == true
-        if (want && !shown) {
+        if (want && (!shown || hiding)) {
             showLanguage()
-            runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
-        } else if (!want && shown) {
-            runCatching { wm.removeView(bubble) }
-            shown = false
+            if (!shown) {
+                bubble.alpha = 0f
+                bubble.scaleX = 0.4f
+                bubble.scaleY = 0.4f
+                runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
+            }
+            hiding = false
+            // It pops in, a little past its size, and settles.
+            bubble.animate().cancel()
+            bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).withEndAction(null).start()
+        } else if (!want && shown && !hiding) {
+            hiding = true
+            bubble.animate().cancel()
+            bubble.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(170)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction {
+                    if (hiding) {
+                        runCatching { wm.removeView(bubble) }
+                        shown = false
+                        hiding = false
+                    }
+                }.start()
         }
     }
 
