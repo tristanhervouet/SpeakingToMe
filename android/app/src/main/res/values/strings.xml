@@ -146,4 +146,7 @@
     <string name="key_ok">✓ Key accepted</string>
     <string name="recent_title">Write again</string>
     <string name="recent_all">All the history</string>
+    <string name="pill_listening">Listening</string>
+    <string name="pill_writing">Writing…</string>
+    <string name="lang_badge">Dictation language: %1$s. Tap to change.</string>
 </resources>

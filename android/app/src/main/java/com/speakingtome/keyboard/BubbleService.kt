@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
@@ -67,6 +68,8 @@ class BubbleService : AccessibilityService() {
     private lateinit var mic: ImageView
     private lateinit var level: View
     private lateinit var pill: Pill
+    private lateinit var lang: TextView
+    private var onLang = false
     private var pillShown = false
     private lateinit var params: WindowManager.LayoutParams
     private var shown = false
@@ -122,9 +125,22 @@ class BubbleService : AccessibilityService() {
             elevation = dp(6).toFloat()
             contentDescription = getString(R.string.bubble_label)
         }
+        // The dictation language, set into the microphone; a tap changes it.
+        lang = TextView(this).apply {
+            textSize = 9.5f
+            typeface = android.graphics.Typeface.create(resources.getFont(R.font.jakarta), android.graphics.Typeface.BOLD)
+            letterSpacing = 0.02f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            minWidth = dp(24)
+            setPadding(dp(5), 0, dp(5), 0)
+            setBackgroundResource(R.drawable.bubble_lang)
+            elevation = dp(7).toFloat()
+        }
         bubble = FrameLayout(this).apply {
             addView(level, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
             addView(mic, FrameLayout.LayoutParams(micSize, micSize, Gravity.CENTER))
+            addView(lang, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(18), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(5) })
             setOnTouchListener { _, e -> onTouch(e); true }
         }
         params = WindowManager.LayoutParams(
@@ -140,6 +156,7 @@ class BubbleService : AccessibilityService() {
             x = if (prefs.bubbleSide == 0) 0 else screen.widthPixels - dp(76)
         }
         pill = Pill(this) { recorder.level }
+        showLanguage()
     }
 
     /** Shown while an editable field has the focus, and always during a dictation. */
@@ -147,6 +164,7 @@ class BubbleService : AccessibilityService() {
         if (!::bubble.isInitialized) return
         val want = phase != Phase.IDLE || focusedField()?.isEditable == true
         if (want && !shown) {
+            showLanguage()
             runCatching { wm.addView(bubble, params) }.onSuccess { shown = true }
         } else if (!want && shown) {
             runCatching { wm.removeView(bubble) }
@@ -169,6 +187,9 @@ class BubbleService : AccessibilityService() {
                 startX = params.x; startY = params.y
                 pressedAt = SystemClock.uptimeMillis()
                 dragging = false
+                // On the language: change it on release, without listening.
+                onLang = phase == Phase.IDLE && e.y >= lang.top - dp(6) && e.x >= lang.left - dp(8) && e.x <= lang.right + dp(8)
+                if (onLang) return
                 // Listen at once, so push-to-talk loses no word; a drag cancels it.
                 if (phase == Phase.IDLE) {
                     bubble.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -192,6 +213,11 @@ class BubbleService : AccessibilityService() {
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
                     snapToEdge()
+                    return
+                }
+                if (onLang) {
+                    bubble.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    nextLanguage()
                     return
                 }
                 if (phase != Phase.RECORDING) return
@@ -309,7 +335,6 @@ class BubbleService : AccessibilityService() {
     /** The pill of the Windows app, beside the bubble, on the side facing the screen. */
     private fun showPill(mode: Pill.Mode) {
         pill.mode = mode
-        pill.language = prefs.language.takeIf { it != "auto" && it.isNotEmpty() }?.uppercase() ?: getString(R.string.lang_auto)
         pill.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val w = pill.measuredWidth
         val h = pill.measuredHeight
@@ -327,6 +352,20 @@ class BubbleService : AccessibilityService() {
         }
         if (pillShown) runCatching { wm.updateViewLayout(pill, p) }
         else runCatching { wm.addView(pill, p) }.onSuccess { pillShown = true }
+    }
+
+    /** Auto → FR → EN → Auto; another language chosen in the app comes back to Auto. */
+    private fun nextLanguage() {
+        val cycle = listOf("auto", "fr", "en")
+        val now = cycle.indexOf(prefs.language)
+        prefs.language = cycle[(now + 1) % cycle.size]
+        showLanguage()
+    }
+
+    private fun showLanguage() {
+        val code = prefs.language.takeIf { it != "auto" && it.isNotEmpty() }?.uppercase() ?: getString(R.string.lang_auto)
+        lang.text = code
+        lang.contentDescription = getString(R.string.lang_badge, code)
     }
 
     private fun hidePill() {

@@ -141,4 +141,7 @@
     <string name="key_ok">✓ Clé acceptée</string>
     <string name="recent_title">Réécrire</string>
     <string name="recent_all">Tout l\'historique</string>
+    <string name="pill_listening">J\'écoute</string>
+    <string name="pill_writing">J\'écris…</string>
+    <string name="lang_badge">Langue de dictée : %1$s. Touchez pour changer.</string>
 </resources>
