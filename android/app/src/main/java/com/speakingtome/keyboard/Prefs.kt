@@ -118,6 +118,18 @@ class Prefs(context: Context) {
         get() = sp.getString("update_notified", "")!!
         set(v) = sp.edit().putString("update_notified", v).apply()
 
+    /**
+     * Apps whose fields insert the text given by accessibility instead of
+     * replacing theirs: the bubble pastes there. Gmail's message body is one.
+     */
+    val pasteApps: Set<String>
+        get() = sp.getString("paste_apps", null)?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: setOf("com.google.android.gm")
+
+    fun addPasteApp(pkg: String) {
+        if (pkg.isEmpty() || pkg in pasteApps) return
+        sp.edit().putString("paste_apps", (pasteApps + pkg).joinToString(",")).apply()
+    }
+
     /** A sound when listening starts and ends; off by default, as on Windows. */
     var dictationSounds: Boolean
         get() = sp.getBoolean("dictation_sounds", false)

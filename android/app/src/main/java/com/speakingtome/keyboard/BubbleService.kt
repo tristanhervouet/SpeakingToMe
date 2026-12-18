@@ -469,30 +469,73 @@ class BubbleService : AccessibilityService() {
      * set as the field's text (the app is told, as when the user types), or
      * pasted if the app ignores that; in the clipboard if the field is gone.
      */
-    /** The field as it was before the last dictation, and as that dictation left it, for "efface ça". */
-    private class Undo(val node: AccessibilityNodeInfo, val before: String, val after: String, val cursor: Int)
+    /** What the last dictation or correction changed, for "efface ça": `new` put at `from` in place of `old`. */
+    private class Undo(val node: AccessibilityNodeInfo, val pkg: String, val after: String, val from: Int, val new: String, val old: String)
     private var lastInsert: Undo? = null
 
-    private fun keepForUndo(node: AccessibilityNodeInfo, before: String, cursor: Int) {
-        lastInsert = if (node.refresh()) Undo(node, before, textOf(node), cursor) else null
+    private fun keepForUndo(node: AccessibilityNodeInfo, pkg: String, from: Int, new: String, old: String) {
+        lastInsert = if (node.refresh()) Undo(node, pkg, textOf(node), from, new, old) else null
     }
 
     /** "Efface ça": the field goes back to what it was, if nothing changed it since. */
     private fun undo() {
         val u = lastInsert
         lastInsert = null
-        if (u == null || !u.node.refresh() || textOf(u.node) != u.after) {
+        if (u == null || !u.node.refresh() || textOf(u.node) != u.after ||
+            u.from + u.new.length > u.after.length || u.after.substring(u.from, u.from + u.new.length) != u.new
+        ) {
             toast(getString(R.string.nothing_to_undo))
             return
         }
-        u.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, u.before)
+        write(u.node, u.pkg, u.after, u.from, u.from + u.new.length, u.old)
+    }
+
+    /**
+     * Puts `new` in place of characters `from..to` of the field, which holds
+     * `text`, and the cursor after it. Most apps take the whole new text
+     * (ACTION_SET_TEXT), which leaves the clipboard alone. Some insert it
+     * instead of replacing their text (Gmail's message body): those are
+     * remembered, the copy they made is taken out, and from then on the
+     * part is selected and pasted over. False when nothing could be written.
+     */
+    private fun write(node: AccessibilityNodeInfo, pkg: String, text: String, from: Int, to: Int, new: String): Boolean {
+        if (pkg !in prefs.pasteApps) {
+            val wanted = text.substring(0, from) + new + text.substring(to)
+            val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
+            })
+            val now = if (set && node.refresh()) textOf(node) else text
+            if (now == wanted) {
+                select(node, from + new.length, from + new.length)
+                return true
+            }
+            if (now != text) {
+                // Taken, but not as a replacement: this app gets the paste from now on.
+                Log.w(TAG, "set text altered the field in $pkg: pasting there from now on")
+                prefs.addPasteApp(pkg)
+                val inserted = text.substring(0, from) + wanted + text.substring(from)
+                if (now != inserted) return true // Changed in a way we cannot read: touch nothing more.
+                // Our text went in at the cursor, before the old part: replace both with the new one.
+                select(node, from, from + wanted.length + (to - from))
+                return paste(node, new)
+            }
+        }
+        select(node, from, to)
+        return paste(node, new)
+    }
+
+    private fun select(node: AccessibilityNodeInfo, start: Int, end: Int) {
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
         })
-        val cursor = u.cursor.coerceAtMost(u.before.length)
-        u.node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
-        })
+    }
+
+    /** Pastes `text` over the selection; nothing pasted, it cuts the selection away. */
+    private fun paste(node: AccessibilityNodeInfo, text: String): Boolean {
+        if (text.isEmpty()) return node.performAction(AccessibilityNodeInfo.ACTION_CUT)
+        copy(text)
+        return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
     /**
@@ -523,27 +566,9 @@ class BubbleService : AccessibilityService() {
         if (!node.refresh() || textOf(node) != text || from < 0 || to > text.length || text.substring(from, to) != c.old) {
             return toast(getString(R.string.text_changed))
         }
-        val wanted = text.substring(0, from) + c.new + text.substring(to)
-        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
-        })
-        val cursor = from + c.new.length
-        if (set && node.refresh() && textOf(node) == wanted) {
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
-            })
-            glow(node, from, cursor, corrected = true)
-        } else {
-            // Rich editors: select the old text and paste the new one over it.
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
-            })
-            copy(c.new)
-            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return toast(getString(R.string.copied))
-        }
-        keepForUndo(node, text, s)
+        if (!write(node, pkg, text, from, to, c.new)) return toast(getString(R.string.copied))
+        glow(node, from, from + c.new.length, corrected = true)
+        keepForUndo(node, pkg, from, c.new, c.old)
         recordCorrection(prefs, c, pkg, config.category)
         toast(correctionText(c))
     }
@@ -591,31 +616,20 @@ class BubbleService : AccessibilityService() {
         if (node.textSelectionStart < 0 || node.textSelectionEnd < 0) {
             copy(dictated.trim())
             if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
-            else keepForUndo(node, "", 0)
             return
         }
         val text = textOf(node)
         val (s, e) = selection(node, text)
         // The spaces that join it to the text around, as on Windows: "phrase." + " Next".
         val dictated = spaced(text.substring(0, s), text.substring(e), dictated.trim())
-        val wanted = text.substring(0, s) + dictated + text.substring(e)
-        val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted)
-        })
-        if (set && node.refresh() && textOf(node) == wanted) {
-            val cursor = s + dictated.length
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
-            })
-            keepForUndo(node, text, s)
-            glow(node, s, cursor, corrected = false)
+        val pkg = node.packageName?.toString().orEmpty()
+        if (!write(node, pkg, text, s, e, dictated)) {
+            copy(dictated)
+            toast(getString(R.string.copied))
             return
         }
-        // Rich editors and web pages: paste, which they all take.
-        copy(dictated)
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
-        else keepForUndo(node, text, s)
+        keepForUndo(node, pkg, s, dictated, text.substring(s, e))
+        glow(node, s, s + dictated.length, corrected = false)
     }
 
     /** The glow over what was just written, once the field has drawn it. */
