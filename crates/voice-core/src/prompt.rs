@@ -195,7 +195,9 @@ impl Surrounding {
                 text = first.to_lowercase().chain(text.chars().skip(1)).collect();
             }
         }
-        let continues = self.after.chars().next().is_some_and(|c| !c.is_whitespace() || self.after.trim_start().starts_with(char::is_lowercase));
+        // Characters editors hide in their fields (Gmail, web pages) do not continue a sentence.
+        let after = self.after.trim_start_matches(is_invisible);
+        let continues = after.chars().next().is_some_and(|c| !c.is_whitespace() || after.trim_start().starts_with(char::is_lowercase));
         if continues {
             let trimmed = text.trim_end_matches(['.', '?', '!', '…']).trim_end();
             text = trimmed.to_string();
@@ -614,6 +616,8 @@ mod tests {
         let middle = s("More data, ", "smarter assistant");
         assert_eq!(middle.prepare_transcript("Like documents or web pages?"), "like documents or web pages");
         assert_eq!(s("Fin. ", "\nNouvelle ligne").prepare_transcript("Merci."), "Merci.");
+        // An invisible character after the cursor (Gmail's message body) is not text that goes on.
+        assert_eq!(s("au mois d'avril. ", "\u{200b}\n\n--\nTristan").prepare_transcript("Qu'en penses-tu ?"), "Qu'en penses-tu ?");
         assert_eq!(field.insertion("Standard delivery to Canada takes five days."), "five days.");
     }
 

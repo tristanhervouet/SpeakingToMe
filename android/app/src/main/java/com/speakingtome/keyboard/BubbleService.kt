@@ -520,7 +520,9 @@ class BubbleService : AccessibilityService() {
                 return paste(node, new)
             }
         }
-        select(node, from, to)
+        // A plain insertion goes where the cursor really is: placed by number, the cursor of some
+        // editors lands at the start of the next line (Gmail), and the text with it.
+        if (from != to || node.textSelectionStart != from || node.textSelectionEnd != to) select(node, from, to)
         return paste(node, new)
     }
 
@@ -614,8 +616,24 @@ class BubbleService : AccessibilityService() {
         // No cursor reported: the field may only show its placeholder ("Message"), given by
         // some apps as its text. Paste then, which goes at the real cursor and never keeps it.
         if (node.textSelectionStart < 0 || node.textSelectionEnd < 0) {
-            copy(dictated.trim())
-            if (!node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) toast(getString(R.string.copied))
+            val pkg = node.packageName?.toString().orEmpty()
+            // An empty field (a new note in Keep) takes the text as it is: nothing to lose.
+            if (textOf(node).isEmpty()) {
+                val text = dictated.trim()
+                val set = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                })
+                if (set && node.refresh() && textOf(node) == text) {
+                    select(node, text.length, text.length)
+                    keepForUndo(node, pkg, 0, text, "")
+                    glow(node, 0, text.length, corrected = false)
+                    return
+                }
+            }
+            if (!paste(node, dictated.trim())) {
+                copy(dictated.trim())
+                toast(getString(R.string.copied))
+            }
             return
         }
         val text = textOf(node)
