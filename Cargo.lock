@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "bench"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -4824,7 +4824,7 @@ dependencies = [
 
 [[package]]
 name = "speaking-to-me"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "chrono",
  "clipboard-win",
@@ -4878,7 +4878,7 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 
 [[package]]
 name = "stm-ffi"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "stm-sync",
  "thiserror 2.0.21",
@@ -4889,7 +4889,7 @@ dependencies = [
 
 [[package]]
 name = "stm-sync"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -6157,7 +6157,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voice-core"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
