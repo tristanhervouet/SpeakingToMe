@@ -137,6 +137,20 @@ pub fn is_invisible(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{00ad}' | '\u{fffc}')
 }
 
+/// A new sentence does not start with a comma and a small letter, which a
+/// model sometimes writes when it wrongly takes the text as a continuation.
+fn start_of_sentence(text: &str) -> String {
+    let t = text.trim_start_matches(|c: char| matches!(c, ',' | ';' | ':') || c.is_whitespace());
+    let mut chars = t.chars();
+    match (chars.next(), chars.next()) {
+        // "iPhone", "eBay": a small letter followed by a capital is kept.
+        (Some(first), second) if first.is_lowercase() && !second.is_some_and(char::is_uppercase) => {
+            first.to_uppercase().chain(t.chars().skip(1)).collect()
+        }
+        _ => t.to_string(),
+    }
+}
+
 const CLOSERS: &[char] = &[',', '.', ')', ']', '}', '…', '»', '”', '%'];
 
 impl Surrounding {
@@ -166,8 +180,11 @@ impl Surrounding {
         Self { before: before.to_string(), after: after.to_string() }
     }
 
+    /// Nothing written around the cursor. Characters editors hide in an empty
+    /// field (zero-width space, object placeholder) do not count.
     pub fn is_empty(&self) -> bool {
-        self.before.trim().is_empty() && self.after.trim().is_empty()
+        let blank = |t: &str| t.chars().all(|c| c.is_whitespace() || is_invisible(c));
+        blank(&self.before) && blank(&self.after)
     }
 
     /// The sentence the cursor is in the middle of: the text before the cursor
@@ -208,7 +225,15 @@ impl Surrounding {
     /// The text to insert, from the model's answer: without anything it
     /// copied from the field.
     pub fn insertion(&self, answer: &str) -> String {
-        self.strip_repeats(answer)
+        let text = self.strip_repeats(answer);
+        if self.starts_sentence() { start_of_sentence(&text) } else { text }
+    }
+
+    /// The cursor is at the start of the field, of a line, or after the end
+    /// of a sentence: what is inserted starts a new sentence.
+    fn starts_sentence(&self) -> bool {
+        let before = self.before.trim_end_matches(|c: char| c.is_whitespace() || is_invisible(c));
+        before.is_empty() || before.ends_with(['.', '!', '?', '…']) || self.before.trim_end_matches(' ').ends_with('\n')
     }
 
     /// Removes text the model copied from the field despite the instructions:
@@ -619,6 +644,18 @@ mod tests {
         // An invisible character after the cursor (Gmail's message body) is not text that goes on.
         assert_eq!(s("au mois d'avril. ", "\u{200b}\n\n--\nTristan").prepare_transcript("Qu'en penses-tu ?"), "Qu'en penses-tu ?");
         assert_eq!(field.insertion("Standard delivery to Canada takes five days."), "five days.");
+    }
+
+    #[test]
+    fn a_new_sentence_starts_with_a_capital() {
+        // An empty field whose editor keeps an invisible placeholder.
+        let empty = Surrounding::new("", "\u{feff}", 200, 200);
+        assert!(empty.is_empty());
+        let start = Surrounding::new("Merci pour tout. ", "", 200, 200);
+        assert_eq!(start.insertion(", je voudrais qu'on puisse cliquer."), "Je voudrais qu'on puisse cliquer.");
+        assert_eq!(start.insertion("iPhone et iPad."), "iPhone et iPad.");
+        let middle = Surrounding::new("Je pense que", "", 200, 200);
+        assert_eq!(middle.insertion("c'est bien."), "c'est bien.");
     }
 
     #[test]
