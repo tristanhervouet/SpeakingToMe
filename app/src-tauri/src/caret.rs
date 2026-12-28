@@ -387,8 +387,21 @@ pub(crate) unsafe fn read_around(el: &IUIAutomationElement, max_before: i32, max
             before = keep_end_in(&before, &value).to_string();
             after = keep_start_in(&after, &value).to_string();
         }
+        if is_placeholder(&format!("{before}{after}"), &el.CurrentName().map(|n| n.to_string()).unwrap_or_default()) {
+            // An empty rich editor (Teams) shows its placeholder as text: the
+            // field is empty, and nothing in it must be selected.
+            return Some((String::new(), String::new()));
+        }
         Some((before, after))
     }
+}
+
+/// True when `text` is only the field's placeholder, its accessible name
+/// ("Taper un message"), shown while the field is empty.
+fn is_placeholder(text: &str, name: &str) -> bool {
+    let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace() && !voice_core::prompt::is_invisible(*c)).collect::<String>();
+    let name = bare(name);
+    !name.is_empty() && bare(text) == name
 }
 
 /// The whole text of a text box, through its value. An empty value is only
@@ -422,6 +435,17 @@ pub fn find() -> Option<Target> {
         t.caret = win32_caret();
     }
     (t.field.is_some() || t.caret.is_some()).then_some(t)
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    #[test]
+    fn a_placeholder_is_not_text() {
+        assert!(super::is_placeholder("Taper un message\u{200b}", "Taper un message"));
+        assert!(super::is_placeholder("Taper un message\n", "Taper un message"));
+        assert!(!super::is_placeholder("Bonjour", "Taper un message"));
+        assert!(!super::is_placeholder("", ""));
+    }
 }
 
 #[cfg(test)]
