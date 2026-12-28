@@ -371,12 +371,70 @@ pub fn apply_changes(
     Ok(done)
 }
 
+/// Waits up to `limit` for the text around the cursor to differ from `before`.
+fn field_changed(before: &(String, String), limit: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(60));
+        match crate::caret::text_around(200, 200) {
+            Some(now) if now != *before => return true,
+            // The field can no longer be read: no way to tell, assume it worked.
+            None => return true,
+            Some(_) if start.elapsed() >= limit => return false,
+            Some(_) => {}
+        }
+    }
+}
+
+/// Types `text` as Unicode key strokes. A line break is Shift+Enter, which
+/// starts a new line without sending the message in chat apps.
+fn type_text(text: &str) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let key = |vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: crate::hotkey::OWN_INPUT_MARK },
+        },
+    };
+    let mut inputs: Vec<INPUT> = Vec::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        if c == '\n' {
+            for (vk, up) in [(VK_SHIFT, false), (VK_RETURN, false), (VK_RETURN, true), (VK_SHIFT, true)] {
+                inputs.push(key(vk, 0, if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }));
+            }
+            continue;
+        }
+        let mut buf = [0u16; 2];
+        for &unit in c.encode_utf16(&mut buf).iter() {
+            inputs.push(key(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE));
+            inputs.push(key(VIRTUAL_KEY(0), unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        }
+    }
+    // In chunks, so a long text is not dropped by a full input queue.
+    for chunk in inputs.chunks(200) {
+        unsafe {
+            SendInput(chunk, std::mem::size_of::<INPUT>() as i32);
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
 /// `effect`: shows where the text went, while the clipboard is not restored yet.
 fn paste_now(text: &str, window: isize, effect: fn(&str)) -> Result<(), String> {
     let previous = snapshot();
+    let field_before = crate::caret::text_around(200, 200);
     set_clipboard_text(text)?;
     send_ctrl_v();
-    let pasted = Instant::now();
+    let mut pasted = Instant::now();
+    // Some apps (Microsoft Teams) ignore a Ctrl+V sent by another program.
+    // When the field can be read and did not change, the text is typed instead.
+    if let Some(before) = field_before
+        && !field_changed(&before, Duration::from_millis(700))
+    {
+        crate::log!("paste: the field did not change, typing the text");
+        type_text(text);
+        pasted = Instant::now();
+    }
     effect(text);
     // The target app reads the clipboard asynchronously: wait before restoring.
     std::thread::sleep(Duration::from_millis(450).saturating_sub(pasted.elapsed()));
