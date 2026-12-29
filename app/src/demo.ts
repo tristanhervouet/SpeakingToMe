@@ -156,7 +156,7 @@ const answers: Record<string, unknown> = {
     version: "1.2.0",
     models: {
       "stt:mai": "MAI-Transcribe-2.5",
-      "stt:voxtral": "voxtral-mini-transcribe-3",
+      "stt:voxtral": "voxtral-mini-transcribe-3-1",
       "stt:gemini": "gemini-flash-latest",
       "rewrite:mistral": "mistral-medium-latest",
       "rewrite:gemini": "gemini-flash-latest",

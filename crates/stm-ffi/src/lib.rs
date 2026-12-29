@@ -22,7 +22,7 @@ use voice_core::providers::openai_compat::{OpenAiChat, OpenAiTranscriber};
 
 uniffi::setup_scaffolding!();
 
-const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
+const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3-1";
 const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";
 const GEMINI_MODEL: &str = "gemini-flash-latest";
 

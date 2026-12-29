@@ -42,7 +42,7 @@ pub fn transcriber(name: &str) -> anyhow::Result<Arc<dyn Transcriber>> {
     Ok(match name {
         "mistral" => Arc::new(OpenAiTranscriber::mistral(
             mistral_key()?,
-            var("MISTRAL_STT_MODEL", "voxtral-mini-transcribe-3"),
+            var("MISTRAL_STT_MODEL", "voxtral-mini-transcribe-3-1"),
         )),
         "fireworks" => Arc::new(OpenAiTranscriber::fireworks(
             fireworks_key()?,

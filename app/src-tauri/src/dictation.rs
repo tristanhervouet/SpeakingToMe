@@ -40,7 +40,7 @@ const AFTER_CHARS: usize = 300;
 /// Earlier dictations into the same window stand in for a field that cannot be read.
 const RECENT_FOR: Duration = Duration::from_secs(5 * 60);
 
-pub const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3";
+pub const MISTRAL_STT_MODEL: &str = "voxtral-mini-transcribe-3-1";
 pub const MISTRAL_CHAT_MODEL: &str = "mistral-medium-latest";
 pub const GEMINI_MODEL: &str = "gemini-flash-latest";
 /// Proofreading: as good as Medium on the bench, ten times cheaper.

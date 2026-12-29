@@ -71,7 +71,7 @@ Building the installer needs `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRI
 
 | Pipeline | Speech-to-text | Rewrite |
 |---|---|---|
-| `mistral` | Voxtral (`voxtral-mini-transcribe-3`, vocabulary via `context_bias`) | `mistral-medium-latest` |
+| `mistral` | Voxtral (`voxtral-mini-transcribe-3-1`, vocabulary via `context_bias`) | `mistral-medium-latest` |
 | `fireworks` | Whisper v3 turbo (not available on the current account) | inkling-2-mini |
 | `gemini` | Gemini Flash (transcription prompt) | Gemini Flash |
 | `voxtral-small+mistral` | Voxtral Small (`voxtral-small-transcribe-3`) | `mistral-medium-latest` |
