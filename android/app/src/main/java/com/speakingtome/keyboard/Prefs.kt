@@ -96,6 +96,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("voice_commands", true)
         set(v) = sp.edit().putBoolean("voice_commands", v).apply()
 
+    /** Offer to add the names fixed by hand after a dictation (never without the user's OK). */
+    var learnWords: Boolean
+        get() = sp.getBoolean("learn_words", true)
+        set(v) = sp.edit().putBoolean("learn_words", v).apply()
+
     var useFieldText: Boolean
         get() = sp.getBoolean("use_field", false)
         set(v) = sp.edit().putBoolean("use_field", v).apply()

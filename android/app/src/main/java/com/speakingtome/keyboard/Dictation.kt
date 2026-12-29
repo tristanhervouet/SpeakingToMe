@@ -141,3 +141,22 @@ fun Context.remember(prefs: Prefs, r: Dictation, pkg: String, category: String) 
     // Sent to the other devices a little later, once the user is done.
     Sync.request(this, delayMs = 5_000)
 }
+
+/** Adds names to the dictionary (the user said yes), for this device and the others. */
+fun Context.addWords(prefs: Prefs, words: List<String>) {
+    val lines = prefs.dictionary.lines()
+    val added = words.filter { w -> lines.none { it.trim().equals(w, ignoreCase = true) } }
+    if (added.isEmpty()) return
+    prefs.dictionary = (listOf(prefs.dictionary.trimEnd()).filter { it.isNotEmpty() } + added).joinToString("\n")
+    runCatching { History.get(this).setDictionary(prefs.dictionary) }
+        .onFailure { android.util.Log.w("SpeakingToMe", "dictionary not saved", it) }
+    android.util.Log.i("SpeakingToMe", "learn: ${added.size} word(s) added") // Never the words.
+    Sync.request(this, delayMs = 5_000)
+}
+
+/** Counts a spoken instruction ("plus court") in the statistics, with what it cost. */
+fun Context.recordTransform(t: com.speakingtome.core.Transformed, category: String) {
+    runCatching {
+        History.get(this).addCorrection(category, com.speakingtome.core.ProviderUsage(t.provider, 0u, t.inputTokens, t.outputTokens))
+    }.onFailure { android.util.Log.w("SpeakingToMe", "rewrite not counted", it) }
+}

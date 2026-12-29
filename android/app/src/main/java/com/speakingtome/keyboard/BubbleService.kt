@@ -2,6 +2,8 @@ package com.speakingtome.keyboard
 
 import android.os.Build
 import com.speakingtome.core.spokenAction
+import com.speakingtome.core.correctedNames
+import com.speakingtome.core.isSpokenInstruction
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
@@ -286,6 +288,7 @@ class BubbleService : AccessibilityService() {
     // --- Dictation ------------------------------------------------------------
 
     private fun start() {
+        offer?.dismiss() // A new dictation: the names offered are not added.
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             toast(getString(R.string.need_mic_app))
             return
@@ -334,6 +337,13 @@ class BubbleService : AccessibilityService() {
         val field = node?.let { readField(it, pkg) }
         val config = prefs.config(pkg)
         val keys = prefs.keys
+        // The names fixed by hand in the last dictation, still before the cursor of this field.
+        val previous = lastInsert
+        val learnt = if (prefs.learnWords && field != null && previous != null && previous.old.isEmpty() && previous.node == node) {
+            runCatching { correctedNames(previous.new, field.before, prefs.dictionary) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
         job = scope.launch {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
@@ -341,10 +351,13 @@ class BubbleService : AccessibilityService() {
                     "undo" -> undo()
                     "send" -> send(node)
                     "correct" -> correct(node, pkg, config)
-                    else -> {
+                    else -> if (config.voiceCommands && isSpokenInstruction(r.raw)) {
+                        transform(node, pkg, r.raw, config.category)
+                    } else {
                         insert(node, r.text)
                         prefs.saveTiming(r, releasedAt, micLine(recorder))
                         remember(prefs, r, pkg, config.category)
+                        if (learnt.isNotEmpty() && lastInsert != null) offerWords(learnt)
                     }
                 }
             } catch (e: DictationException.Failed) {
@@ -573,6 +586,67 @@ class BubbleService : AccessibilityService() {
         keepForUndo(node, pkg, from, c.new, c.old)
         recordCorrection(prefs, c, pkg, config.category)
         toast(correctionText(c))
+    }
+
+    /**
+     * "Plus court", "en liste à puces", "traduis en anglais": rewrites the
+     * selection, or else the last dictation if the field still holds it, as
+     * on Windows. "Efface ça" puts the old text back.
+     */
+    private suspend fun transform(target: AccessibilityNodeInfo?, pkg: String, raw: String, category: String) {
+        val node = target?.takeIf { it.refresh() && it.isEditable && !it.isPassword && fieldTextAllowed(pkg) && it.textSelectionStart >= 0 }
+            ?: return toast(getString(R.string.nothing_to_transform))
+        val text = textOf(node)
+        val (s, e) = selection(node, text)
+        val u = lastInsert
+        val (from, to) = when {
+            e > s && text.substring(s, e).isNotBlank() -> s to e
+            u != null && u.node == node && text == u.after && u.from + u.new.length <= text.length &&
+                text.substring(u.from, u.from + u.new.length) == u.new -> u.from to u.from + u.new.length
+            else -> return toast(getString(R.string.nothing_to_transform))
+        }
+        val old = text.substring(from, to)
+        showPill(Pill.Mode.WRITING)
+        val t = engine.transform(prefs.keys, raw, old, prefs.dictionary)
+        if (!node.refresh() || textOf(node) != text) return toast(getString(R.string.text_changed))
+        if (!write(node, pkg, text, from, to, t.text)) return toast(getString(R.string.copied))
+        glow(node, from, from + t.text.length, corrected = true)
+        keepForUndo(node, pkg, from, t.text, old)
+        recordTransform(t, category)
+    }
+
+    // --- Names fixed by hand ------------------------------------------------------
+
+    private var offer: WordsOffer? = null
+
+    /** Offers the names fixed by hand, beside the bubble: added only with ✓, within 10 seconds. */
+    private fun offerWords(words: List<String>) {
+        offer?.dismiss()
+        var shown: WordsOffer? = null
+        shown = WordsOffer(this, words) { add ->
+            runCatching { wm.removeView(shown) }
+            if (offer === shown) offer = null
+            if (add) {
+                addWords(prefs, words)
+                toast(getString(R.string.words_added, words.joinToString(", ")))
+            }
+        }
+        offer = shown
+        val screen = resources.displayMetrics
+        val w = minOf(screen.widthPixels - dp(24), dp(340))
+        val p = WindowManager.LayoutParams(
+            w, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            // Takes taps on its buttons, never the focus: the field keeps its keyboard.
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = if (prefs.bubbleSide == 0) params.x + params.width else params.x - w
+            x = x.coerceIn(dp(12), maxOf(dp(12), screen.widthPixels - w - dp(12)))
+            y = maxOf(0, params.y + params.height / 2 - dp(32))
+        }
+        runCatching { wm.addView(shown, p) }.onFailure { offer = null }
     }
 
     /** "Envoie": the app's send button, found by its name; else the keyboard's enter action. */

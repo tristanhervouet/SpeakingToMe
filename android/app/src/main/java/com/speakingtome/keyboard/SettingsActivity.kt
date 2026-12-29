@@ -598,6 +598,7 @@ class SettingsActivity : Activity() {
         check(R.id.dictation_sounds, prefs.dictationSounds) { prefs.dictationSounds = it }
         check(R.id.insert_effect, prefs.insertEffect) { prefs.insertEffect = it }
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
+        check(R.id.learn_words, prefs.learnWords) { prefs.learnWords = it }
         check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
         check(R.id.lang_badge, prefs.showLanguageBadge) { prefs.showLanguageBadge = it }
         check(R.id.history_on, prefs.historyOn) {

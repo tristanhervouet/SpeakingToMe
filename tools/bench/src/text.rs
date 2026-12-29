@@ -301,6 +301,8 @@ pub async fn run(args: TextArgs) -> anyhow::Result<()> {
         instructions: String::new(),
         // BENCH_VOICE_COMMANDS=1: the commands rule in every series, as in the app.
         voice_commands: std::env::var("BENCH_VOICE_COMMANDS").is_ok(),
+        translate_to: None,
+        reply: false,
     };
     let correct_system = prompt::correct_system(None, &vocabulary, "");
     let cases = load(&args.cases, args.filter.as_deref())?;

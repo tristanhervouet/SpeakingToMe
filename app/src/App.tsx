@@ -8,7 +8,7 @@ import {
   type Prices,
   type Settings,
 } from "./api";
-import { AzureKeyField, EngineOrder, KeyField, MicPicker, TryBox } from "./components";
+import { AzureKeyField, EngineOrder, KeyField, MicPicker, TryBox, VoiceHelp } from "./components";
 import ActivationSettings, { triggerLabel as shortcutLabel } from "./Activation";
 import DictionaryPage from "./Dictionary";
 import History from "./History";
@@ -364,8 +364,14 @@ function SettingsPage({
           <span>
             {t("voice_commands_opt")}
             <small className="hint block">{t("voice_commands_hint")}</small>
-            <small className="hint block commands-list">{t("voice_commands_list")}</small>
-            <small className="hint block">{t("voice_commands_note")}</small>
+          </span>
+        </label>
+        {settings.voice_commands && <VoiceHelp />}
+        <label className="check">
+          <input type="checkbox" checked={settings.learn_words} onChange={(e) => set("learn_words", e.target.checked)} />
+          <span>
+            {t("learn_words_opt")}
+            <small className="hint block">{t("learn_words_hint")}</small>
           </span>
         </label>
       </section>

@@ -234,8 +234,9 @@ class History private constructor(context: Context) :
     // --- The dictionary, kept as rows for the sync; the screen edits it as text ---
 
     /**
-     * Takes the text of the dictionary screen ("word", or "said -> written"
-     * per line) and records what changed: new lines added, missing lines
+     * Takes the text of the dictionary screen ("word", "said -> written", or
+     * the shortcut "said => text", with \n for a line break, per line) and
+     * records what changed: new lines added, missing lines
      * marked deleted, changed targets updated.
      */
     fun setDictionary(text: String) {
@@ -244,10 +245,16 @@ class History private constructor(context: Context) :
         for (raw in text.lines()) {
             val l = raw.trim()
             if (l.isEmpty() || l.startsWith("#")) continue
+            val snippet = l.split("=>", limit = 2).map { it.trim() }
             val parts = l.split("->", limit = 2).map { it.trim() }
-            val (kind, source, target) =
-                if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) Triple("replace", parts[0], parts[1]) else Triple("term", l, "")
-            if (source.length > 100 || target.length > 300) continue
+            val (kind, source, target) = when {
+                // As in voice-core's Dictionary::parse: "=>" first, its text may hold "->".
+                snippet.size == 2 && snippet[0].isNotEmpty() && snippet[1].isNotEmpty() ->
+                    Triple("snippet", snippet[0], snippet[1].replace("\\n", "\n"))
+                parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty() -> Triple("replace", parts[0], parts[1])
+                else -> Triple("term", l, "")
+            }
+            if (source.length > 100 || target.length > (if (kind == "snippet") 4000 else 300)) continue
             wanted[source.lowercase()] = kind to (source + "\u0000" + target)
         }
         val db = writableDatabase
@@ -289,7 +296,16 @@ class History private constructor(context: Context) :
     /** The dictionary as the screen shows it, after a sync brought changes. */
     fun dictionaryText(): String =
         readableDatabase.rawQuery("SELECT kind, source, target FROM dictionary WHERE deleted = 0 ORDER BY created_at, lower(source)", null).use { c ->
-            buildList { while (c.moveToNext()) add(if (c.getString(0) == "replace") "${c.getString(1)} -> ${c.getString(2)}" else c.getString(1)) }
+            buildList {
+                while (c.moveToNext()) add(
+                    when (c.getString(0)) {
+                        "replace" -> "${c.getString(1)} -> ${c.getString(2)}"
+                        // One line per entry: the line breaks of a shortcut are written \n.
+                        "snippet" -> "${c.getString(1)} => ${c.getString(2).replace("\r\n", "\n").replace("\n", "\\n")}"
+                        else -> c.getString(1)
+                    },
+                )
+            }
         }.joinToString("\n")
 
     fun stats(): Stats {

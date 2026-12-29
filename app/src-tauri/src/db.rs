@@ -50,7 +50,7 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DictEntry {
     pub id: String,
-    /// term | replace
+    /// term | replace | snippet
     pub kind: String,
     pub source: String,
     pub target: String,
@@ -69,8 +69,15 @@ pub fn dict_list(conn: &Connection) -> rusqlite::Result<Vec<DictEntry>> {
 /// Checks and normalises an entry; `None` if it is empty.
 fn clean(kind: &str, source: &str, target: &str) -> Option<(&'static str, String, String)> {
     let source = source.trim().to_string();
-    let target = target.trim().to_string();
-    if source.is_empty() || source.chars().count() > 100 || target.chars().count() > 300 {
+    let target = target.trim().replace("\r\n", "\n");
+    if source.is_empty() || source.chars().count() > 100 {
+        return None;
+    }
+    // A shortcut's text can be a signature or an address, on several lines.
+    if kind == "snippet" && !target.is_empty() {
+        return (target.chars().count() <= 4000).then_some(("snippet", source, target));
+    }
+    if target.chars().count() > 300 {
         return None;
     }
     if kind == "replace" && !target.is_empty() {
@@ -82,7 +89,9 @@ fn clean(kind: &str, source: &str, target: &str) -> Option<(&'static str, String
 
 /// Adds an entry, or updates the one with the same source.
 pub fn dict_upsert(conn: &Connection, kind: &str, source: &str, target: &str) -> rusqlite::Result<bool> {
-    let Some((kind, source, target)) = clean(kind, source, target) else { return Ok(false) };
+    let Some((kind, source, target)) = clean(kind, source, target) else {
+        return Ok(false);
+    };
     let now = now_ms();
     let existing: Option<String> = conn
         .query_row(
@@ -105,7 +114,9 @@ pub fn dict_upsert(conn: &Connection, kind: &str, source: &str, target: &str) ->
 }
 
 pub fn dict_update(conn: &Connection, id: &str, kind: &str, source: &str, target: &str) -> rusqlite::Result<bool> {
-    let Some((kind, source, target)) = clean(kind, source, target) else { return Ok(false) };
+    let Some((kind, source, target)) = clean(kind, source, target) else {
+        return Ok(false);
+    };
     conn.execute(
         "UPDATE dictionary SET kind = ?2, source = ?3, target = ?4, updated_at = ?5 WHERE id = ?1",
         params![id, kind, source, target, now_ms()],
@@ -125,6 +136,7 @@ pub fn dict_import(conn: &Connection, text: &str) -> rusqlite::Result<usize> {
         let added = match e {
             Entry::Term(t) => dict_upsert(conn, "term", &t, "")?,
             Entry::Replace { from, to } => dict_upsert(conn, "replace", &from, &to)?,
+            Entry::Snippet { trigger, text } => dict_upsert(conn, "snippet", &trigger, &text)?,
         };
         n += added as usize;
     }
@@ -135,12 +147,10 @@ pub fn dictionary(conn: &Connection) -> Dictionary {
     let entries = dict_list(conn)
         .unwrap_or_default()
         .into_iter()
-        .map(|e| {
-            if e.kind == "replace" {
-                Entry::Replace { from: e.source, to: e.target }
-            } else {
-                Entry::Term(e.source)
-            }
+        .map(|e| match e.kind.as_str() {
+            "replace" => Entry::Replace { from: e.source, to: e.target },
+            "snippet" => Entry::Snippet { trigger: e.source, text: e.target },
+            _ => Entry::Term(e.source),
         })
         .collect();
     Dictionary { entries }
@@ -212,6 +222,18 @@ mod tests {
         assert_eq!(d.apply("ok btw").0, "ok by the way");
         dict_delete(&c, &list[0].id).unwrap();
         assert_eq!(dict_list(&c).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn shortcuts_keep_their_lines() {
+        let c = mem();
+        assert!(dict_upsert(&c, "snippet", "ma signature", "Tristan\r\nSpeaking To Me\r\n").unwrap());
+        let d = dictionary(&c);
+        assert_eq!(d.snippet("Ma signature."), Some("Tristan\nSpeaking To Me"));
+        // A long text is fine for a shortcut, not for a replacement.
+        let long = "x".repeat(1000);
+        assert!(dict_upsert(&c, "snippet", "mon adresse", &long).unwrap());
+        assert!(!dict_upsert(&c, "replace", "adr", &long).unwrap());
     }
 
     #[test]

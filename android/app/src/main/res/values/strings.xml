@@ -51,7 +51,7 @@
     <string name="use_field">Follow on from the text already written (the field\'s text is sent with the dictation)</string>
     <string name="auto_return">Go back to the previous keyboard after a dictation</string>
     <string name="dictionary">Dictionary</string>
-    <string name="dictionary_hint">One term per line, or a replacement: btw -> by the way</string>
+    <string name="dictionary_hint">One term per line, a replacement: btw -&gt; by the way, or a shortcut: my signature =&gt; Tristan\\nSpeaking To Me</string>
     <string name="instructions">Your own instructions</string>
     <string name="instructions_hint">Short sentences, sign with my first name…</string>
     <string name="try_it">Try it</string>
@@ -139,7 +139,7 @@
     <string name="cat_document">Documents</string>
     <string name="cat_other">Everything else</string>
     <string name="dict_intro">Words the voice service must recognise and spell your way (names, brands, jargon), and automatic replacements.</string>
-    <string name="dictionary_note">One per line. A replacement is written “said -> written”.</string>
+    <string name="dictionary_note">One per line. A replacement is written “said -&gt; written”. A shortcut is written “said =&gt; text” (\\n for a line break): say it alone to write its text.</string>
     <string name="instructions_note">Added to every rewrite, for example how to sign or the tone to use.</string>
     <string name="keyboard">Voice keyboard</string>
     <string name="keyboard_note">The other way to dictate: a keyboard with a large microphone, to switch to from your usual keyboard.</string>
@@ -224,7 +224,7 @@
     <string name="update_text">Tap to download it, then open the file to install it.</string>
     <string name="update_banner">Version %1$s is out: tap to download it</string>
     <string name="cmd_title">Spoken commands</string>
-    <string name="cmd_text">While dictating, you can format the text by voice: say “new line”, “new paragraph”, “comma”, “period”, “question mark”…\n\nSaid alone, a few words act on the text:\n• “scratch that” removes the last dictation, or puts the text back as it was before a correction\n• “correct” fixes the mistakes of the selection, or of the sentence at the cursor\n• “send” sends the message</string>
+    <string name="cmd_text"><b>While dictating</b>\n“new line”, “new paragraph”, “comma”, “period”, “question mark”, “colon”, “open quote”…\n\n<b>Said alone</b>\n• “scratch that” removes the last dictation, or puts the text back as it was\n• “correct” fixes the mistakes of the selection, or of the sentence at the cursor\n• “send” sends the message\n\n<b>Rewrite the selected text, or else the last dictation</b>\n“shorter” · “more formal” · “more polite” · “rephrase” · “bullet list” · “all caps” · “translate into English”\n\n<b>Translate while dictating</b>\n“In English, I’ll call you back tomorrow.” Start with the language, then a comma: the sentence is written translated.\n\n<b>Reply to a message</b>\n“Reply that I’ll be late.” Writes the whole reply, taking into account an email quoted in the field (when reading the field is allowed).\n\n<b>Shortcuts</b>\n“My signature” writes the text of a line “my signature =&gt; …” of the dictionary.</string>
     <string name="cmd_off">Spoken commands are turned off: turn them on in Settings.</string>
     <string name="about">About</string>
     <string name="about_version">Speaking To Me for Android, version %1$s</string>
@@ -234,4 +234,10 @@
     <string name="update_download">Download version %1$s</string>
     <string name="update_none">You have the latest version (%1$s).</string>
     <string name="update_failed">Could not reach GitHub: check the connection and try again.</string>
+    <string name="learn_words">Offer to learn the names I fix by hand</string>
+    <string name="learn_words_hint">When you correct a name right after a dictation (“Ervouet” → “Hervouet”), a bubble offers to add it to the dictionary for 10 seconds. Without your OK, nothing is added. Only in fields that may be read.</string>
+    <string name="words_offer_yes">Add to the dictionary</string>
+    <string name="words_offer_no">Don\'t add</string>
+    <string name="nothing_to_transform">Nothing to rewrite: select the text, or say the instruction right after the dictation.</string>
+    <string name="words_added">Added to the dictionary: %1$s</string>
 </resources>

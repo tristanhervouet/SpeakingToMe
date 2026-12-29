@@ -402,6 +402,89 @@ impl Engine {
     }
 }
 
+/// The text a spoken instruction ("plus court", "traduis en anglais") gave.
+#[derive(uniffi::Record)]
+pub struct Transformed {
+    /// To put in place of the old text; its spaces around are those of the old text.
+    pub text: String,
+    /// The model that answered, and what it consumed.
+    pub provider: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Engine {
+    /// Applies the spoken instruction `raw` to `text` (the selection, or the
+    /// last dictation), as on Windows. Fails with E:no_text when `raw` is not
+    /// an instruction or `text` is empty.
+    pub async fn transform(
+        &self,
+        keys: Keys,
+        raw: String,
+        text: String,
+        dictionary: String,
+    ) -> Result<Transformed, DictationError> {
+        let instruction = voice_core::instructions::instruction(&raw)
+            .ok_or_else(|| failed("E:no_text", "not an instruction"))?;
+        if text.trim().is_empty() || text.chars().count() > MAX_SELECTION {
+            return Err(failed("E:no_text", "nothing to transform"));
+        }
+        let mut models: Vec<Arc<dyn ChatModel>> = Vec::new();
+        if !keys.mistral.is_empty() {
+            models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CHAT_MODEL)));
+        }
+        if !keys.gemini.is_empty() {
+            models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))));
+        }
+        if models.is_empty() {
+            return Err(failed("E:no_key", "no model to rewrite with"));
+        }
+        let vocabulary = Dictionary::parse(&dictionary).vocabulary();
+        let system = voice_core::instructions::transform_system(&instruction, &vocabulary);
+        let user = voice_core::instructions::transform_user(text.trim());
+        let mut last = failed("E:no_key", "no model answered");
+        for m in &models {
+            match m.complete(&system, &user).await {
+                Ok(out) => {
+                    let answer = voice_core::prompt::clean_model_output(&out.text);
+                    if answer.trim().is_empty() {
+                        last = failed("E:service", "empty answer");
+                        continue;
+                    }
+                    let lead = &text[..text.len() - text.trim_start().len()];
+                    let trail = &text[text.trim_end().len()..];
+                    let provider = if m.name().starts_with("Mistral") { "mistral" } else { "gemini" };
+                    return Ok(Transformed {
+                        text: format!("{lead}{}{trail}", answer.trim()),
+                        provider: provider.into(),
+                        input_tokens: out.usage.input_tokens,
+                        output_tokens: out.usage.output_tokens,
+                    });
+                }
+                Err(e) => last = e.into(),
+            }
+        }
+        Err(last)
+    }
+}
+
+/// Whether the whole dictation is a spoken instruction that rewrites text
+/// already written ("plus court", "en liste à puces", "traduis en anglais").
+#[uniffi::export]
+pub fn is_spoken_instruction(raw: String) -> bool {
+    voice_core::instructions::instruction(&raw).is_some()
+}
+
+/// The names the user fixed by hand in the last dictation (`pasted`), still
+/// at the end of the field's text before the cursor (`before`); words already
+/// in the dictionary are left out. At most 3.
+#[uniffi::export]
+pub fn corrected_names(pasted: String, before: String, dictionary: String) -> Vec<String> {
+    let known = Dictionary::parse(&dictionary).vocabulary();
+    voice_core::learn::corrected_names(&pasted, &before, &known)
+}
+
 /// Checks a Mistral or Gemini key; returns it cleaned of what was pasted
 /// around it (spaces, quotes, `NAME=`). Fails with E:bad_key when refused.
 #[uniffi::export(async_runtime = "tokio")]
@@ -554,6 +637,20 @@ mod tests {
         assert_eq!(category_of_package("com.whatsapp.w4b".into()), "messaging");
         assert_eq!(category_of_package("com.whatsappx".into()), "other");
         assert_eq!(category_of_package("com.google.android.apps.docs.editors.docs".into()), "document");
+    }
+
+    #[test]
+    fn instructions_and_names_for_the_phone() {
+        assert!(is_spoken_instruction("Plus court.".into()));
+        assert!(is_spoken_instruction("Transforme ça en liste à puces".into()));
+        assert!(!is_spoken_instruction("J'ai fait une liste de courses hier.".into()));
+        let dictionary = "Speaking To Me\nma signature => Tristan\\nSpeaking To Me".to_string();
+        assert_eq!(
+            corrected_names(" Je travaille avec Ervouet.".into(), "Bonjour. Je travaille avec Hervouet.".into(), dictionary.clone()),
+            vec!["Hervouet".to_string()]
+        );
+        // Already in the dictionary: not offered again.
+        assert!(corrected_names(" Merci speaking to me.".into(), "Merci Speaking To Me.".into(), dictionary).is_empty());
     }
 
     #[test]

@@ -46,7 +46,7 @@
     <string name="use_field">Enchaîner avec le texte déjà écrit (le texte du champ est envoyé avec la dictée)</string>
     <string name="auto_return">Revenir au clavier précédent après une dictée</string>
     <string name="dictionary">Dictionnaire</string>
-    <string name="dictionary_hint">Un terme par ligne, ou un remplacement : stp -> s\'il te plaît</string>
+    <string name="dictionary_hint">Un terme par ligne, un remplacement : stp -&gt; s\'il te plaît, ou un raccourci : ma signature =&gt; Tristan\\nSpeaking To Me</string>
     <string name="instructions">Vos instructions</string>
     <string name="instructions_hint">Phrases courtes, vouvoyer, signer avec mon prénom…</string>
     <string name="try_it">Essayer</string>
@@ -134,7 +134,7 @@
     <string name="cat_document">Documents</string>
     <string name="cat_other">Tout le reste</string>
     <string name="dict_intro">Les mots que le service vocal doit reconnaître et écrire à votre façon (noms, marques, jargon), et les remplacements automatiques.</string>
-    <string name="dictionary_note">Un par ligne. Un remplacement s\'écrit « dit -> écrit ».</string>
+    <string name="dictionary_note">Un par ligne. Un remplacement s\'écrit « dit -&gt; écrit ». Un raccourci s\'écrit « dit =&gt; texte » (\\n pour aller à la ligne) : dites-le seul pour écrire son texte.</string>
     <string name="instructions_note">Ajoutées à chaque réécriture, par exemple comment signer ou le ton à prendre.</string>
     <string name="keyboard">Clavier vocal</string>
     <string name="keyboard_note">L\'autre façon de dicter : un clavier avec un grand micro, à choisir depuis votre clavier habituel.</string>
@@ -219,7 +219,7 @@
     <string name="update_text">Touchez pour la télécharger, puis ouvrez le fichier pour l’installer.</string>
     <string name="update_banner">La version %1$s est disponible : touchez pour la télécharger</string>
     <string name="cmd_title">Commandes vocales</string>
-    <string name="cmd_text">Pendant la dictée, vous pouvez mettre le texte en forme à la voix : dites « à la ligne », « nouveau paragraphe », « virgule », « point », « point d’interrogation »…\n\nDits seuls, quelques mots agissent sur le texte :\n• « efface ça » retire la dernière dictée, ou remet le texte tel qu’il était avant une correction\n• « corrige » corrige les fautes de la sélection, ou de la phrase du curseur\n• « envoie » envoie le message</string>
+    <string name="cmd_text"><b>Pendant la dictée</b>\n« à la ligne », « nouveau paragraphe », « virgule », « point », « point d’interrogation », « deux points », « ouvrez les guillemets »…\n\n<b>Dites seules</b>\n• « efface ça » retire la dernière dictée, ou remet le texte tel qu’il était\n• « corrige » corrige les fautes de la sélection, ou de la phrase du curseur\n• « envoie » envoie le message\n\n<b>Réécrire le texte sélectionné, sinon la dernière dictée</b>\n« plus court » · « plus formel » · « plus poli » · « reformule » · « en liste à puces » · « en majuscules » · « traduis en anglais »\n\n<b>Traduire en dictant</b>\n« En anglais, je vous rappelle demain. » Commencez par la langue, puis une virgule : la phrase est écrite traduite.\n\n<b>Répondre à un message</b>\n« Réponds que je serai en retard. » Écrit la réponse complète, en tenant compte de l’e-mail cité dans le champ (si la lecture du champ est autorisée).\n\n<b>Raccourcis</b>\n« Ma signature » écrit le texte d’une ligne « ma signature =&gt; … » du dictionnaire.</string>
     <string name="cmd_off">Les commandes vocales sont désactivées : activez-les dans les Réglages.</string>
     <string name="about">À propos</string>
     <string name="about_version">Speaking To Me pour Android, version %1$s</string>
@@ -229,4 +229,10 @@
     <string name="update_download">Télécharger la version %1$s</string>
     <string name="update_none">Vous avez la dernière version (%1$s).</string>
     <string name="update_failed">GitHub ne répond pas : vérifiez la connexion et réessayez.</string>
+    <string name="learn_words">Proposer d\'apprendre les noms que je corrige à la main</string>
+    <string name="learn_words_hint">Quand vous corrigez un nom juste après une dictée (« Ervouet » → « Hervouet »), une bulle propose de l\'ajouter au dictionnaire pendant 10 secondes. Sans votre accord, rien n\'est ajouté. Seulement dans les champs dont la lecture est autorisée.</string>
+    <string name="words_offer_yes">Ajouter au dictionnaire</string>
+    <string name="words_offer_no">Ne pas ajouter</string>
+    <string name="nothing_to_transform">Rien à réécrire : sélectionnez le texte, ou dites l\'instruction juste après la dictée.</string>
+    <string name="words_added">Ajouté au dictionnaire : %1$s</string>
 </resources>

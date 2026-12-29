@@ -2,6 +2,10 @@ package com.speakingtome.keyboard
 
 import android.widget.Toast
 import com.speakingtome.core.spokenAction
+import com.speakingtome.core.correctedNames
+import com.speakingtome.core.isSpokenInstruction
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -65,6 +69,9 @@ class VoiceKeyboardService : InputMethodService() {
     private lateinit var mic: ImageView
     private lateinit var level: View
     private lateinit var enter: TextView
+    private lateinit var micArea: FrameLayout
+    /** The names fixed by hand, offered for the dictionary. */
+    private var offer: WordsOffer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -90,6 +97,7 @@ class VoiceKeyboardService : InputMethodService() {
         mic = v.findViewById(R.id.mic)
         level = v.findViewById(R.id.level)
         enter = v.findViewById(R.id.key_enter)
+        micArea = v.findViewById(R.id.mic_area)
 
         mic.setOnTouchListener { view, e -> onMicTouch(view, e); true }
         cancel.setOnClickListener { cancelDictation(getString(R.string.cancelled)) }
@@ -149,6 +157,7 @@ class VoiceKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        offer?.dismiss()
         if (phase == Phase.RECORDING) cancelDictation(null)
         super.onFinishInputView(finishingInput)
     }
@@ -186,6 +195,7 @@ class VoiceKeyboardService : InputMethodService() {
     }
 
     private fun start() {
+        offer?.dismiss() // A new dictation: the names offered are not added.
         if (!hasMicPermission()) {
             showError(getString(R.string.need_mic))
             return
@@ -238,17 +248,27 @@ class VoiceKeyboardService : InputMethodService() {
         val field = readField(info)
         val config = prefs.config(pkg)
         val keys = prefs.keys
+        // The names fixed by hand in the last dictation, still before the cursor of this field.
+        val previous = lastCommitted
+        val learnt = if (prefs.learnWords && field != null && previous != null && lastReplaced.isEmpty() && lastField == pkg to fieldId) {
+            runCatching { correctedNames(previous, field.before, prefs.dictionary) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
         job = scope.launch {
             try {
                 val r = engine.dictate(pcm, Recorder.RATE.toUInt(), keys, config, field)
                 val now = currentInputEditorInfo
                 val action = if (config.voiceCommands) spokenAction(r.raw) else null
-                if (action == "correct" && now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                val sameField = now != null && now.packageName == pkg && now.fieldId == fieldId
+                if (action == "correct" && sameField) {
                     correct()
-                } else if (action != null && now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                } else if (action != null && now != null && sameField) {
                     if (action == "undo") undo() else send(now)
                     done()
-                } else if (now != null && now.packageName == pkg && now.fieldId == fieldId) {
+                } else if (sameField && config.voiceCommands && isSpokenInstruction(r.raw)) {
+                    transform(r.raw, pkg, fieldId, config.category)
+                } else if (now != null && sameField) {
                     val ic = currentInputConnection
                     // The spaces that join it to the text around, even when that text is not sent.
                     val before = ic?.getTextBeforeCursor(40, 0)?.toString().orEmpty()
@@ -257,9 +277,13 @@ class VoiceKeyboardService : InputMethodService() {
                     ic?.commitText(text, 1)
                     lastCommitted = text
                     lastReplaced = ""
+                    lastField = pkg to fieldId
                     prefs.saveTiming(r, releasedAt, micLine(recorder))
                     remember(prefs, r, pkg, config.category)
+                    // Offered only while the keyboard stays open.
+                    val leaving = openedForVoice || prefs.autoReturn
                     done()
+                    if (learnt.isNotEmpty() && !leaving) offerWords(learnt)
                 } else {
                     getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("Speaking To Me", r.text))
@@ -371,6 +395,66 @@ class VoiceKeyboardService : InputMethodService() {
                 showError(getString(R.string.e_other) + " (${e.javaClass.simpleName})")
             }
         }
+    }
+
+    // --- Spoken instructions and learnt names -------------------------------------
+
+    /**
+     * "Plus court", "en liste à puces", "traduis en anglais": rewrites the
+     * selection, or else the last dictation if it is still just before the
+     * cursor, as on Windows. "Efface ça" puts the old text back.
+     */
+    private suspend fun transform(raw: String, pkg: String, fieldId: Int?, category: String) {
+        val ic = currentInputConnection ?: return showError(getString(R.string.text_changed))
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val last = lastCommitted
+        val old = when {
+            selected.isNotBlank() -> selected
+            last != null && ic.getTextBeforeCursor(last.length, 0)?.toString() == last -> last
+            else -> null
+        }
+        if (old == null) {
+            showIdle()
+            status.text = getString(R.string.nothing_to_transform)
+            return
+        }
+        val t = engine.transform(prefs.keys, raw, old, prefs.dictionary)
+        val now = currentInputEditorInfo
+        val ic2 = currentInputConnection
+        if (now == null || ic2 == null || now.packageName != pkg || now.fieldId != fieldId) return showError(getString(R.string.text_changed))
+        ic2.beginBatchEdit()
+        try {
+            if (selected.isNotBlank()) {
+                if (ic2.getSelectedText(0)?.toString() != old) return showError(getString(R.string.text_changed))
+            } else {
+                if (ic2.getTextBeforeCursor(old.length, 0)?.toString() != old) return showError(getString(R.string.text_changed))
+                ic2.deleteSurroundingText(old.length, 0)
+            }
+            ic2.commitText(t.text, 1)
+        } finally {
+            ic2.endBatchEdit()
+        }
+        lastCommitted = t.text
+        lastReplaced = old
+        recordTransform(t, category)
+        done()
+    }
+
+    /** Offers the names fixed by hand: added only with ✓, within 10 seconds. */
+    private fun offerWords(words: List<String>) {
+        offer?.dismiss()
+        var shown: WordsOffer? = null
+        shown = WordsOffer(this, words) { add ->
+            micArea.removeView(shown)
+            if (offer === shown) offer = null
+            if (add) {
+                addWords(prefs, words)
+                if (phase == Phase.IDLE) status.text = getString(R.string.words_added, words.joinToString(", "))
+            }
+        }
+        offer = shown
+        val m = (8 * resources.displayMetrics.density).toInt()
+        micArea.addView(shown, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, m / 2, m, 0) })
     }
 
     /** Puts the corrected text in place of the old one, if the field still holds it. */
@@ -491,6 +575,8 @@ class VoiceKeyboardService : InputMethodService() {
     private var lastCommitted: String? = null
     /** What a correction replaced, put back by "efface ça". */
     private var lastReplaced = ""
+    /** The field of the last dictation (package, field id), for the names fixed by hand. */
+    private var lastField: Pair<String, Int?>? = null
 
     /** "Efface ça": removes the last dictation if it is still just before the cursor. */
     private fun undo() {

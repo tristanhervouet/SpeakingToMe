@@ -14,7 +14,7 @@ export type Category = (typeof CATEGORIES)[number];
 
 export interface DictEntry {
   id: string;
-  kind: "term" | "replace";
+  kind: "term" | "replace" | "snippet";
   source: string;
   target: string;
 }
@@ -80,6 +80,7 @@ export interface Settings {
   dictation_sounds: boolean;
   insert_effect: boolean;
   voice_commands: boolean;
+  learn_words: boolean;
   floating_button: boolean;
   button_size: string;
   button_opacity: number;

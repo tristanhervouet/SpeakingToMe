@@ -91,17 +91,25 @@ pub struct Engine {
     proposal: Mutex<Option<Proposal>>,
 }
 
-/// A correction shown in the bubble.
+/// What the bubble shows: a correction, or names to add to the dictionary.
 struct Proposal {
     id: u64,
-    /// The text it was computed on, with the cursor `caret` characters in.
-    old: String,
-    caret: usize,
-    /// The text was selected (the selection is still on while the bubble shows).
-    selection: bool,
-    changes: Vec<Change>,
+    kind: Offer,
     target: Option<caret::Target>,
     shown: bool,
+}
+
+enum Offer {
+    Correction {
+        /// The text it was computed on, with the cursor `caret` characters in.
+        old: String,
+        caret: usize,
+        /// The text was selected (the selection is still on while the bubble shows).
+        selection: bool,
+        changes: Vec<Change>,
+    },
+    /// Names fixed by hand after a dictation: added only if the user says so.
+    Words(Vec<String>),
 }
 
 /// What the bubble shows of each change, with a little of the text around it.
@@ -360,7 +368,9 @@ fn build_pipelines(keys: &Keys, stt: &[&str], rewrite: &[&str]) -> Vec<Pipeline>
 
 /// The category to use for this app: the user's choice, or the detected one.
 fn category_for(st: &AppState, app: Option<&ActiveApp>) -> String {
-    let Some(app) = app else { return "other".into() };
+    let Some(app) = app else {
+        return "other".into();
+    };
     let chosen = db::app_seen(&st.db.lock().unwrap(), &app.exe, app.category, app.is_browser)
         .unwrap_or_else(|_| "auto".into());
     if chosen == "auto" { app.category.to_string() } else { chosen }
@@ -448,7 +458,9 @@ pub fn mic_in_use(engine: &Engine) -> Option<String> {
 /// Goes on with the dictation under way using another microphone; what was
 /// already said is kept.
 pub fn switch_microphone(app: &AppHandle, engine: &Engine, microphone: &str) {
-    let Phase::Recording { mode, error: None, .. } = engine.phase() else { return };
+    let Phase::Recording { mode, error: None, .. } = engine.phase() else {
+        return;
+    };
     let r = engine.recorder.switch(microphone);
     crate::log!("microphone switched: {r:?}");
     let note = match &r {
@@ -497,7 +509,9 @@ fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str
         }
         std::thread::sleep(delay.saturating_sub(t.elapsed()));
         let st = app.state::<Arc<AppState>>();
-        let Phase::Recording { mode, error: None, .. } = st.engine.phase() else { return };
+        let Phase::Recording { mode, error: None, .. } = st.engine.phase() else {
+            return;
+        };
         if !is_recording(&st.engine, id) {
             return;
         }
@@ -533,6 +547,11 @@ fn watch_recording(app: &AppHandle, id: u64, delay: Duration, note: &'static str
 
 fn start(app: &AppHandle, st: &AppState, mode: Mode) {
     let engine = &st.engine;
+    // A new dictation closes the bubble offering names: they are not added.
+    let offered = matches!(engine.proposal.lock().unwrap().as_ref(), Some(p) if matches!(p.kind, Offer::Words(_)));
+    if offered {
+        answer_proposal(app, st, false);
+    }
     let microphone = st.settings.lock().unwrap().microphone.clone();
     let t = Instant::now();
     let opened = engine.recorder.start(&microphone);
@@ -567,7 +586,9 @@ fn cancel(app: &AppHandle, engine: &Engine) {
 /// Stops the recording and sends it to the providers.
 fn finish(app: &AppHandle, st: &AppState) {
     let engine = &st.engine;
-    let Phase::Recording { id, started, error, app: target, .. } = engine.phase() else { return };
+    let Phase::Recording { id, started, error, app: target, .. } = engine.phase() else {
+        return;
+    };
     let captured = engine.recorder.stop();
     crate::log!(
         "finished after {} ms, captured {:?}",
@@ -621,6 +642,13 @@ fn finish(app: &AppHandle, st: &AppState) {
             None
         };
         settings.surrounding = field.as_ref().map(|f| f.surrounding.clone());
+        // The names fixed by hand in the last dictation, still in this field.
+        let learnt = match (&field, window) {
+            (Some(f), Some(w)) if f.from_field && app.state::<Arc<AppState>>().settings.lock().unwrap().learn_words => {
+                learn_corrections(&app, w, &f.surrounding.before)
+            }
+            _ => Vec::new(),
+        };
         // Rewriting the sentence replaces text in the field: only with text read from it.
         settings.rewrite_sentence = wants_sentence && field.as_ref().is_some_and(|f| f.from_field);
         let mut last_error = "E:no_key";
@@ -690,6 +718,15 @@ fn finish(app: &AppHandle, st: &AppState) {
                     return on_correct(&app, &st);
                 }
             }
+        }
+        // "Plus court", "traduis en anglais", said alone: the last dictation or
+        // the selection is rewritten, nothing new is written.
+        if let Some(instruction) =
+            settings.voice_commands.then(|| voice_core::instructions::instruction(&r.raw)).flatten()
+        {
+            crate::log!("spoken instruction: {instruction:?}");
+            *st.engine.recent.lock().unwrap() = None;
+            return transform(app.clone(), id, instruction, ours, category.clone()).await;
         }
         // Level 2: the whole sentence came back rewritten; replace what changed in it.
         let mut replaced = false;
@@ -787,6 +824,10 @@ fn finish(app: &AppHandle, st: &AppState) {
             },
         );
         match pasted {
+            Ok(()) if !learnt.is_empty() => {
+                go_idle(&app, &st.engine);
+                offer_words(&app, st.engine.session.load(Ordering::Relaxed), learnt);
+            }
             Ok(()) => go_idle(&app, &st.engine),
             Err(e) => show_error(&app, &st.engine, e),
         }
@@ -889,6 +930,173 @@ fn on_escape(app: &AppHandle, st: &AppState) {
 
 /// The correction shortcut: proofreads the selection, or else the sentence
 /// at the cursor, and replaces only the words that change.
+/// Adds to the dictionary the names the user fixed by hand in the last
+/// dictation pasted in `window`, as the field now shows it (`before`, the text
+/// before the cursor). Returns them.
+fn learn_corrections(app: &AppHandle, window: isize, before: &str) -> Vec<String> {
+    let Some(pasted) = insert::pasted_in(window) else {
+        return Vec::new();
+    };
+    let st = app.state::<Arc<AppState>>();
+    let known = st.dictionary.lock().unwrap().vocabulary();
+    let found = voice_core::learn::corrected_names(&pasted, before, &known);
+    // Sizes only: the words themselves stay out of the log.
+    if !found.is_empty() {
+        crate::log!("learn: {} word(s) fixed by hand", found.len());
+    }
+    found
+}
+
+/// How long the bubble offering the names waits for an answer.
+pub const WORDS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Offers to add the names fixed by hand: nothing is added unless the user
+/// confirms within `WORDS_TIMEOUT`.
+fn offer_words(app: &AppHandle, id: u64, words: Vec<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let target = tauri::async_runtime::spawn_blocking(caret::find).await.ok().flatten();
+        let st = app.state::<Arc<AppState>>();
+        if st.engine.session.load(Ordering::Relaxed) != id || st.engine.phase() != Phase::Idle {
+            return;
+        }
+        {
+            let mut p = st.engine.proposal.lock().unwrap();
+            if p.is_some() {
+                return;
+            }
+            *p = Some(Proposal { id, kind: Offer::Words(words.clone()), target, shown: false });
+        }
+        pill::prepare_proposal(&app);
+        let _ = app.emit_to("proposal", "words-proposal", words);
+        let a = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1500));
+            show_proposal(&a, PROPOSAL_HEIGHT);
+            // The page closes it when its timer ends; this is in case it does not.
+            std::thread::sleep(WORDS_TIMEOUT + Duration::from_secs(2));
+            dismiss_words(&a, id);
+        });
+    });
+}
+
+/// Closes the bubble offering names, if it is still the one for `id`.
+fn dismiss_words(app: &AppHandle, id: u64) {
+    let st = app.state::<Arc<AppState>>();
+    let open = matches!(st.engine.proposal.lock().unwrap().as_ref(), Some(p) if p.id == id && matches!(p.kind, Offer::Words(_)));
+    if open {
+        hotkey::inject(HotkeyEvent::CorrectDismiss);
+    }
+}
+
+/// Adds names to the dictionary, as terms.
+fn add_words(app: &AppHandle, words: &[String]) {
+    let st = app.state::<Arc<AppState>>();
+    {
+        let conn = st.db.lock().unwrap();
+        for w in words {
+            if let Err(e) = crate::db::dict_upsert(&conn, "term", w, "") {
+                crate::log!("learn: not saved: {e}");
+            }
+        }
+    }
+    st.reload_dictionary();
+    crate::log!("learn: {} word(s) added to the dictionary", words.len());
+    let _ = app.emit("data-changed", ());
+}
+
+/// What a spoken instruction applies to.
+enum TransformTarget {
+    Selection,
+    LastDictation,
+}
+
+/// Applies a spoken instruction ("plus court", "traduis en anglais") to the
+/// selected text, or else to the last dictation if it is still just before
+/// the cursor, and puts the result in its place.
+async fn transform(
+    app: AppHandle,
+    id: u64,
+    instruction: voice_core::instructions::Instruction,
+    ours: Vec<isize>,
+    category: String,
+) {
+    let st = app.state::<Arc<AppState>>();
+    emit_state(&app, "correcting", "");
+    let o = ours.clone();
+    let found = tauri::async_runtime::spawn_blocking(move || match caret::correction_target() {
+        Some((sentence, true)) => Some((sentence.old(), TransformTarget::Selection)),
+        _ => insert::last_dictation(&o).map(|t| (t, TransformTarget::LastDictation)),
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some((old, target)) = found else {
+        return show_message(&app, &st.engine, "info", "I:nothing_to_transform".into());
+    };
+    crate::log!(
+        "transform: {} chars, {}",
+        old.chars().count(),
+        if matches!(target, TransformTarget::Selection) { "selection" } else { "last dictation" }
+    );
+    let keys = st.keys.lock().unwrap().clone();
+    let order: Vec<String> = st.settings.lock().unwrap().rewrite_engines().iter().map(|e| e.to_string()).collect();
+    let mut models: Vec<Arc<dyn ChatModel>> = Vec::new();
+    for e in &order {
+        match e.as_str() {
+            "mistral" if !keys.mistral.is_empty() => {
+                models.push(Arc::new(OpenAiChat::mistral(keys.mistral.clone(), MISTRAL_CHAT_MODEL)))
+            }
+            "gemini" if !keys.gemini.is_empty() => {
+                models.push(Arc::new(Gemini::new(keys.gemini.clone(), GEMINI_MODEL, Some("minimal".into()))))
+            }
+            _ => {}
+        }
+    }
+    let vocabulary = st.dictionary.lock().unwrap().vocabulary();
+    let system = voice_core::instructions::transform_system(&instruction, &vocabulary);
+    let user = voice_core::instructions::transform_user(old.trim());
+    let mut answer = None;
+    let mut last_error = "E:no_key";
+    for m in &models {
+        match m.complete(&system, &user).await {
+            Ok(out) => {
+                crate::log!("transform: {} ok, usage {:?}", m.name(), out.usage);
+                let provider = if m.name().starts_with("Mistral") { "mistral" } else { "gemini" };
+                let usage = crate::history::Usage::of(provider, out.usage);
+                if let Err(e) = crate::history::record_usage(&st.db.lock().unwrap(), &category, usage) {
+                    crate::log!("transform: usage not counted: {e}");
+                }
+                answer = Some(prompt::clean_model_output(&out.text));
+                break;
+            }
+            Err(e) => {
+                crate::log!("{} failed: {e}", m.name());
+                last_error = e.code();
+            }
+        }
+    }
+    let Some(answer) = answer.filter(|a| !a.trim().is_empty()) else {
+        return show_error(&app, &st.engine, last_error.into());
+    };
+    if st.engine.session.load(Ordering::Relaxed) != id || st.engine.cancelled.load(Ordering::Relaxed) == id {
+        crate::log!("transform: dropped, something else started");
+        return;
+    }
+    let done = tauri::async_runtime::spawn_blocking(move || match target {
+        TransformTarget::Selection => insert::replace_selection(answer.trim(), &ours).map(|()| true),
+        TransformTarget::LastDictation => insert::replace_last(&answer, &ours),
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    crate::log!("transform: {done:?}");
+    match done {
+        Ok(true) => go_idle(&app, &st.engine),
+        Ok(false) => show_message(&app, &st.engine, "info", "I:nothing_to_transform".into()),
+        Err(e) => show_error(&app, &st.engine, e),
+    }
+}
+
 fn on_correct(app: &AppHandle, st: &AppState) {
     // Pressed again while the bubble shows: apply.
     if st.engine.proposal.lock().unwrap().is_some() {
@@ -993,7 +1201,7 @@ fn on_correct(app: &AppHandle, st: &AppState) {
         let shown: Vec<ShownChange> = changes.iter().map(|c| shown_change(&old, c)).collect();
         let caret = sentence.left.chars().count();
         *st.engine.proposal.lock().unwrap() =
-            Some(Proposal { id, old, caret, selection, changes, target, shown: false });
+            Some(Proposal { id, kind: Offer::Correction { old, caret, selection, changes }, target, shown: false });
         // The pill makes way for the bubble; Escape now closes the bubble.
         pill::hide(&app);
         emit_state(&app, "idle", "");
@@ -1039,23 +1247,36 @@ pub fn show_proposal(app: &AppHandle, height: f64) {
 
 /// Applies the correction shown in the bubble, or drops it.
 fn answer_proposal(app: &AppHandle, st: &AppState, apply: bool) {
-    let Some(p) = st.engine.proposal.lock().unwrap().take() else { return };
+    let Some(p) = st.engine.proposal.lock().unwrap().take() else {
+        return;
+    };
     pill::hide_proposal(app);
     hotkey::set_proposal_open(false);
+    let (old, caret, selection, changes) = match p.kind {
+        Offer::Words(words) => {
+            if apply {
+                add_words(app, &words);
+            } else {
+                crate::log!("learn: {} word(s) not added", words.len());
+            }
+            return;
+        }
+        Offer::Correction { old, caret, selection, changes } => (old, caret, selection, changes),
+    };
     hotkey::set_escape_active(false);
     if !apply {
         crate::log!("correct: ignored");
         return go_idle(app, &st.engine);
     }
     let ours = crate::our_windows(app);
-    let total = p.changes.len();
+    let total = changes.len();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let done = tauri::async_runtime::spawn_blocking(move || {
-            if p.selection && !caret::collapse_selection(&p.old) {
+            if selection && !caret::collapse_selection(&old) {
                 return Ok(0);
             }
-            insert::apply_changes(&p.old, p.caret, &p.changes, &ours)
+            insert::apply_changes(&old, caret, &changes, &ours)
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()));

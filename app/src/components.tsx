@@ -349,3 +349,46 @@ export function MicPicker({ value, onChange }: { value: string; onChange: (v: st
 export function TryBox({ triggerLabel }: { triggerLabel: string }) {
   return <textarea className="try" placeholder={t("try_ph", { key: triggerLabel })} spellCheck={false} />;
 }
+
+/** The spoken commands and instructions, grouped (Settings and Dictionary pages). */
+export function VoiceHelp() {
+  const chips = (list: string) =>
+    list.split(" · ").map((item) => {
+      const [said, does] = item.split(" = ");
+      return (
+        <li key={item}>
+          <span className="vh-chip">{said}</span>
+          {does && <span className="vh-does">{does}</span>}
+        </li>
+      );
+    });
+  const example = (title: Key, said: Key, note: Key) => (
+    <div className="vh-group">
+      <h4>{t(title)}</h4>
+      <p>
+        <span className="vh-chip">{t(said)}</span>
+        <span className="vh-does vh-note">{t(note)}</span>
+      </p>
+    </div>
+  );
+  return (
+    <div className="voice-help">
+      <div className="vh-group">
+        <h4>{t("vc_format")}</h4>
+        <ul className="vh-chips">{chips(t("voice_commands_list"))}</ul>
+        <p className="hint">{t("voice_commands_note")}</p>
+      </div>
+      <div className="vh-group">
+        <h4>{t("vc_alone")}</h4>
+        <ul className="vh-rows">{chips(t("vc_alone_list"))}</ul>
+      </div>
+      <div className="vh-group">
+        <h4>{t("vc_rewrite")}</h4>
+        <ul className="vh-chips">{chips(t("vc_rewrite_list"))}</ul>
+      </div>
+      {example("vc_translate", "vc_translate_ex", "vc_translate_note")}
+      {example("vc_reply", "vc_reply_ex", "vc_reply_note")}
+      {example("vc_snippet", "vc_snippet_ex", "vc_snippet_note")}
+    </div>
+  );
+}

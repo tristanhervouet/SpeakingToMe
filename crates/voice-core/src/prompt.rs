@@ -322,6 +322,10 @@ pub struct RewriteSpec {
     pub instructions: String,
     /// Read spoken formatting commands ("à la ligne", "virgule").
     pub voice_commands: bool,
+    /// The dictation started with "en anglais : …": write it in this language.
+    pub translate_to: Option<&'static str>,
+    /// The dictation started with "réponds que …": write the reply it describes.
+    pub reply: bool,
 }
 
 impl RewriteSpec {
@@ -418,12 +422,29 @@ fn surrounding_rule(spec: &RewriteSpec) -> String {
 
 /// System prompt for the text rewrite pass (second step).
 pub fn rewrite_system(spec: &RewriteSpec) -> String {
+    if spec.reply {
+        return format!(
+            "{}\n{}{}{}",
+            crate::instructions::reply_system(
+                spec.language.as_deref(),
+                spec.translate_to,
+                spec.surrounding().is_some(),
+                spec.context
+            ),
+            spec.style.instruction(),
+            instructions_rule(&spec.instructions),
+            vocabulary_rule(&spec.vocabulary),
+        );
+    }
     format!(
         "You clean up dictated text produced by a speech-to-text engine. You receive the raw transcript \
          between <transcript> tags and you return only the final text, without tags, quotes, comments or \
          explanations.\n\n{SAFETY_RULE}\n\n{}\n{}\n{}{}{}{}{}{}\n\nIf the transcript is empty or only noise, return \
          an empty answer.",
-        language_rule(spec.language.as_deref()),
+        match spec.translate_to {
+            Some(lang) => crate::instructions::translate_rule(lang),
+            None => language_rule(spec.language.as_deref()),
+        },
         editing_rules(spec.level),
         spec.style.instruction(),
         instructions_rule(&spec.instructions),
@@ -445,7 +466,8 @@ pub fn rewrite_user(spec: &RewriteSpec, raw: &str) -> String {
             "<before_cursor>\n{}\n</before_cursor>\n<after_cursor>\n{}\n</after_cursor>\n<transcript>\n{}\n</transcript>",
             s.before,
             s.after,
-            s.prepare_transcript(raw)
+            // A reply is not inserted in a sentence: what was said stays as it is.
+            if spec.reply { raw.trim().to_string() } else { s.prepare_transcript(raw) }
         ),
         None => format!("<transcript>\n{raw}\n</transcript>"),
     }
@@ -584,6 +606,8 @@ mod tests {
             rewrite_sentence: false,
             instructions: String::new(),
             voice_commands: false,
+            translate_to: None,
+            reply: false,
         };
         let p = rewrite_system(&spec);
         assert!(p.contains("WinPaste"));
@@ -602,6 +626,8 @@ mod tests {
             rewrite_sentence: false,
             instructions: String::new(),
             voice_commands: false,
+            translate_to: None,
+            reply: false,
         }
     }
 

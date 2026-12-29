@@ -7,6 +7,8 @@ pub mod audio;
 pub mod commands;
 pub mod dictionary;
 mod error;
+pub mod instructions;
+pub mod learn;
 pub mod metrics;
 pub mod pipeline;
 pub mod prompt;

@@ -202,6 +202,9 @@ button.pulse { animation: pulse 1.2s infinite; }
 .dict-row:hover .ghost { opacity: 1; }
 .dict-row.editing input { flex: 1; min-width: 0; padding: 5px 9px; }
 .dict-word { font-weight: 600; user-select: text; }
+.key-row textarea.snippet-text, .dict-row.editing textarea.snippet-text { flex: 2; min-width: 0; resize: vertical; line-height: 1.45; }
+.key-row:has(textarea) { align-items: flex-start; }
+.dict-snippet { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ghost.danger { color: var(--danger); }
 
 /* Styles and Correction: one row per kind of app */
@@ -366,6 +369,17 @@ html:has(body.flash-body), body.flash-body, body.flash-body #root { background: 
 .proposal-list del { color: var(--danger, #dc2626); text-decoration-thickness: 1.5px; margin-right: 4px; }
 .proposal-list ins { text-decoration: none; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 3px; }
 .proposal-more { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.words-offer { position: relative; overflow: hidden; padding-bottom: 16px; }
+.words-row { display: flex; align-items: center; gap: 8px; }
+.words-list { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.word-chip { font-size: 14px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 8px; overflow-wrap: anywhere; }
+.icon-btn { width: 32px; height: 32px; flex: none; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); background: transparent; font-size: 16px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.icon-btn.no { color: var(--muted); }
+.icon-btn.no:hover { color: var(--danger, #dc2626); border-color: currentColor; }
+.icon-btn.yes { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.icon-btn.yes:hover { filter: brightness(1.08); }
+.words-timer { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent); transform-origin: left; animation: words-timer linear forwards; }
+@keyframes words-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .proposal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .proposal-actions button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; line-height: 18px; }
 kbd.small { font-size: 11px; line-height: 16px; min-width: 0; padding: 0 6px; border-width: 1px; box-shadow: none; }
@@ -433,7 +447,30 @@ button.menu-lang.on:hover:not(:disabled) { background: #14b8a6; }
 .lang-fav.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .lang-fav input { display: none; }
 
-/* The spoken commands, in the dictation settings. */
+/* The spoken commands, in the dictation settings and the dictionary page. */
+.voice-help {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px;
+  margin: 6px 0 12px;
+}
+label.check + .voice-help { margin-left: 28px; }
+.vh-group {
+  background: var(--field); border: 1px solid var(--glass-line); border-radius: 12px; padding: 10px 12px;
+}
+.vh-group:first-child { grid-column: 1 / -1; }
+.vh-group h4 { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--accent); }
+.vh-group p { margin: 0; line-height: 1.55; }
+.vh-group p.hint { margin-top: 8px; }
+.vh-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.vh-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vh-rows li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.vh-chip {
+  display: inline-block; font-size: 12.5px; padding: 1px 8px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--fg); white-space: nowrap;
+}
+.vh-does { font-size: 12.5px; color: var(--muted); }
+.vh-note { display: block; margin-top: 6px; }
+.vh-chip { white-space: normal; }
+
 .commands-list {
   margin: 4px 0;
   line-height: 1.6;

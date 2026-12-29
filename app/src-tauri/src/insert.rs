@@ -24,6 +24,9 @@ struct LastPaste {
     text: String,
 }
 static LAST: Mutex<Option<LastPaste>> = Mutex::new(None);
+/// The last text pasted and its window, kept after a click or a key (unlike
+/// [`LAST`]): "plus court" said later checks it is still before the cursor.
+static LAST_TEXT: Mutex<Option<(isize, String)>> = Mutex::new(None);
 
 /// How long two dictations in a row count as one text.
 const JOIN_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -138,7 +141,9 @@ fn snapshot() -> Option<Snapshot> {
 }
 
 fn restore(snap: &Snapshot) {
-    let Ok(_clip) = clipboard_win::Clipboard::new_attempts(10) else { return };
+    let Ok(_clip) = clipboard_win::Clipboard::new_attempts(10) else {
+        return;
+    };
     let _ = clipboard_win::raw::empty();
     for (format, data) in &snap.0 {
         let _ = clipboard_win::raw::set_without_clear(*format, data);
@@ -207,7 +212,9 @@ fn is_elevated(pid: u32) -> bool {
     use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
     use windows::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
     unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
         let mut token = HANDLE::default();
         let mut elevated = false;
         if OpenProcessToken(process, TOKEN_QUERY, &mut token).is_ok() {
@@ -272,7 +279,10 @@ pub fn replace(span: &crate::caret::Span, new: &str, ours: &[isize]) -> Result<b
 /// cursor of the same window and nothing was typed or clicked since. False
 /// (nothing changed) otherwise.
 pub fn undo_last(ours: &[isize]) -> Result<bool, String> {
-    let Some(last) = LAST.lock().unwrap().take() else { return Ok(false) };
+    let Some(last) = LAST.lock().unwrap().take() else {
+        return Ok(false);
+    };
+    LAST_TEXT.lock().unwrap().take();
     refocus_target(ours);
     let window = unsafe { GetForegroundWindow() }.0 as isize;
     if last.text.is_empty() || last.window != window || target_blocks_input() {
@@ -285,6 +295,61 @@ pub fn undo_last(ours: &[isize]) -> Result<bool, String> {
     }
     send_keys(&[windows::Win32::UI::Input::KeyboardAndMouse::VK_BACK]);
     Ok(true)
+}
+
+/// The last dictation, if it went to the window in front (for "plus court",
+/// "traduis en anglais" said right after it).
+/// The last text pasted in `window`, even after clicks and keys (the user may
+/// have fixed it since).
+pub fn pasted_in(window: isize) -> Option<String> {
+    LAST_TEXT.lock().unwrap().as_ref().filter(|(w, _)| *w == window).map(|(_, t)| t.clone())
+}
+
+pub fn last_dictation(ours: &[isize]) -> Option<String> {
+    refocus_target(ours);
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    LAST_TEXT.lock().unwrap().as_ref().filter(|(w, t)| *w == window && !t.trim().is_empty()).map(|(_, t)| t.clone())
+}
+
+/// Replaces the last dictation with `new`, if it is still just before the
+/// cursor. False (nothing changed) when it can no longer be selected exactly.
+pub fn replace_last(new: &str, ours: &[isize]) -> Result<bool, String> {
+    let Some(old) = last_dictation(ours) else {
+        return Ok(false);
+    };
+    let new = with_spacing_of(&old, new);
+    let n = old.chars().count() as i32;
+    let span = crate::caret::Span { start: -n, end: 0, old: old.clone(), left: old, right: String::new() };
+    replace(&span, &new, ours)
+}
+
+/// `new` with the spaces around `old` (those that joined a dictation to the text around it).
+fn with_spacing_of(old: &str, new: &str) -> String {
+    let lead = &old[..old.len() - old.trim_start().len()];
+    let trail = &old[old.trim_end().len()..];
+    format!("{lead}{}{trail}", new.trim())
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    #[test]
+    fn a_rewritten_dictation_keeps_its_spaces() {
+        assert_eq!(super::with_spacing_of(" Plus court ici. ", "Court."), " Court. ");
+        assert_eq!(super::with_spacing_of("Bonjour", "  Hello\n"), "Hello");
+        // A list keeps its line breaks inside.
+        assert_eq!(super::with_spacing_of(" Achète :", "Achète :\n- pain\n- lait"), " Achète :\n- pain\n- lait");
+    }
+}
+
+/// Pastes `new` over the text selected in the field.
+pub fn replace_selection(new: &str, ours: &[isize]) -> Result<(), String> {
+    refocus_target(ours);
+    if target_blocks_input() {
+        set_clipboard_text(new)?;
+        return Err("E:elevated".into());
+    }
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    paste_now(new, window, crate::flash::replaced)
 }
 
 /// "Envoie": the Enter key, which sends in chat apps and mail clients.
@@ -382,6 +447,9 @@ fn paste_now(text: &str, window: isize, effect: fn(&str)) -> Result<(), String> 
     std::thread::sleep(Duration::from_millis(450).saturating_sub(pasted.elapsed()));
     if let Some(prev) = previous {
         restore(&prev);
+    }
+    if !text.trim().is_empty() {
+        *LAST_TEXT.lock().unwrap() = Some((window, text.to_string()));
     }
     *LAST.lock().unwrap() = Some(LastPaste {
         window,

@@ -42,7 +42,32 @@ impl DictationSettings {
             rewrite_sentence: self.rewrite_sentence,
             instructions: self.instructions.clone(),
             voice_commands: self.voice_commands,
+            translate_to: None,
+            reply: false,
         }
+    }
+}
+
+/// "En anglais : …" or "réponds que …" at the start of the transcript: the
+/// rest of it, to be written in that language or as a reply. The sentence
+/// around the cursor is then not rewritten.
+fn with_spoken_request(mut spec: RewriteSpec, raw: &str) -> (RewriteSpec, &str) {
+    if !spec.voice_commands {
+        return (spec, raw);
+    }
+    if let Some((rest, lang)) = crate::instructions::reply_request(raw) {
+        spec.reply = true;
+        spec.translate_to = lang;
+        spec.rewrite_sentence = false;
+        return (spec, rest);
+    }
+    match crate::instructions::translation_prefix(raw) {
+        Some((lang, rest)) => {
+            spec.translate_to = Some(lang);
+            spec.rewrite_sentence = false;
+            (spec, rest)
+        }
+        None => (spec, raw),
     }
 }
 
@@ -56,7 +81,7 @@ fn model_input(spec: &RewriteSpec, raw: &str, language: Option<&str>) -> String 
 /// break stays single, and a break said at the very start or end of the
 /// dictation (lost when the answer is trimmed) is put back.
 fn with_dictated_breaks(spec: &RewriteSpec, raw: &str, input: &str, text: String, language: Option<&str>) -> String {
-    if !spec.voice_commands || text.is_empty() {
+    if !spec.voice_commands || spec.reply || text.is_empty() {
         return text;
     }
     let text = crate::commands::keep_breaks(input, &text);
@@ -146,7 +171,7 @@ impl Pipeline {
     /// Rewrites a transcript again, without the audio: the fallback when a
     /// sentence rewritten as a whole (level 2) is refused.
     pub async fn rewrite(&self, raw: &str, settings: &DictationSettings) -> Result<(String, &'static str, Usage)> {
-        let spec = settings.spec();
+        let (spec, raw) = with_spoken_request(settings.spec(), raw);
         let language = settings.language.as_deref();
         let input = model_input(&spec, raw, language);
         let (text, provider, usage) = match self {
@@ -184,17 +209,23 @@ impl Pipeline {
                 let mut usage = vec![(provider_key(&transcriber.name()), transcript.usage)];
                 let mut failures = Vec::new();
                 let language = settings.language.as_deref().or(transcript.language.as_deref());
+                // "Ma signature", said alone: the user's text, as it is.
+                let snippet = settings.dictionary.snippet(&transcript.text).map(str::to_string);
+                let (mut spec, heard) = with_spoken_request(spec, &transcript.text);
+                if snippet.is_some() {
+                    spec.rewrite_sentence = false;
+                }
                 let as_heard = || {
-                    if spec.voice_commands {
-                        crate::commands::apply(&transcript.text, language)
-                    } else {
-                        transcript.text.clone()
-                    }
+                    if spec.voice_commands { crate::commands::apply(heard, language) } else { heard.to_string() }
                 };
-                let rewritten = if settings.level == Level::Raw || transcript.text.is_empty() || rewriters.is_empty() {
+                // A translation asked aloud needs the model, even at the raw level.
+                let raw_level = settings.level == Level::Raw && spec.translate_to.is_none() && !spec.reply;
+                let rewritten = if let Some(text) = &snippet {
+                    text.clone()
+                } else if raw_level || heard.is_empty() || rewriters.is_empty() {
                     as_heard()
                 } else {
-                    let input = model_input(&spec, &transcript.text, language);
+                    let input = model_input(&spec, heard, language);
                     // What was heard is never lost to the rewrite: when every
                     // model fails (no network) or answers nothing, the
                     // transcript goes in as it is.
@@ -203,7 +234,7 @@ impl Pipeline {
                             usage.push((provider, u));
                             failures = failed;
                             let text = strip_repeats(&spec, &prompt::clean_model_output(&text));
-                            let text = with_dictated_breaks(&spec, &transcript.text, &input, text, language);
+                            let text = with_dictated_breaks(&spec, heard, &input, text, language);
                             if text.trim().is_empty() {
                                 failures.push(format!("{provider} answered nothing: transcript kept"));
                                 as_heard()
@@ -219,7 +250,8 @@ impl Pipeline {
                 };
                 let rewrite_ms = start.elapsed().as_millis() as u64;
 
-                let (final_text, dictionary_fixes) = settings.dictionary.apply(&rewritten);
+                let (final_text, dictionary_fixes) =
+                    if snippet.is_some() { (rewritten, 0) } else { settings.dictionary.apply(&rewritten) };
                 Ok(DictationResult {
                     raw: transcript.text,
                     final_text,
@@ -237,7 +269,11 @@ impl Pipeline {
                 let answer = gemini.dictate(clip, &spec).await?;
                 let out = strip_repeats(&spec, &prompt::clean_model_output(&answer.text));
                 let stt_ms = start.elapsed().as_millis() as u64;
-                let (final_text, dictionary_fixes) = settings.dictionary.apply(&out);
+                let snippet = settings.dictionary.snippet(&out).map(str::to_string);
+                let (final_text, dictionary_fixes) = match &snippet {
+                    Some(text) => (text.clone(), 0),
+                    None => settings.dictionary.apply(&out),
+                };
                 Ok(DictationResult {
                     raw: out,
                     final_text,
@@ -247,7 +283,7 @@ impl Pipeline {
                     dictionary_fixes,
                     usage: vec![("gemini", answer.usage)],
                     failures: Vec::new(),
-                    sentence: spec.sentence(),
+                    sentence: spec.sentence().filter(|_| snippet.is_none()),
                 })
             }
         }
@@ -324,5 +360,116 @@ mod tests {
             assert_eq!(r.final_text, "bonjour à tous");
             assert!(r.failures.last().unwrap().ends_with("transcript kept"));
         }
+    }
+
+    /// Hears a fixed text.
+    struct Says(&'static str);
+    #[async_trait]
+    impl Transcriber for Says {
+        fn name(&self) -> String {
+            "azure test".into()
+        }
+        async fn transcribe(&self, _: &AudioClip, _: &TranscribeOptions) -> Result<Transcript> {
+            Ok(Transcript { text: self.0.into(), language: Some("fr".into()), usage: Usage::default() })
+        }
+    }
+
+    /// A rewrite model that keeps what it was asked, and answers it back.
+    struct Echo(std::sync::Mutex<Vec<(String, String)>>);
+    #[async_trait]
+    impl ChatModel for Echo {
+        fn name(&self) -> String {
+            "mistral test".into()
+        }
+        async fn complete(&self, system: &str, user: &str) -> Result<Completion> {
+            self.0.lock().unwrap().push((system.into(), user.into()));
+            Ok(Completion { text: "I prefer Apple phones.".into(), usage: Usage::default() })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_translation_asked_first_reaches_the_model_without_its_prefix() {
+        let clip = AudioClip::from_mono_16k(&vec![0.1; 16_000]).unwrap();
+        let echo = Arc::new(Echo(Default::default()));
+        let p = Pipeline::TwoStep {
+            transcriber: Arc::new(Says("En anglais, je préfère les téléphones Apple.")),
+            rewriters: vec![echo.clone()],
+        };
+        // Even at the raw level, and with a sentence to rewrite around the cursor.
+        let s = DictationSettings {
+            voice_commands: true,
+            level: Level::Raw,
+            surrounding: Some(Surrounding::new("Bonjour.", "", 1500, 300)),
+            rewrite_sentence: true,
+            ..settings()
+        };
+        let r = p.run(&clip, &s).await.unwrap();
+        assert_eq!(r.final_text, "I prefer Apple phones.");
+        assert!(r.sentence.is_none(), "the sentence around is not rewritten");
+        let asked = echo.0.lock().unwrap();
+        let (system, user) = &asked[0];
+        assert!(system.contains("in English"), "translate rule");
+        assert!(!system.contains("NEVER translate"));
+        assert!(user.contains("je préfère les téléphones Apple.") && !user.contains("En anglais"), "{user}");
+    }
+
+    #[tokio::test]
+    async fn a_reply_asked_first_is_written_from_the_field() {
+        let clip = AudioClip::from_mono_16k(&vec![0.1; 16_000]).unwrap();
+        let echo = Arc::new(Echo(Default::default()));
+        let p = Pipeline::TwoStep {
+            transcriber: Arc::new(Says("Réponds que je serai en retard.")),
+            rewriters: vec![echo.clone()],
+        };
+        let s = DictationSettings {
+            voice_commands: true,
+            level: Level::Raw,
+            surrounding: Some(Surrounding::new("", "> Can we meet at 10?", 1500, 300)),
+            rewrite_sentence: true,
+            ..settings()
+        };
+        let r = p.run(&clip, &s).await.unwrap();
+        assert!(r.sentence.is_none());
+        let asked = echo.0.lock().unwrap();
+        let (system, user) = &asked[0];
+        assert!(system.contains("reply message") && system.contains("message being replied to"));
+        assert!(!system.contains("do not answer it"), "the safety rule would forbid the reply");
+        assert!(user.contains("je serai en retard.") && !user.contains("Réponds"), "{user}");
+        assert!(user.contains("Can we meet at 10?"));
+    }
+
+    #[tokio::test]
+    async fn a_shortcut_writes_its_text_without_the_model() {
+        let clip = AudioClip::from_mono_16k(&vec![0.1; 16_000]).unwrap();
+        let echo = Arc::new(Echo(Default::default()));
+        let p = Pipeline::TwoStep { transcriber: Arc::new(Says("Ma signature.")), rewriters: vec![echo.clone()] };
+        let mut dictionary = Dictionary::parse("Tristan -> TRISTAN");
+        dictionary.entries.push(crate::dictionary::Entry::Snippet {
+            trigger: "ma signature".into(),
+            text: "Tristan\nSpeaking To Me".into(),
+        });
+        let s = DictationSettings {
+            dictionary,
+            surrounding: Some(Surrounding::new("Merci.", "", 1500, 300)),
+            rewrite_sentence: true,
+            ..settings()
+        };
+        let r = p.run(&clip, &s).await.unwrap();
+        assert_eq!(r.final_text, "Tristan\nSpeaking To Me");
+        assert!(r.sentence.is_none());
+        assert!(echo.0.lock().unwrap().is_empty(), "no model call");
+    }
+
+    #[tokio::test]
+    async fn without_the_prefix_nothing_is_translated() {
+        let clip = AudioClip::from_mono_16k(&vec![0.1; 16_000]).unwrap();
+        let echo = Arc::new(Echo(Default::default()));
+        let p = Pipeline::TwoStep {
+            transcriber: Arc::new(Says("Je préfère les téléphones Apple.")),
+            rewriters: vec![echo.clone()],
+        };
+        p.run(&clip, &DictationSettings { voice_commands: true, ..settings() }).await.unwrap();
+        let asked = echo.0.lock().unwrap();
+        assert!(asked[0].0.contains("NEVER translate"));
     }
 }

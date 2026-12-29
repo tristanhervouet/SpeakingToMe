@@ -107,6 +107,8 @@ pub struct Settings {
     pub insert_effect: bool,
     /// Spoken formatting commands: "à la ligne", "virgule"... (on by default).
     pub voice_commands: bool,
+    /// Names fixed by hand after a dictation go into the dictionary (on by default).
+    pub learn_words: bool,
     /// Show the floating microphone button.
     pub floating_button: bool,
     /// small | medium | large
@@ -187,6 +189,7 @@ impl Default for Settings {
             dictation_sounds: false,
             insert_effect: true,
             voice_commands: true,
+            learn_words: true,
             floating_button: true,
             button_size: "medium".into(),
             button_opacity: 50,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, type DictEntry } from "./api";
+import { VoiceHelp } from "./components";
 import { errorText, t } from "./i18n";
 
 type Kind = DictEntry["kind"];
@@ -74,11 +75,15 @@ export default function DictionaryPage({ voiceCommands }: { voiceCommands: boole
           <button className={kind === "replace" ? "on" : ""} onClick={() => setKind("replace")}>
             {t("dict_replace")}
           </button>
+          <button className={kind === "snippet" ? "on" : ""} onClick={() => setKind("snippet")}>
+            {t("dict_snippet")}
+          </button>
         </div>
+        {kind === "snippet" && <p className="hint">{t("dict_snippet_hint")}</p>}
         <div className="key-row">
           <input
             value={source}
-            placeholder={kind === "term" ? t("dict_term_ph") : t("dict_from_ph")}
+            placeholder={kind === "term" ? t("dict_term_ph") : kind === "snippet" ? t("dict_snippet_from_ph") : t("dict_from_ph")}
             onChange={(e) => setSource(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && add()}
           />
@@ -88,6 +93,15 @@ export default function DictionaryPage({ voiceCommands }: { voiceCommands: boole
               placeholder={t("dict_to_ph")}
               onChange={(e) => setTarget(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && add()}
+            />
+          )}
+          {kind === "snippet" && (
+            <textarea
+              className="snippet-text"
+              value={target}
+              rows={3}
+              placeholder={t("dict_snippet_to_ph")}
+              onChange={(e) => setTarget(e.target.value)}
             />
           )}
           <button className="primary" disabled={!canAdd} onClick={add}>
@@ -133,8 +147,7 @@ export default function DictionaryPage({ voiceCommands }: { voiceCommands: boole
         {voiceCommands ? (
           <>
             <p className="muted">{t("dict_commands_intro")}</p>
-            <p className="commands-list">{t("voice_commands_list")}</p>
-            <p className="hint">{t("voice_commands_note")}</p>
+            <VoiceHelp />
           </>
         ) : (
           <p className="muted">{t("dict_commands_off")}</p>
@@ -150,7 +163,7 @@ function DictRow({ entry, onChange }: { entry: DictEntry; onChange: () => void }
   const [target, setTarget] = useState(entry.target);
 
   async function save() {
-    const kind: Kind = target.trim() ? "replace" : "term";
+    const kind: Kind = !target.trim() ? "term" : entry.kind === "snippet" ? "snippet" : "replace";
     await api.dictUpdate(entry.id, kind, source, target).catch(() => {});
     setEditing(false);
     onChange();
@@ -161,12 +174,16 @@ function DictRow({ entry, onChange }: { entry: DictEntry; onChange: () => void }
       <li className="dict-row editing">
         <input value={source} onChange={(e) => setSource(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
         <span className="muted">{t("dict_replaced_by")}</span>
-        <input
-          value={target}
-          placeholder={t("dict_to_ph")}
-          onChange={(e) => setTarget(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && save()}
-        />
+        {entry.kind === "snippet" ? (
+          <textarea className="snippet-text" value={target} rows={3} onChange={(e) => setTarget(e.target.value)} />
+        ) : (
+          <input
+            value={target}
+            placeholder={t("dict_to_ph")}
+            onChange={(e) => setTarget(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+          />
+        )}
         <button className="primary" onClick={save}>
           {t("dict_save")}
         </button>
@@ -181,6 +198,15 @@ function DictRow({ entry, onChange }: { entry: DictEntry; onChange: () => void }
         <>
           <span className="muted">{t("dict_replaced_by")}</span>
           <span className="dict-word">{entry.target}</span>
+        </>
+      )}
+      {entry.kind === "snippet" && (
+        <>
+          <span className="muted">{t("dict_replaced_by")}</span>
+          <span className="dict-snippet" title={entry.target}>
+            {entry.target.split("\n")[0]}
+            {entry.target.includes("\n") ? " …" : ""}
+          </span>
         </>
       )}
       <span className="spacer" />

@@ -198,6 +198,8 @@
                         <CheckBox android:id="@+id/dictation_sounds" style="@style/Check" android:text="@string/dictation_sounds" />
                         <CheckBox android:id="@+id/insert_effect" style="@style/Check" android:text="@string/insert_effect" />
                         <CheckBox android:id="@+id/use_field" style="@style/Check" android:text="@string/use_field" />
+                        <CheckBox android:id="@+id/learn_words" style="@style/Check" android:text="@string/learn_words" />
+                        <TextView style="@style/Hint" android:text="@string/learn_words_hint" />
                     </LinearLayout>
 
                     <LinearLayout style="@style/Card">

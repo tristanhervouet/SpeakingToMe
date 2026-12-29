@@ -65,6 +65,7 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/mic_area"
         android:layout_width="match_parent"
         android:layout_height="132dp">
 
