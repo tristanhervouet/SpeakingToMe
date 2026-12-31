@@ -709,6 +709,7 @@ mod tests {
         s.sync_enabled = true;
         s.sync_dir = shared.to_string_lossy().into_owned();
         let key = setup(&s.sync_dir, "phrase-secrete-test").unwrap();
+        let local = Arc::new(voice_core::offline::LocalTranscriber::new(dir.join("models")));
         let st = Arc::new(AppState {
             dir,
             db: Mutex::new(conn),
@@ -716,6 +717,7 @@ mod tests {
             settings: Mutex::new(s),
             keys: Mutex::new(Default::default()),
             engine: crate::dictation::Engine::new(),
+            local,
             sync: Mutex::new(Runtime::default()),
         });
         (st, key)
