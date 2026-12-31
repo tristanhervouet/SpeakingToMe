@@ -114,7 +114,7 @@ pub struct DictationResult {
 /// Short lowercase key of a provider, from a model name such as "Mistral voxtral".
 fn provider_key(name: &str) -> &'static str {
     let n = name.to_ascii_lowercase();
-    ["mistral", "gemini", "fireworks", "azure"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
+    ["mistral", "gemini", "fireworks", "azure", "tinyasr"].into_iter().find(|p| n.starts_with(p)).unwrap_or("other")
 }
 
 /// Without the text the model copied from the field, if it did.

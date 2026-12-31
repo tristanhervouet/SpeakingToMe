@@ -8,7 +8,7 @@ import {
   type Prices,
   type Settings,
 } from "./api";
-import { AzureKeyField, EngineOrder, KeyField, MicPicker, TryBox, VoiceHelp } from "./components";
+import { AzureKeyField, EngineOrder, KeyField, MicPicker, OfflineLanguages, TryBox, VoiceHelp } from "./components";
 import ActivationSettings, { triggerLabel as shortcutLabel } from "./Activation";
 import DictionaryPage from "./Dictionary";
 import History from "./History";
@@ -391,6 +391,12 @@ function SettingsPage({
       <section className="card">
         <h2>{t("s_engines")}</h2>
         <EngineOrder settings={settings} keys={keys} models={info?.models ?? {}} update={update} />
+      </section>
+
+      <section className="card">
+        <h2>{t("s_offline")}</h2>
+        <p className="muted">{t("offline_intro")}</p>
+        <OfflineLanguages />
       </section>
 
       <section className="card">

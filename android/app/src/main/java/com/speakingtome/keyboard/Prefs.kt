@@ -16,6 +16,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Settings (plain shared preferences) and API keys (encrypted with the Keystore). */
 class Prefs(context: Context) {
+    /** For what the dictation settings need besides the preferences (offline files, network). */
+    val appContext: Context = context.applicationContext
     private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var language: String

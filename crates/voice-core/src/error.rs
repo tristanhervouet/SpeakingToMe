@@ -14,6 +14,8 @@ pub enum Error {
     BadResponse(&'static str, String),
     #[error("audio: {0}")]
     Audio(String),
+    #[error("offline recognition: {0}")]
+    Local(String),
 }
 
 impl Error {
@@ -28,6 +30,7 @@ impl Error {
             Self::Api { status: 500.., .. } => "E:service",
             Self::Api { .. } | Self::BadResponse(..) => "E:provider",
             Self::Audio(_) => "E:audio",
+            Self::Local(_) => "E:local",
         }
     }
 }

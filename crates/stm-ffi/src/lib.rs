@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use voice_core::audio::AudioClip;
 use voice_core::dictionary::Dictionary;
+use voice_core::offline::{self, LocalTranscriber};
 use voice_core::pipeline::{DictationSettings, Pipeline};
 use voice_core::prompt::{Context, Level, Style, Surrounding};
 use voice_core::providers::ChatModel;
@@ -79,6 +80,11 @@ pub struct DictationConfig {
     pub dictionary: String,
     /// The user's own style instructions.
     pub instructions: String,
+    /// Where the offline languages are downloaded (empty: no offline recognition).
+    pub offline_dir: String,
+    /// Whether Android reports a working Internet connection. Without one, the
+    /// downloaded languages are used straight away.
+    pub online: bool,
 }
 
 /// The text around the cursor, read from the field (never stored or logged).
@@ -174,6 +180,8 @@ fn build_pipelines(keys: &Keys) -> Vec<Pipeline> {
 pub struct Engine {
     /// Reused so the HTTP connections stay open between dictations.
     pipelines: Mutex<Option<(String, Arc<Vec<Pipeline>>)>>,
+    /// Offline recognition, kept so its model stays loaded between dictations.
+    local: Mutex<Option<(String, Arc<LocalTranscriber>)>>,
 }
 
 impl Engine {
@@ -189,13 +197,71 @@ impl Engine {
         *cached = Some((sig, p.clone()));
         p
     }
+
+    /// The offline pipeline, if languages are downloaded in `dir`. No rewrite
+    /// model: offline, they could only fail after a wait.
+    fn offline(&self, dir: &str) -> Option<Pipeline> {
+        if dir.is_empty() {
+            return None;
+        }
+        let mut local = self.local.lock().unwrap();
+        let l = match local.as_ref() {
+            Some((d, l)) if d == dir => l.clone(),
+            _ => {
+                let l = Arc::new(LocalTranscriber::new(dir));
+                *local = Some((dir.to_string(), l.clone()));
+                l
+            }
+        };
+        l.available().then(|| Pipeline::TwoStep { transcriber: Arc::new(l), rewriters: Vec::new() })
+    }
+}
+
+/// What a pipeline gave, as Kotlin wants it.
+fn dictation(
+    r: voice_core::pipeline::DictationResult,
+    name: String,
+    clip: &AudioClip,
+    surrounding: &Option<Surrounding>,
+    earlier: Vec<String>,
+    start: Instant,
+) -> Dictation {
+    let text = match surrounding {
+        Some(s) => {
+            let (before, after) = s.spacing(&r.final_text);
+            format!("{before}{}{after}", r.final_text)
+        }
+        None => r.final_text.clone(),
+    };
+    Dictation {
+        text,
+        raw: r.raw,
+        language: r.language,
+        pipeline: name,
+        audio_ms: clip.duration_ms,
+        stt_ms: r.stt_ms,
+        rewrite_ms: r.rewrite_ms,
+        answered: r.usage.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(" → "),
+        usage: r
+            .usage
+            .iter()
+            .map(|(p, u)| ProviderUsage {
+                provider: p.to_string(),
+                audio_ms: u.audio_ms,
+                input_tokens: u.input_tokens,
+                output_tokens: u.output_tokens,
+            })
+            .collect(),
+        failures: earlier.into_iter().chain(r.failures).collect(),
+        total_ms: start.elapsed().as_millis() as u64,
+    }
 }
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Engine {
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { pipelines: Mutex::new(None) })
+        Arc::new(Self { pipelines: Mutex::new(None), local: Mutex::new(None) })
     }
 
     /// Opens the connection to the first provider while the user speaks.
@@ -215,7 +281,8 @@ impl Engine {
         config: DictationConfig,
         field: Option<FieldText>,
     ) -> Result<Dictation, DictationError> {
-        if !keys.any() {
+        let offline = self.offline(&config.offline_dir);
+        if !keys.any() && offline.is_none() {
             return Err(failed("E:no_key", "no API key"));
         }
         let samples: Vec<f32> =
@@ -237,52 +304,41 @@ impl Engine {
             voice_commands: config.voice_commands,
         };
         let pipelines = self.pipelines(&keys);
-        if pipelines.is_empty() {
+        if pipelines.is_empty() && offline.is_none() {
             return Err(failed("E:no_engine", "no engine for these keys"));
         }
         let start = Instant::now();
         let mut last = failed("E:no_key", "no engine answered");
         // Engines that failed before one answered: shown with the result.
         let mut earlier = Vec::new();
-        for p in pipelines.iter() {
+        // Without Internet, the downloaded languages answer straight away.
+        let online = config.online || offline.is_none();
+        if !online {
+            earlier.push("no Internet connection: offline recognition".to_string());
+        }
+        for p in pipelines.iter().filter(|_| online) {
             match p.run(&clip, &settings).await {
                 Ok(r) if r.final_text.trim().is_empty() => {
                     return Err(failed("E:silence", format!("{} heard nothing in {} ms", p.name(), clip.duration_ms)))
                 }
-                Ok(r) => {
-                    let text = match &surrounding {
-                        Some(s) => {
-                            let (before, after) = s.spacing(&r.final_text);
-                            format!("{before}{}{after}", r.final_text)
-                        }
-                        None => r.final_text.clone(),
-                    };
-                    return Ok(Dictation {
-                        text,
-                        raw: r.raw,
-                        language: r.language,
-                        pipeline: p.name(),
-                        audio_ms: clip.duration_ms,
-                        stt_ms: r.stt_ms,
-                        rewrite_ms: r.rewrite_ms,
-                        answered: r.usage.iter().map(|(p, _)| *p).collect::<Vec<_>>().join(" → "),
-                        usage: r
-                            .usage
-                            .iter()
-                            .map(|(p, u)| ProviderUsage {
-                                provider: p.to_string(),
-                                audio_ms: u.audio_ms,
-                                input_tokens: u.input_tokens,
-                                output_tokens: u.output_tokens,
-                            })
-                            .collect(),
-                        failures: earlier.into_iter().chain(r.failures).collect(),
-                        total_ms: start.elapsed().as_millis() as u64,
-                    });
-                }
+                Ok(r) => return Ok(dictation(r, p.name(), &clip, &surrounding, earlier, start)),
                 Err(e) => {
                     earlier.push(format!("{} failed: {e}", p.name()));
                     last = e.into();
+                }
+            }
+        }
+        if let Some(p) = offline {
+            match p.run(&clip, &settings).await {
+                Ok(r) if r.final_text.trim().is_empty() => {
+                    return Err(failed("E:silence", format!("{} heard nothing in {} ms", p.name(), clip.duration_ms)))
+                }
+                Ok(r) => return Ok(dictation(r, p.name(), &clip, &surrounding, earlier, start)),
+                Err(e) => {
+                    earlier.push(format!("{} failed: {e}", p.name()));
+                    if online {
+                        last = e.into();
+                    }
                 }
             }
         }
@@ -471,6 +527,59 @@ impl Engine {
 
 /// Whether the whole dictation is a spoken instruction that rewrites text
 /// already written ("plus court", "en liste à puces", "traduis en anglais").
+/// A language for offline dictation (Settings).
+#[derive(uniffi::Record)]
+pub struct OfflineLanguage {
+    pub lang: String,
+    pub installed: bool,
+    /// Bytes to download (0 once installed).
+    pub size: u64,
+    /// The other languages in the same file.
+    pub shared: Vec<String>,
+}
+
+/// The languages that can be downloaded into `dir`, and those already there.
+#[uniffi::export]
+pub fn offline_languages(dir: String) -> Vec<OfflineLanguage> {
+    let dir = std::path::Path::new(&dir);
+    let installed = offline::installed_languages(dir);
+    offline::PACKS
+        .iter()
+        .flat_map(|p| p.languages.iter().map(move |l| (p, *l)))
+        .map(|(p, l)| OfflineLanguage {
+            lang: l.to_string(),
+            installed: installed.iter().any(|i| i == l),
+            size: offline::download_size(dir, l),
+            shared: p.languages.iter().filter(|o| **o != l).map(|o| o.to_string()).collect(),
+        })
+        .collect()
+}
+
+/// Told how far a download is.
+#[uniffi::export(with_foreign)]
+pub trait DownloadProgress: Send + Sync {
+    fn progress(&self, done: u64, total: u64);
+}
+
+/// Downloads a language into `dir` (checked, then unpacked).
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn offline_download(dir: String, lang: String, progress: Arc<dyn DownloadProgress>) -> Result<(), DictationError> {
+    offline::download(std::path::Path::new(&dir), &lang, move |done, total| progress.progress(done, total)).await?;
+    Ok(())
+}
+
+#[uniffi::export]
+impl Engine {
+    /// Deletes a downloaded language (and those in the same file).
+    pub fn offline_remove(&self, dir: String, lang: String) -> Result<(), DictationError> {
+        if let Some((_, l)) = self.local.lock().unwrap().as_ref() {
+            l.unload();
+        }
+        offline::remove(std::path::Path::new(&dir), &lang)?;
+        Ok(())
+    }
+}
+
 #[uniffi::export]
 pub fn is_spoken_instruction(raw: String) -> bool {
     voice_core::instructions::instruction(&raw).is_some()

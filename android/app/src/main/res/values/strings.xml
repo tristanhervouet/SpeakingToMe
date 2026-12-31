@@ -192,6 +192,15 @@
     <string name="last_failure">Last dictation: failed after %1$s s\n%2$s</string>
     <string name="e_no_text">Nothing to correct here: select text, or put the cursor in a sentence.</string>
     <string name="e_correct_refused">Correction refused: the answer changed the text too much.</string>
+    <string name="offline_title">Offline dictation</string>
+    <string name="offline_intro">Without a network, or when the online services fail, dictation goes on with recognition on this phone. Download the languages you speak (about 35 MB each, kept on the phone). Offline, the text is written as heard, with punctuation, without the rewrite.</string>
+    <string name="offline_with">with %1$s</string>
+    <string name="offline_installed">✓ Installed</string>
+    <string name="offline_remove">Delete</string>
+    <string name="offline_download">Download (%1$s MB)</string>
+    <string name="offline_progress">%1$d %%</string>
+    <string name="offline_failed">Download failed (%1$s)</string>
+    <string name="e_local">Offline recognition failed.</string>
     <string name="correcting">Correcting…</string>
     <string name="no_mistake">No mistake found.</string>
     <string name="text_changed">The text changed in the meantime: nothing was corrected.</string>

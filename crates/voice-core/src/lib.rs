@@ -10,6 +10,7 @@ mod error;
 pub mod instructions;
 pub mod learn;
 pub mod metrics;
+pub mod offline;
 pub mod pipeline;
 pub mod prompt;
 pub mod providers;

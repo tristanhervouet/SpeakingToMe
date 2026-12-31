@@ -203,6 +203,12 @@
                     </LinearLayout>
 
                     <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/offline_title" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/offline_intro" />
+                        <LinearLayout android:id="@+id/offline_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
                         <TextView style="@style/H2" android:text="@string/apps_title" />
                         <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/apps_note" />
                         <TextView android:id="@+id/apps_empty" style="@style/Body" android:layout_marginTop="10dp" android:textColor="@color/muted" android:text="@string/apps_empty" />

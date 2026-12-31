@@ -31,6 +31,8 @@ private fun Prefs.config(category: String, style: String, level: String) = Dicta
     voiceCommands = voiceCommands,
     dictionary = dictionary,
     instructions = instructions,
+    offlineDir = Offline.dir(appContext),
+    online = Offline.isOnline(appContext),
 )
 
 /** The message for an error code of the core, with the code to help find the cause. */
@@ -46,6 +48,7 @@ fun Context.dictationError(code: String) = getString(
         "E:service" -> R.string.e_service
         "E:no_text" -> R.string.e_no_text
         "E:correct_refused" -> R.string.e_correct_refused
+        "E:local" -> R.string.e_local
         else -> R.string.e_other
     },
 ) + " (${code.removePrefix("E:")})"

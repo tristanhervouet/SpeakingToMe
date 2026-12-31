@@ -187,6 +187,15 @@
     <string name="last_failure">Dernière dictée : échec après %1$s s\n%2$s</string>
     <string name="e_no_text">Rien à corriger ici : sélectionnez du texte, ou placez le curseur dans une phrase.</string>
     <string name="e_correct_refused">Correction refusée : la réponse changeait trop le texte.</string>
+    <string name="offline_title">Dictée hors ligne</string>
+    <string name="offline_intro">Sans réseau, ou si les services en ligne ne répondent pas, la dictée continue avec une reconnaissance sur ce téléphone. Téléchargez les langues que vous parlez (environ 35 Mo chacune, gardées sur le téléphone). Hors ligne, le texte est écrit tel qu\'il est entendu, avec la ponctuation, sans la remise en forme.</string>
+    <string name="offline_with">avec %1$s</string>
+    <string name="offline_installed">✓ Installée</string>
+    <string name="offline_remove">Supprimer</string>
+    <string name="offline_download">Télécharger (%1$s Mo)</string>
+    <string name="offline_progress">%1$d %%</string>
+    <string name="offline_failed">Échec du téléchargement (%1$s)</string>
+    <string name="e_local">La reconnaissance hors ligne a échoué.</string>
     <string name="correcting">Correction…</string>
     <string name="no_mistake">Aucune faute trouvée.</string>
     <string name="text_changed">Le texte a changé entre-temps : rien n’a été corrigé.</string>

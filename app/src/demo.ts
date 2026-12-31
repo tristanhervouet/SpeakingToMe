@@ -168,6 +168,19 @@ const answers: Record<string, unknown> = {
   stats,
   sync_status: { enabled: true, dir: "C:\\Users\\Claire\\OneDrive\\SpeakingToMe-Sync", last_sync: now - 60_000, error: "", devices: 1, busy: false },
   suggest_sync_dirs: [],
+  offline_languages: [
+    { lang: "fr", installed: true, size: 0, shared: ["de"] },
+    { lang: "de", installed: true, size: 0, shared: ["fr"] },
+    { lang: "en", installed: false, size: 32_201_841, shared: ["es", "it", "pt"] },
+    { lang: "es", installed: false, size: 32_201_841, shared: ["en", "it", "pt"] },
+    { lang: "it", installed: false, size: 32_201_841, shared: ["en", "es", "pt"] },
+    { lang: "pt", installed: false, size: 32_201_841, shared: ["en", "es", "it"] },
+    { lang: "nl", installed: false, size: 38_278_216, shared: [] },
+    { lang: "pl", installed: false, size: 31_813_763, shared: [] },
+    { lang: "ja", installed: false, size: 38_764_152, shared: [] },
+    { lang: "zh", installed: false, size: 37_248_428, shared: [] },
+    { lang: "ar", installed: false, size: 31_288_180, shared: [] },
+  ],
   "plugin:updater|check": null,
 };
 

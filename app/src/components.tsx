@@ -8,10 +8,12 @@ import {
   STT_ENGINES,
   type KeyStatus,
   type Microphones,
+  type OfflineLanguage,
+  type OfflineProgress,
   type Provider,
   type Settings,
 } from "./api";
-import { errorText, t, type Key } from "./i18n";
+import { SPOKEN, errorText, t, type Key } from "./i18n";
 
 /** One provider's API key: status, entry field, check and save. */
 export function KeyField({
@@ -340,6 +342,88 @@ export function MicPicker({ value, onChange }: { value: string; onChange: (v: st
         <div style={{ width: `${Math.min(100, Math.sqrt(level) * 100)}%` }} />
       </div>
       <div className="hint">{t("mic_hint")}</div>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+/** Offline dictation: each language is downloaded on its own (Settings). */
+export function OfflineLanguages() {
+  const [langs, setLangs] = useState<OfflineLanguage[]>([]);
+  const [busy, setBusy] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState("");
+  const refresh = () =>
+    api
+      .offlineLanguages()
+      .then((l) => {
+        const order = Object.keys(SPOKEN);
+        setLangs([...(l ?? [])].sort((a, b) => order.indexOf(a.lang) - order.indexOf(b.lang)));
+      })
+      .catch(() => {});
+
+  useEffect(() => {
+    refresh();
+    const un = listen<OfflineProgress>("offline-progress", (e) =>
+      setProgress(e.payload.total ? e.payload.done / e.payload.total : 0),
+    );
+    return () => {
+      un.then((f) => f());
+    };
+  }, []);
+
+  async function download(lang: string) {
+    setError("");
+    setBusy(lang);
+    setProgress(0);
+    try {
+      await api.offlineDownload(lang);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy("");
+    refresh();
+  }
+
+  async function remove(lang: string) {
+    setError("");
+    await api.offlineRemove(lang).catch((e) => setError(errorText(e)));
+    refresh();
+  }
+
+  const name = (code: string) => SPOKEN[code] ?? code;
+  const mb = (bytes: number) => String(Math.max(1, Math.round(bytes / 1_000_000)));
+  return (
+    <div className="offline-langs">
+      {langs.map((l) => (
+        <div key={l.lang} className="offline-row">
+          <span className="offline-name">
+            {name(l.lang)}
+            {l.shared.length > 0 && (
+              <small className="hint"> {t("offline_with", { langs: l.shared.map(name).join(", ") })}</small>
+            )}
+          </span>
+          {busy === l.lang ? (
+            <span className="offline-progress">
+              <span className="meter on">
+                <span style={{ width: `${Math.round(progress * 100)}%` }} />
+              </span>
+              {Math.round(progress * 100)} %
+            </span>
+          ) : l.installed ? (
+            <span className="offline-done">
+              <span className="offline-ok">✓ {t("offline_installed")}</span>
+              <button className="ghost danger" disabled={!!busy} onClick={() => remove(l.lang)}>
+                {t("offline_remove")}
+              </button>
+            </span>
+          ) : (
+            <button disabled={!!busy} onClick={() => download(l.lang)}>
+              {t("offline_download", { size: mb(l.size) })}
+            </button>
+          )}
+        </div>
+      ))}
       {error && <div className="error">{error}</div>}
     </div>
   );

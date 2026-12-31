@@ -12,6 +12,7 @@ mod insert;
 mod log;
 mod media;
 mod menu;
+mod offline;
 mod pill;
 mod secrets;
 mod settings;
@@ -34,6 +35,8 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub keys: Mutex<secrets::Keys>,
     pub engine: dictation::Engine,
+    /// Offline recognition with the downloaded languages (in `dir/models`).
+    pub local: Arc<voice_core::offline::LocalTranscriber>,
     pub sync: Mutex<sync::Runtime>,
 }
 
@@ -457,6 +460,7 @@ pub fn run() {
             hotkey::set_correct_shortcut(settings.correct_shortcut.as_ref());
             media::set_enabled(settings.quiet_playback, settings.dictation_sounds);
             flash::set_enabled(settings.insert_effect);
+            let local = Arc::new(voice_core::offline::LocalTranscriber::new(dir.join("models")));
             let state = Arc::new(AppState {
                 dir,
                 db: Mutex::new(conn),
@@ -464,6 +468,7 @@ pub fn run() {
                 settings: Mutex::new(settings),
                 keys: Mutex::new(keys),
                 engine: dictation::Engine::new(),
+                local,
                 sync: Mutex::new(sync::Runtime::with_key(sync_key)),
             });
             app.manage(state);
@@ -539,7 +544,10 @@ pub fn run() {
             history_paste,
             stats,
             app_set_category,
-            app_info
+            app_info,
+            offline::offline_languages,
+            offline::offline_download,
+            offline::offline_remove
         ])
         .build(tauri::generate_context!())
         .expect("error while running Speaking To Me")

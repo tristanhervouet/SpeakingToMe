@@ -599,7 +599,9 @@ fn finish(app: &AppHandle, st: &AppState) {
         return show_error(app, engine, e);
     }
     let keys = st.keys.lock().unwrap().clone();
-    if !keys.any() {
+    // Downloaded languages: dictation works offline, even without a key.
+    let local = st.local.available().then(|| st.local.clone());
+    if !keys.any() && local.is_none() {
         return show_error(app, engine, "E:no_key".into());
     }
     let Some(c) = captured.filter(|c| !c.samples.is_empty()) else {
@@ -626,12 +628,17 @@ fn finish(app: &AppHandle, st: &AppState) {
     let window = target.as_ref().map(|a| a.window);
     let app_name = target.map(|a| a.exe);
     let pipelines = engine.pipelines(&keys, &st.settings.lock().unwrap().clone());
-    if pipelines.is_empty() {
+    if pipelines.is_empty() && local.is_none() {
         return show_error(app, engine, "E:no_engine".into());
     }
+    // Offline recognition, used without network or when every engine fails.
+    // No rewrite model: offline, they could only fail after a wait.
+    let fallback = local.map(|l| Pipeline::TwoStep { transcriber: Arc::new(l), rewriters: Vec::new() });
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let start = Instant::now();
+        let online = fallback.is_none()
+            || tauri::async_runtime::spawn_blocking(crate::offline::is_online).await.unwrap_or(true);
         let field = if wants_field {
             let a = app.clone();
             tauri::async_runtime::spawn_blocking(move || a.state::<Arc<AppState>>().engine.take_field(id))
@@ -653,7 +660,10 @@ fn finish(app: &AppHandle, st: &AppState) {
         settings.rewrite_sentence = wants_sentence && field.as_ref().is_some_and(|f| f.from_field);
         let mut last_error = "E:no_key";
         let mut outcome = None;
-        for (i, p) in pipelines.iter().enumerate() {
+        if !online {
+            crate::log!("no Internet connection: offline recognition");
+        }
+        for (i, p) in pipelines.iter().enumerate().filter(|_| online) {
             match p.run(&clip, &settings).await {
                 Ok(r) => {
                     for f in &r.failures {
@@ -673,6 +683,25 @@ fn finish(app: &AppHandle, st: &AppState) {
                 Err(e) => {
                     crate::log!("{} failed: {e}", p.name());
                     last_error = e.code();
+                }
+            }
+        }
+        if outcome.is_none()
+            && let Some(p) = &fallback
+        {
+            // Rewriting the field's sentence needs a model: insert at the cursor.
+            let mut offline = settings.clone();
+            offline.rewrite_sentence = false;
+            match p.run(&clip, &offline).await {
+                Ok(r) => {
+                    crate::log!("{} ok: {} ms, {} chars", p.name(), r.stt_ms, r.final_text.chars().count());
+                    outcome = Some((r, p.name(), usize::MAX));
+                }
+                Err(e) => {
+                    crate::log!("{} failed: {e}", p.name());
+                    if online {
+                        last_error = e.code();
+                    }
                 }
             }
         }
@@ -755,7 +784,8 @@ fn finish(app: &AppHandle, st: &AppState) {
             if !replaced {
                 // Insert the dictation at the cursor instead (level 1).
                 settings.rewrite_sentence = false;
-                match pipelines[used].rewrite(&r.raw, &settings).await {
+                let p = pipelines.get(used).or(fallback.as_ref()).expect("the pipeline used");
+                match p.rewrite(&r.raw, &settings).await {
                     Ok((text, provider, usage)) => {
                         r.final_text = text;
                         r.usage.push((provider, usage));

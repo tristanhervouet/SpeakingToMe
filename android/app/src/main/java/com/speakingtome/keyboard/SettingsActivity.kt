@@ -31,7 +31,10 @@ import com.speakingtome.core.AzureKey
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Keys
 import com.speakingtome.core.checkKey
+import com.speakingtome.core.DownloadProgress
 import com.speakingtome.core.cleanKey
+import com.speakingtome.core.offlineDownload
+import com.speakingtome.core.offlineLanguages
 import com.speakingtome.core.findAzureRegion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +102,7 @@ class SettingsActivity : Activity() {
         refreshHome()
         refreshSync()
         showApps()
+        showOffline()
         Updates.check(this)
         showUpdate()
         // Pick up what changed on Windows, at most once a minute.
@@ -548,6 +552,85 @@ class SettingsActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(dp(190), LinearLayout.LayoutParams.WRAP_CONTENT))
             list.addView(row)
+        }
+    }
+
+    /** Offline dictation: one row per language, downloaded on its own. */
+    private fun showOffline() {
+        val list = findViewById<LinearLayout>(R.id.offline_list)
+        list.removeAllViews()
+        val dir = Offline.dir(this)
+        val names = resources.getStringArray(R.array.languages)
+        fun name(code: String) = names.getOrNull(Prefs.LANGUAGES.indexOf(code)) ?: code
+        val langs = runCatching { offlineLanguages(dir) }.getOrDefault(emptyList())
+            .sortedBy { Prefs.LANGUAGES.indexOf(it.lang) }
+        for (l in langs) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(4), 0, 0)
+            }
+            val label = android.text.SpannableStringBuilder(name(l.lang))
+            if (l.shared.isNotEmpty()) {
+                val start = label.length
+                label.append("\n").append(getString(R.string.offline_with, l.shared.joinToString(", ") { name(it) }))
+                label.setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.muted)), start, label.length, 0)
+                label.setSpan(android.text.style.RelativeSizeSpan(0.85f), start, label.length, 0)
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(getColor(R.color.fg))
+                // Arabic too starts on the side of the app's language.
+                textDirection = View.TEXT_DIRECTION_LOCALE
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (l.installed) {
+                row.addView(TextView(this).apply {
+                    setText(R.string.offline_installed)
+                    textSize = 13f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(getColor(R.color.accent))
+                })
+                row.addView(TextView(this, null, 0, R.style.Btn_Ghost).apply {
+                    setText(R.string.offline_remove)
+                    setTextColor(getColor(R.color.danger))
+                    setOnClickListener {
+                        runCatching { com.speakingtome.core.Engine().offlineRemove(dir, l.lang) }
+                        showOffline()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
+            } else {
+                val mb = (l.size.toLong() / 1_000_000).coerceAtLeast(1)
+                row.addView(TextView(this, null, 0, R.style.Btn_Secondary).apply {
+                    text = getString(R.string.offline_download, mb.toString())
+                    setOnClickListener { download(l.lang, this) }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(4) })
+            }
+            list.addView(row)
+        }
+    }
+
+    /** Downloads a language; the button shows how far it is. */
+    private fun download(lang: String, button: TextView) {
+        val list = findViewById<LinearLayout>(R.id.offline_list)
+        for (i in 0 until list.childCount) list.getChildAt(i).isEnabled = false
+        button.isEnabled = false
+        button.text = getString(R.string.offline_progress, 0)
+        val progress = object : DownloadProgress {
+            override fun progress(done: ULong, total: ULong) {
+                val pct = if (total > 0uL) (done.toDouble() * 100 / total.toDouble()).toInt() else 0
+                button.post { button.text = getString(R.string.offline_progress, pct) }
+            }
+        }
+        appScope.launch {
+            val error = runCatching { offlineDownload(Offline.dir(this@SettingsActivity), lang, progress) }.exceptionOrNull()
+            if (error != null) {
+                android.util.Log.w("SpeakingToMe", "offline download failed", error)
+                val code = (error as? DictationException.Failed)?.code?.removePrefix("E:") ?: "?"
+                Toast.makeText(this@SettingsActivity, getString(R.string.offline_failed, code), Toast.LENGTH_LONG).show()
+            }
+            if (!isDestroyed) showOffline()
         }
     }
 

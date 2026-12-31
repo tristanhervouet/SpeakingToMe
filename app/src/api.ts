@@ -181,6 +181,22 @@ export interface DictationResult {
 
 export type Provider = "mistral" | "gemini" | "azure";
 
+/** A language for offline dictation (Settings). */
+export interface OfflineLanguage {
+  lang: string;
+  installed: boolean;
+  /** Bytes to download (0 once installed). */
+  size: number;
+  /** The other languages in the same file. */
+  shared: string[];
+}
+
+export interface OfflineProgress {
+  lang: string;
+  done: number;
+  total: number;
+}
+
 export const api = {
   /** The windows can load before the app state is ready: retry until it answers. */
   getSettings: async (): Promise<Settings> => {
@@ -232,6 +248,9 @@ export const api = {
   syncDisable: () => invoke<void>("sync_disable"),
   syncNow: () => invoke<void>("sync_now"),
   suggestSyncDirs: () => invoke<DirSuggestion[]>("suggest_sync_dirs"),
+  offlineLanguages: () => invoke<OfflineLanguage[]>("offline_languages"),
+  offlineDownload: (lang: string) => invoke<void>("offline_download", { lang }),
+  offlineRemove: (lang: string) => invoke<void>("offline_remove", { lang }),
   appSetCategory: (exe: string, category: string) => invoke<void>("app_set_category", { exe, category }),
 };
 
