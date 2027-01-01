@@ -16,11 +16,7 @@
     <color name="error">#FFF87171</color>
     <color name="danger">#FFF87171</color>
 
-    <color name="kb_bg">#FF0E121B</color>
-    <color name="key">#FF1E2636</color>
-    <color name="key_function">#FF151B28</color>
     <color name="word_line">#33E8EDF6</color>
-    <color name="key_popup">#FF2B364B</color>
     <color name="pill_error">#FFB45309</color>
     <color name="key_pressed">#333FD0BD</color>
     <color name="key_text">#FFE8EDF6</color>

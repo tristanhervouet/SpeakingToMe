@@ -1,6 +1,7 @@
 package com.speakingtome.keyboard
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -190,6 +191,17 @@ class Prefs(context: Context) {
     var keyVibration: Boolean
         get() = sp.getBoolean("key_vibration", true)
         set(v) = sp.edit().putBoolean("key_vibration", v).apply()
+
+    /** One of `Look.MODES`, and the style used when it is dark, one of `Look.DARK`. */
+    var keyTheme: String
+        get() = sp.getString("key_theme", "auto")!!
+        set(v) = sp.edit().putString("key_theme", v).apply()
+    var keyDark: String
+        get() = sp.getString("key_dark", "grey")!!
+        set(v) = sp.edit().putString("key_dark", v).apply()
+
+    fun listen(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.registerOnSharedPreferenceChangeListener(l)
+    fun ignore(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.unregisterOnSharedPreferenceChangeListener(l)
 
     /** small, normal or large. */
     var keySize: String

@@ -187,11 +187,13 @@ Les mots justes modifiés à tort n'augmentent pas. Le premier cas est simulé, 
 
 ### Phase 8 : les styles du clavier
 
-- **Trois couleurs** : clair (l'actuel), **gris foncé** et **noir**. Le noir pur économise un peu la batterie sur les écrans OLED.
-- **Mode nuit** : « Comme le téléphone » (par défaut), « Toujours clair » ou « Toujours sombre ». On choisit à part lequel des deux styles sombres sert la nuit.
-- **Partout pareil** : touches, barre, panneau de dictée, emojis, presse-papiers et menus. Les couleurs passent aujourd'hui par les ressources d'Android (claires ou sombres) : il faudra une palette choisie par le clavier lui-même.
+Faite dans la version 0.14.0.
+
+- **Trois couleurs** : clair, **gris foncé** et **noir**. Le noir pur économise un peu la batterie sur les écrans OLED.
+- **Mode nuit** : « Comme le téléphone » (par défaut), « Toujours clair » ou « Toujours sombre ». On choisit à part lequel des deux styles sombres sert.
+- **Partout pareil** : touches, barre, panneau de dictée, emojis, presse-papiers et menus. Les vues du clavier sont créées avec leur propre thème (`Look.kt`, `looks.xml`) : ajouter un style revient à ajouter quatre couleurs.
 - **Aperçu** dans la page Clavier des réglages, et changement visible sans relancer le clavier.
-- **Lisibilité** : contraste vérifié pour chaque style, y compris les lettres sur les touches et le texte du micro.
+- **Lisibilité** : contraste d'au moins 7 pour le texte des touches, dans chaque style.
 
 ## 4. Ordre et durée
 
@@ -215,11 +217,12 @@ La phase 5 ne dépend ni de la 3 ni de la 4 : elle peut passer avant.
 | Fichier | Rôle |
 |---|---|
 | `Layouts.kt` | Les dispositions : de simples données, testées sans téléphone |
+| `Look.kt` | Le style : clair, gris foncé ou noir |
 | `KeysView.kt` | Dessin des touches et gestes |
 | `EmojiPanel.kt` | Les emojis |
 | `VoiceKeyboardService.kt` | Le lien avec Android : écrire, majuscules, dictée |
 | `crates/suggest` (phase 2) | Le moteur de suggestions, en Rust |
-| `ClipboardPanel.kt`, `crates/stm-sync` (phase 5) | WinPaste |
+| `ClipPanel.kt`, `Clips.kt`, `crates/stm-sync` (phase 5) | WinPaste |
 
 ## 6. Risques
 

@@ -35,6 +35,9 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
         fun onShiftReleased()
     }
 
+    private val keyColor = Look.color(context, R.attr.kb_key)
+    private val functionColor = Look.color(context, R.attr.kb_function)
+
     var listener: Listener? = null
     var vibrate = true
 
@@ -142,13 +145,11 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
             val k = p.key
             val pressed = (0 until touches.size()).any { touches.valueAt(it).let { t -> t.key === p && !t.done } }
             val on = k.code == KeyCode.ENTER || (k.code == KeyCode.SHIFT && shift != Shift.OFF)
-            fill.color = context.getColor(
-                when {
-                    on -> R.color.accent
-                    k.function -> R.color.key_function
-                    else -> R.color.key
-                },
-            )
+            fill.color = when {
+                on -> context.getColor(R.color.accent)
+                k.function -> functionColor
+                else -> keyColor
+            }
             canvas.drawRoundRect(p.box, radius, radius, fill)
             if (pressed) {
                 fill.color = context.getColor(R.color.key_pressed)
@@ -421,6 +422,7 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
 
 /** Drawn over the whole keyboard: the letter being pressed, and the variants of a long press. */
 class KeyOverlay(context: Context) : View(context) {
+    private val popupColor = Look.color(context, R.attr.kb_popup)
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -488,7 +490,7 @@ class KeyOverlay(context: Context) : View(context) {
         val b = box ?: return
         val r = 10 * dp
         fill.setShadowLayer(6 * dp, 0f, 2 * dp, 0x40000000)
-        fill.color = context.getColor(R.color.key_popup)
+        fill.color = popupColor
         canvas.drawRoundRect(b, r, r, fill)
         fill.clearShadowLayer()
         val w = b.width() / items.size

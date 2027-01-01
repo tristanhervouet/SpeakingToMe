@@ -267,7 +267,7 @@
     <string name="kb_qwerty">QWERTY (anglais)</string>
     <string name="kb_qwertz">QWERTZ (allemand)</string>
     <string name="kb_one_layout">Gardez au moins une disposition</string>
-    <string name="kb_keys_title">Apparence et vibration</string>
+    <string name="kb_keys_title">Taille et vibration</string>
     <string name="kb_words_title">Suggestions et correction</string>
     <string name="find_hint">Rechercher un réglage</string>
     <string name="find_clear">Effacer la recherche</string>
@@ -340,4 +340,19 @@
     <string name="clips_save">Enregistrer</string>
     <string name="clips_e_empty">Le texte est vide.</string>
     <plurals name="clips_letters"><item quantity="one">%d caractère</item><item quantity="other">%d caractères</item></plurals>
+    <string name="kb_look_title">Couleurs du clavier</string>
+    <string name="kb_day">Le jour</string>
+    <string name="kb_night">La nuit</string>
+    <string name="kb_theme">Mode nuit</string>
+    <string name="kb_dark">Style sombre</string>
+    <string name="find_theme">thème apparence couleur clair sombre gris noir nuit jour OLED style</string>
+    <string-array name="kb_themes">
+        <item>Comme le téléphone</item>
+        <item>Toujours clair</item>
+        <item>Toujours sombre</item>
+    </string-array>
+    <string-array name="kb_darks">
+        <item>Gris foncé</item>
+        <item>Noir</item>
+    </string-array>
 </resources>

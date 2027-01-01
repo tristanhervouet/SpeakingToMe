@@ -1,7 +1,7 @@
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/key_pressed">
     <item>
         <shape>
-            <solid android:color="@color/key" />
+            <solid android:color="?attr/kb_key" />
             <corners android:radius="6dp" />
         </shape>
     </item>

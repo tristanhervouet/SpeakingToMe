@@ -19,11 +19,7 @@
     <color name="danger">#FFB91C1C</color>
 
     <!-- Keyboard -->
-    <color name="kb_bg">#FFF3F1F7</color>
-    <color name="key">#FFFFFFFF</color>
-    <color name="key_function">#FFDDE1EA</color>
     <color name="word_line">#331A2230</color>
-    <color name="key_popup">#FFFFFFFF</color>
     <color name="pill_error">#FFB45309</color>
     <color name="key_pressed">#220F766E</color>
     <color name="key_text">#FF1A2230</color>

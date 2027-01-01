@@ -690,6 +690,8 @@ class SettingsActivity : Activity() {
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
         check(R.id.learn_words, prefs.learnWords) { prefs.learnWords = it }
         setUpLayouts()
+        spinner(R.id.kb_theme, R.array.kb_themes, Look.MODES, prefs.keyTheme) { prefs.keyTheme = it; showLooks() }
+        spinner(R.id.kb_dark, R.array.kb_darks, Look.DARK, prefs.keyDark) { prefs.keyDark = it; showLooks() }
         spinner(R.id.kb_size, R.array.kb_sizes, Prefs.KEY_SIZES, prefs.keySize) { prefs.keySize = it }
         check(R.id.kb_number_row, prefs.numberRow) { prefs.numberRow = it }
         check(R.id.kb_vibration, prefs.keyVibration) { prefs.keyVibration = it }
@@ -947,6 +949,17 @@ class SettingsActivity : Activity() {
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
             azureList.addView(row)
         }
+    }
+
+    /** The keyboard by day and by night, or only the one that serves. */
+    private fun showLooks() {
+        val day = prefs.keyTheme != "dark"
+        val night = prefs.keyTheme != "light"
+        findViewById<View>(R.id.kb_day).visibility = if (day) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.kb_night).visibility = if (night) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.kb_dark_choice).visibility = if (night) View.VISIBLE else View.GONE
+        for (label in listOf(R.id.kb_day_label, R.id.kb_night_label)) findViewById<View>(label).visibility = if (day && night) View.VISIBLE else View.GONE
+        findViewById<LookPreview>(R.id.kb_night_look).look = prefs.keyDark
     }
 
     private fun spinner(id: Int, labels: Int, values: List<String>, current: String, set: (String) -> Unit) {

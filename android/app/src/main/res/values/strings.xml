@@ -272,7 +272,7 @@
     <string name="kb_qwerty">QWERTY (English)</string>
     <string name="kb_qwertz">QWERTZ (German)</string>
     <string name="kb_one_layout">Keep at least one layout</string>
-    <string name="kb_keys_title">Look and vibration</string>
+    <string name="kb_keys_title">Size and vibration</string>
     <string name="kb_words_title">Suggestions and correction</string>
     <string name="find_hint">Search the settings</string>
     <string name="find_clear">Clear the search</string>
@@ -345,4 +345,19 @@
     <string name="clips_save">Save</string>
     <string name="clips_e_empty">The text is empty.</string>
     <plurals name="clips_letters"><item quantity="one">%d character</item><item quantity="other">%d characters</item></plurals>
+    <string name="kb_look_title">Colours of the keyboard</string>
+    <string name="kb_day">By day</string>
+    <string name="kb_night">By night</string>
+    <string name="kb_theme">Night mode</string>
+    <string name="kb_dark">Dark style</string>
+    <string name="find_theme">theme look colour color light dark grey gray black night day OLED style</string>
+    <string-array name="kb_themes">
+        <item>Same as the phone</item>
+        <item>Always light</item>
+        <item>Always dark</item>
+    </string-array>
+    <string-array name="kb_darks">
+        <item>Dark grey</item>
+        <item>Black</item>
+    </string-array>
 </resources>

@@ -72,6 +72,8 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     private lateinit var status: TextView
     private lateinit var lang: TextView
     private lateinit var correctKey: TextView
+    /** The style the views were made with. */
+    private var look = ""
     private lateinit var mic: View
     private lateinit var voice: VoicePanel
     private lateinit var keys: KeysView
@@ -113,6 +115,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         super.onCreate()
         prefs = Prefs(this)
         words = Words(prefs, scope)
+        prefs.listen(onPrefs)
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(onCopy)
     }
 
@@ -142,10 +145,16 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         }
     }
 
+    // Chosen in the app while the keyboard is open there: seen at once.
+    private val onPrefs = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in LOOK_KEYS && isInputViewShown && phase == Phase.IDLE) onStartInputView(currentInputEditorInfo, false)
+    }
+
     private class Fix(val typed: String, val written: String, val after: String, val before: String)
 
     override fun onDestroy() {
         getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(onCopy)
+        prefs.ignore(onPrefs)
         words.close()
         recorder.cancel()
         scope.cancel()
@@ -156,7 +165,9 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     @SuppressLint("ClickableViewAccessibility", "InflateParams")
     override fun onCreateInputView(): View {
-        val v = layoutInflater.inflate(R.layout.keyboard, null)
+        look = Look.of(this, prefs)
+        val ui = Look.wrap(this, look)
+        val v = android.view.LayoutInflater.from(ui).inflate(R.layout.keyboard, null)
         status = v.findViewById(R.id.status)
         lang = v.findViewById(R.id.lang)
         correctKey = v.findViewById(R.id.correct)
@@ -170,29 +181,29 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         compact = false
         bar = v.findViewById(R.id.bar)
         clipKey = v.findViewById<android.widget.ImageView>(R.id.clips).apply {
-            setColorFilter(getColor(R.color.key_text))
+            setColorFilter(ui.getColor(R.color.key_text))
             setOnClickListener { haptic(it); openClips() }
         }
         searching = false
         mic.setOnTouchListener { view, e -> onMicTouch(view, e); true }
         lang.setOnClickListener { haptic(it); cycleLanguage() }
         v.findViewById<android.widget.ImageView>(R.id.key_switch).apply {
-            setColorFilter(getColor(R.color.key_text))
+            setColorFilter(ui.getColor(R.color.key_text))
             setOnClickListener { haptic(it); switchBack() }
             setOnLongClickListener { imm().showInputMethodPicker(); true }
         }
 
-        val overlay = KeyOverlay(this)
-        keys = KeysView(this, overlay).also { it.listener = this }
-        emojis = EmojiPanel(this, prefs, { haptic(keys); type(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
-        clips = ClipPanel(this, { haptic(keys); insertClip(it) }, { what, c -> haptic(keys); doToClip(what, c) }, { c, f -> haptic(keys); changeClip(c.id, ClipAction.File(f)) }, { haptic(keys); searchClips(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
+        val overlay = KeyOverlay(ui)
+        keys = KeysView(ui, overlay).also { it.listener = this }
+        emojis = EmojiPanel(ui, prefs, { haptic(keys); type(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
+        clips = ClipPanel(ui, { haptic(keys); insertClip(it) }, { what, c -> haptic(keys); doToClip(what, c) }, { c, f -> haptic(keys); changeClip(c.id, ClipAction.File(f)) }, { haptic(keys); searchClips(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
         v.findViewById<LinearLayout>(R.id.column).apply {
             val wide = LinearLayout.LayoutParams.MATCH_PARENT
             addView(clips, LinearLayout.LayoutParams(wide, 0))
             addView(keys, LinearLayout.LayoutParams(wide, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(emojis, LinearLayout.LayoutParams(wide, 0))
         }
-        voice = VoicePanel(this, { recorder.level }, { haptic(voice); finish() }, { haptic(voice); cancelDictation(getString(R.string.cancelled)) })
+        voice = VoicePanel(ui, { recorder.level }, { haptic(voice); finish() }, { haptic(voice); cancelDictation(getString(R.string.cancelled)) })
         for (over in listOf(overlay, voice)) {
             (v as FrameLayout).addView(over, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
@@ -206,9 +217,9 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         root = v
         window.window?.let {
             @Suppress("DEPRECATION")
-            it.navigationBarColor = getColor(R.color.kb_bg)
+            it.navigationBarColor = Look.color(ui, R.attr.kb_ground)
             if (android.os.Build.VERSION.SDK_INT >= 29) it.isNavigationBarContrastEnforced = false
-            androidx.core.view.WindowCompat.getInsetsController(it, v).isAppearanceLightNavigationBars = resources.getBoolean(R.bool.light_bars)
+            androidx.core.view.WindowCompat.getInsetsController(it, v).isAppearanceLightNavigationBars = look == Look.LIGHT
         }
         show(Panel.LETTERS)
         showIdle()
@@ -252,6 +263,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        if (look != Look.of(this, prefs)) setInputView(onCreateInputView())
         keys.enterIcon = when (enterAction(info)) {
             EditorInfo.IME_ACTION_SEND -> R.drawable.ic_key_send
             EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_key_search
@@ -1241,6 +1253,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         /** Read less than this ago, the clipboard is not asked for again. */
         private const val CLIPS_FRESH_MS = 15_000L
         /** Android refuses more in one go; nobody wants that much in a message either. */
+        private val LOOK_KEYS = setOf("key_theme", "key_dark")
         private const val CLIP_MAX = 200_000
         private const val DOUBLE_TAP_MS = 300L
         private const val DOUBLE_SPACE_MS = 1_000L

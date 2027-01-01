@@ -110,7 +110,8 @@ class VoicePanel(context: Context, private val level: () -> Float, private val o
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
 
-    private val ground = context.getColor(R.color.kb_bg)
+    private val ground = Look.color(context, R.attr.kb_ground)
+    private val function = Look.color(context, R.attr.kb_function)
     private val fg = context.getColor(R.color.key_text)
     private val muted = context.getColor(R.color.muted)
     private val waveFrom = context.getColor(R.color.wave_from)
@@ -291,7 +292,7 @@ class VoicePanel(context: Context, private val level: () -> Float, private val o
             canvas.drawText(context.getString(R.string.voice_release), cx, middle(buttonsY - 12 * dp), text)
             return
         }
-        fill.color = ArgbEvaluator().evaluate(seen, ground, context.getColor(R.color.key_function)) as Int
+        fill.color = ArgbEvaluator().evaluate(seen, ground, function) as Int
         canvas.drawCircle(cancelX, buttonsY, cancelR, fill)
         line.color = fg
         line.alpha = (255 * seen).toInt()

@@ -1,0 +1,29 @@
+<resources>
+    <!-- The styles of the keyboard: what sets one dark style from the other. The
+         rest (text, accent) only depends on light or dark; see Look.kt. -->
+    <attr name="kb_ground" format="color" />
+    <attr name="kb_key" format="color" />
+    <attr name="kb_function" format="color" />
+    <attr name="kb_popup" format="color" />
+
+    <style name="Look.Light" parent="">
+        <item name="kb_ground">#FFF3F1F7</item>
+        <item name="kb_key">#FFFFFFFF</item>
+        <item name="kb_function">#FFDDE1EA</item>
+        <item name="kb_popup">#FFFFFFFF</item>
+    </style>
+
+    <style name="Look.Grey" parent="">
+        <item name="kb_ground">#FF202124</item>
+        <item name="kb_key">#FF35373C</item>
+        <item name="kb_function">#FF2A2B2F</item>
+        <item name="kb_popup">#FF4B4E55</item>
+    </style>
+
+    <style name="Look.Black" parent="">
+        <item name="kb_ground">#FF000000</item>
+        <item name="kb_key">#FF1D1E22</item>
+        <item name="kb_function">#FF111215</item>
+        <item name="kb_popup">#FF303238</item>
+    </style>
+</resources>
