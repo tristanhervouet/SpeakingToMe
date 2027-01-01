@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/voice-core", "crates/stm-sync", "crates/stm-ffi", "crates/suggest", "tools/bench", "app/src-tauri", "third_party/tinyasr"]
 
 [workspace.package]
-version = "1.9.0"
+version = "1.10.0"
 edition = "2024"
 license = "MIT"
 

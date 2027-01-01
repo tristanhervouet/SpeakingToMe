@@ -6,6 +6,8 @@ const ja: Dict = {
   nav_settings: "設定",
   nav_dictionary: "辞書",
   nav_insights: "統計",
+  find_settings: "設定を検索",
+  find_none: "一致する設定はありません。",
   s_sync: "PC 間の同期",
   sync_intro:
     "辞書、アプリごとのスタイル、履歴、統計、共有設定を、OneDrive・Google Drive・Dropbox で同期されるフォルダーを通じて、すべての PC で使えます。すべてパスフレーズで暗号化され、API キーは同期されません。",

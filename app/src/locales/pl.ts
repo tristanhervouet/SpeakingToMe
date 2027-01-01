@@ -8,6 +8,8 @@ const pl: Dict = {
   nav_settings: "Ustawienia",
   nav_dictionary: "Słownik",
   nav_insights: "Statystyki",
+  find_settings: "Szukaj ustawienia",
+  find_none: "Nie znaleziono ustawienia.",
   s_sync: "Synchronizacja między komputerami",
   sync_intro:
     "Twój słownik, style dla aplikacji, historia, statystyki i wspólne ustawienia są dostępne na wszystkich Twoich komputerach dzięki folderowi synchronizowanemu przez OneDrive, Google Drive lub Dropbox. Wszystko jest szyfrowane Twoim hasłem; klucze API nie są synchronizowane.",

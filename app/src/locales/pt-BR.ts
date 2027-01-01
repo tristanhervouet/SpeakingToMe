@@ -6,6 +6,8 @@ const ptBR: Dict = {
   nav_settings: "Configurações",
   nav_dictionary: "Dicionário",
   nav_insights: "Estatísticas",
+  find_settings: "Buscar uma configuração",
+  find_none: "Nenhuma configuração encontrada.",
   s_sync: "Sincronização entre PCs",
   sync_intro:
     "Seu dicionário, os estilos por aplicativo, o histórico, as estatísticas e as configurações compartilhadas acompanham você em todos os seus PCs, por meio de uma pasta sincronizada pelo OneDrive, Google Drive ou Dropbox. Tudo é criptografado com sua frase secreta; as chaves de API não são sincronizadas.",

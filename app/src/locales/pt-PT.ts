@@ -6,6 +6,8 @@ const ptPT: Dict = {
   nav_settings: "Definições",
   nav_dictionary: "Dicionário",
   nav_insights: "Estatísticas",
+  find_settings: "Procurar uma definição",
+  find_none: "Nenhuma definição encontrada.",
   s_sync: "Sincronização entre PCs",
   sync_intro:
     "O seu dicionário, os estilos por aplicação, o histórico, as estatísticas e as definições partilhadas acompanham-no em todos os seus PCs, através de uma pasta sincronizada pelo OneDrive, Google Drive ou Dropbox. Tudo é encriptado com a sua frase de acesso; as chaves de API não são sincronizadas.",

@@ -6,6 +6,8 @@ const nl: Dict = {
   nav_settings: "Instellingen",
   nav_dictionary: "Woordenlijst",
   nav_insights: "Statistieken",
+  find_settings: "Instelling zoeken",
+  find_none: "Geen instelling gevonden.",
   s_sync: "Synchronisatie tussen pc's",
   sync_intro:
     "Je woordenlijst, de stijlen per app, de geschiedenis, de statistieken en de gedeelde instellingen gaan mee naar al je pc's, via een map die OneDrive, Google Drive of Dropbox gesynchroniseerd houdt. Alles wordt versleuteld met je wachtwoordzin; API-sleutels worden niet gesynchroniseerd.",

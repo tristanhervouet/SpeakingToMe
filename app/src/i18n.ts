@@ -19,6 +19,8 @@ const en = {
   nav_settings: "Settings",
   nav_dictionary: "Dictionary",
   nav_insights: "Statistics",
+  find_settings: "Search settings",
+  find_none: "No setting matches.",
   s_sync: "Sync between PCs",
   sync_intro:
     "Your dictionary, app styles, history, statistics and shared settings follow you on all your PCs, through a folder kept in sync by OneDrive, Google Drive or Dropbox. Everything is encrypted with your passphrase; API keys are not synced.",
@@ -419,6 +421,8 @@ const fr: Dict = {
   nav_settings: "Réglages",
   nav_dictionary: "Dictionnaire",
   nav_insights: "Statistiques",
+  find_settings: "Rechercher un réglage",
+  find_none: "Aucun réglage trouvé.",
   s_sync: "Synchronisation entre PC",
   sync_intro:
     "Votre dictionnaire, vos styles par application, l'historique, les statistiques et les réglages communs vous suivent sur tous vos PC, grâce à un dossier synchronisé par OneDrive, Google Drive ou Dropbox. Tout est chiffré avec votre phrase secrète ; les clés API ne sont pas synchronisées.",

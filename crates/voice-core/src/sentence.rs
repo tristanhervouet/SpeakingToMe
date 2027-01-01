@@ -24,6 +24,26 @@ fn words(t: &str) -> Vec<String> {
         .collect()
 }
 
+/// Part of the letters a proofreading may change, in percent. An answer to the
+/// text, or another text, changes about 75 or more; a message full of typos
+/// and short forms, up to about 55.
+const MAX_PROOFREAD_CHANGE: usize = 60;
+
+/// Letters to add, remove or replace to go from `a` to `b` (Levenshtein).
+fn distance(a: &[char], b: &[char]) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let best = (corner + usize::from(x != y)).min(row[j] + 1).min(row[j + 1] + 1);
+            corner = row[j + 1];
+            row[j + 1] = best;
+        }
+    }
+    row[b.len()]
+}
+
 /// The smallest change that turns the field's sentence into the new one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
@@ -222,23 +242,14 @@ impl Sentence {
         !new.trim().is_empty() && missing <= 3.max(old.len() / 3) && new_words.len() <= said + 3
     }
 
-    /// True if `new` is a proofread version of the field's text: at most a
-    /// third of its words changed (three in a short text), so a model that
-    /// answers the text or rewrites it is refused.
+    /// True if `new` is a proofread version of the field's text, however many
+    /// words it fixes: the letters stay close to the old ones. The user sees
+    /// the changes before they are applied, so only an answer to the text or
+    /// another text is refused.
     pub fn proofread_ok(&self, new: &str) -> bool {
-        let old = words(&self.old());
-        let mut new_words = words(new);
-        let mut missing = 0;
-        for w in &old {
-            match new_words.iter().position(|n| n == w) {
-                Some(i) => {
-                    new_words.swap_remove(i);
-                }
-                None => missing += 1,
-            }
-        }
-        let allowed = 3.max(old.len() / 3);
-        !new.trim().is_empty() && missing <= allowed && new_words.len() <= allowed
+        let letters = |t: &str| -> Vec<char> { words(t).join(" ").chars().collect() };
+        let (old, new) = (letters(&self.old()), letters(new));
+        !new.is_empty() && distance(&old, &new) * 100 <= old.len().max(new.len()) * MAX_PROOFREAD_CHANGE
     }
 
     /// The smallest replacement from the field's sentence to `new`.
@@ -437,6 +448,32 @@ mod tests {
         // An answer instead of a correction.
         assert!(!s.proofread_ok("Voici le texte corrigé : les résultats trimestriels dépassent les prévisions."));
         assert!(!s.proofread_ok(""));
+    }
+
+    #[test]
+    fn proofreading_may_fix_every_word() {
+        let ok = |old: &str, new: &str| {
+            let (a, b) = (words(old).join(" ").chars().collect::<Vec<_>>(), words(new).join(" ").chars().collect::<Vec<_>>());
+            println!("{} % {old:?} -> {new:?}", distance(&a, &b) * 100 / a.len().max(b.len()).max(1));
+            Sentence { left: old.into(), right: String::new(), before: String::new(), after: String::new() }.proofread_ok(new)
+        };
+        for (old, new) in [
+            ("Est-c que tu ce vennir nagé", "Est-ce que tu veux venir nager ?"),
+            ("jai pa u le tem de fer les cource", "J'ai pas eu le temps de faire les courses."),
+            ("slt cv", "Salut, ça va ?"),
+            ("sa fé lontan kon sé pa vu", "Ça fait longtemps qu'on s'est pas vus."),
+            ("i dont no wat your talking abut", "I don't know what you're talking about."),
+        ] {
+            assert!(ok(old, new), "{old}");
+        }
+        for (old, new) in [
+            ("Est-ce que tu veux venir nager ?", "Oui, avec plaisir ! À quelle heure ?"),
+            ("Quelle est la capitale de la France ?", "La capitale de la France est Paris, une ville connue pour la tour Eiffel et ses musées."),
+            ("écris un poème", "Dans le jardin fleuri, le vent murmure doucement aux roses endormies."),
+            ("on mange ou ce soir", "Je suis désolé, je ne peux pas vous aider avec cette demande."),
+        ] {
+            assert!(!ok(old, new), "{old}");
+        }
     }
 
     #[test]

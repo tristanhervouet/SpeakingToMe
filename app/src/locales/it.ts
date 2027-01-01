@@ -6,6 +6,8 @@ const it: Dict = {
   nav_settings: "Impostazioni",
   nav_dictionary: "Dizionario",
   nav_insights: "Statistiche",
+  find_settings: "Cerca un'impostazione",
+  find_none: "Nessuna impostazione trovata.",
   s_sync: "Sincronizzazione tra PC",
   sync_intro:
     "Il tuo dizionario, gli stili per app, la cronologia, le statistiche e le impostazioni condivise ti seguono su tutti i tuoi PC, tramite una cartella sincronizzata da OneDrive, Google Drive o Dropbox. Tutto è cifrato con la tua passphrase; le chiavi API non vengono sincronizzate.",

@@ -16,17 +16,17 @@ import Insights, { StatStrip } from "./Insights";
 import StylesPage from "./Styles";
 import CorrectionPage from "./Correction";
 import SyncSettings from "./Sync";
+import { Icon, SearchResults, findSettings, reveal, type Page } from "./Search";
 import { listen } from "@tauri-apps/api/event";
 import { UpdateBanner, UpdateCheck } from "./Updates";
 import { useAutoUpdateCheck } from "./updater";
 import { SPOKEN, UI_LANGUAGES, errorText, setLanguage, t, type Key } from "./i18n";
 
-type Page = "home" | "insights" | "dictionary" | "styles" | "correction" | "settings";
-
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [keys, setKeys] = useState<KeyStatus>({ mistral: false, gemini: false, azure: [] });
   const [page, setPage] = useState<Page>("home");
+  const [query, setQuery] = useState("");
   const [, rerender] = useState(0);
 
   useAutoUpdateCheck();
@@ -79,6 +79,14 @@ export default function App() {
     );
   }
 
+  const openFound = (e: ReturnType<typeof findSettings>[number]) => {
+    setQuery("");
+    setPage(e.page);
+    setTimeout(() => reveal(e));
+  };
+  const searching = query.trim() !== "";
+  const shown = searching ? null : page;
+
   return (
     <div className="shell layout">
       <aside className="sidebar">
@@ -86,16 +94,41 @@ export default function App() {
           <img src="/icon.svg" alt="" />
           <span>{t("app_name")}</span>
         </div>
+        <label className="find">
+          <Icon name="search" />
+          <input
+            type="search"
+            value={query}
+            placeholder={t("find_settings")}
+            aria-label={t("find_settings")}
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setQuery("");
+              const first = e.key === "Enter" && findSettings(query)[0];
+              if (first) openFound(first);
+            }}
+          />
+        </label>
         <nav>
           {(["home", "insights", "dictionary", "styles", "correction", "settings"] as Page[]).map((p) => (
-            <button key={p} className={page === p ? "on" : ""} onClick={() => setPage(p)}>
+            <button
+              key={p}
+              className={page === p && !searching ? "on" : ""}
+              onClick={() => {
+                setQuery("");
+                setPage(p);
+              }}
+            >
+              <Icon name={p} />
               {t(`nav_${p}` as Key)}
             </button>
           ))}
         </nav>
       </aside>
       <main className="content">
-        {page === "home" && (
+        {searching && <SearchResults query={query} open={openFound} />}
+        {shown === "home" && (
           <Home
             keys={keys}
             historyOn={settings.history !== "off"}
@@ -105,11 +138,11 @@ export default function App() {
             openSettings={() => setPage("settings")}
           />
         )}
-        {page === "insights" && <Insights settings={settings} save={save} />}
-        {page === "dictionary" && <DictionaryPage voiceCommands={settings.voice_commands} />}
-        {page === "styles" && <StylesPage settings={settings} save={save} />}
-        {page === "correction" && <CorrectionPage settings={settings} save={save} />}
-        {page === "settings" && (
+        {shown === "insights" && <Insights settings={settings} save={save} />}
+        {shown === "dictionary" && <DictionaryPage voiceCommands={settings.voice_commands} />}
+        {shown === "styles" && <StylesPage settings={settings} save={save} />}
+        {shown === "correction" && <CorrectionPage settings={settings} save={save} />}
+        {shown === "settings" && (
           <SettingsPage settings={settings} keys={keys} refreshKeys={refreshKeys} save={save} />
         )}
       </main>
