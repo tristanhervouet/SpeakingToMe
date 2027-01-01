@@ -1,18 +1,16 @@
 <resources>
     <string name="app_name">Speaking To Me</string>
-    <string name="subtype_keyboard">Voice keyboard</string>
+    <string name="subtype_keyboard">Keyboard</string>
     <string name="subtype_voice">Voice input</string>
 
     <!-- Keyboard -->
     <string name="hint_idle">Hold to talk · tap for hands-free</string>
     <string name="listening">Listening…</string>
-    <string name="listening_free">Listening · tap to finish</string>
     <string name="processing">Writing…</string>
     <string name="cancelled">Cancelled</string>
     <string name="need_mic">Allow the microphone: tap here</string>
     <string name="field_changed">Another field took the focus: the text is in the clipboard</string>
     <string name="key_switch">Switch keyboard</string>
-    <string name="key_cancel">Cancel</string>
     <string name="key_backspace">Delete</string>
     <string name="key_space">space</string>
     <string name="key_enter">Enter</string>
@@ -104,7 +102,7 @@
     <string name="ready_bubble">Tap a text field: the microphone bubble appears. Hold it to talk, or tap it for hands-free and tap again to finish.</string>
     <string name="ready_hint">Your usual keyboard stays. Drag the bubble to move it.</string>
     <string name="setup_title">Almost ready</string>
-    <string name="setup_text">Allow the microphone and turn on the bubble in Settings, then add a key.</string>
+    <string name="setup_text">Allow the microphone and turn on the keyboard on the Keyboard page, then add a key.</string>
     <string name="nokey_title">Add an API key</string>
     <string name="nokey_text">A Mistral key is enough to start: Settings, API keys.</string>
     <string name="stat_week">words this week</string>
@@ -141,8 +139,8 @@
     <string name="dict_intro">Words the voice service must recognise and spell your way (names, brands, jargon), and automatic replacements.</string>
     <string name="dictionary_note">One per line. A replacement is written “said -&gt; written”. A shortcut is written “said =&gt; text” (\\n for a line break): say it alone to write its text.</string>
     <string name="instructions_note">Added to every rewrite, for example how to sign or the tone to use.</string>
-    <string name="keyboard">Voice keyboard</string>
-    <string name="keyboard_note">The other way to dictate: a keyboard with a large microphone, to switch to from your usual keyboard.</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="keyboard_note">A full keyboard with the microphone above the keys. It does not use accessibility.</string>
     <string name="key_paste">Paste the key</string>
     <string name="key_checking">Checking the key…</string>
     <string name="key_ok">✓ Key accepted</string>
@@ -249,4 +247,44 @@
     <string name="words_offer_no">Don\'t add</string>
     <string name="nothing_to_transform">Nothing to rewrite: select the text, or say the instruction right after the dictation.</string>
     <string name="words_added">Added to the dictionary: %1$s</string>
+    <string name="dictate">Dictate</string>
+    <string name="ready_keyboard">Tap a text field and choose the Speaking To Me keyboard. Hold the microphone to talk, or tap it for hands-free and tap again to finish.</string>
+    <string name="bubble_banks">The bubble needs accessibility. Some banking apps refuse to open while it is on: use the keyboard instead.</string>
+    <string name="kb_size">Size of the keys</string>
+    <string name="kb_number_row">Show the row of digits</string>
+    <string name="kb_vibration">Vibrate on each key</string>
+    <string-array name="kb_sizes">
+        <item>Small</item>
+        <item>Normal</item>
+        <item>Large</item>
+    </string-array>
+    <string name="kb_suggestions">Suggest words (French and English)</string>
+    <string name="kb_correct">Fix typos on the space bar</string>
+    <string name="kb_words_note">Delete right after a fix to get back what you typed. The words you use often are learnt on this phone only, never in passwords.</string>
+    <string name="kb_forget">Forget the words learnt</string>
+    <string name="kb_forgotten">Words forgotten</string>
+    <string name="credits">Suggestions: word lists of the Android Open Source Project (Apache 2.0) and sentences of Tatoeba, tatoeba.org (CC BY 2.0 FR). Offline dictation: TinyASR by Telegram (Apache 2.0).</string>
+    <string name="voice_release">Release to write</string>
+    <string name="kb_try">Try the keyboard here</string>
+    <string name="kb_layouts_title">Key layouts</string>
+    <string name="kb_layouts_note">Tick the ones you use. With several, slide your finger on the space bar to go from one to the other. To move the cursor, hold the space bar, then slide.</string>
+    <string name="kb_azerty">AZERTY (French)</string>
+    <string name="kb_qwerty">QWERTY (English)</string>
+    <string name="kb_qwertz">QWERTZ (German)</string>
+    <string name="kb_one_layout">Keep at least one layout</string>
+    <string name="kb_keys_title">Look and vibration</string>
+    <string name="kb_words_title">Suggestions and correction</string>
+    <string name="find_hint">Search the settings</string>
+    <string name="find_clear">Clear the search</string>
+    <string name="find_none">No setting matches “%1$s”.</string>
+    <!-- Other words people may search for; never shown. -->
+    <string name="find_layouts">language switch change swipe space bar letters keyboard French English</string>
+    <string name="find_size">height big small large</string>
+    <string name="find_suggestions">prediction next words</string>
+    <string name="find_correct">autocorrect spelling typo</string>
+    <string name="find_keys">Microsoft Azure Mistral Voxtral Gemini Google account service</string>
+    <string name="find_sync">synchronization Google Drive PC Windows cloud passphrase</string>
+    <string name="find_offline">internet connection network download language plane</string>
+    <string name="find_sounds">beep audio noise</string>
+    <string name="find_about">version update license</string>
 </resources>

@@ -527,6 +527,48 @@ impl Engine {
 
 /// Whether the whole dictation is a spoken instruction that rewrites text
 /// already written ("plus court", "en liste à puces", "traduis en anglais").
+/// What the keyboard proposes for the text before the cursor.
+#[derive(uniffi::Record)]
+pub struct WordSuggestions {
+    /// The word being typed (empty: the next word is proposed).
+    pub typed: String,
+    /// The best first; never the typed word itself.
+    pub words: Vec<String>,
+    /// What the next space writes instead of a sure typo.
+    pub correction: Option<String>,
+}
+
+/// The suggestions of the keyboard, computed on the phone.
+#[derive(uniffi::Object)]
+pub struct WordEngine(std::sync::RwLock<suggest::Suggester>);
+
+#[uniffi::export]
+impl WordEngine {
+    /// `dictionaries`: the contents of the .dict files; `rows`: the rows of letters.
+    #[uniffi::constructor]
+    pub fn new(dictionaries: Vec<Vec<u8>>, rows: Vec<String>) -> Arc<Self> {
+        Arc::new(Self(std::sync::RwLock::new(suggest::Suggester::new(&dictionaries, &rows))))
+    }
+
+    pub fn set_rows(&self, rows: Vec<String>) {
+        self.0.write().unwrap().set_rows(&rows);
+    }
+
+    /// The user's own words: their dictionary, and those learnt while typing.
+    pub fn set_personal(&self, words: Vec<String>) {
+        self.0.write().unwrap().set_personal(&words);
+    }
+
+    pub fn suggest(&self, before: String) -> WordSuggestions {
+        let s = self.0.read().unwrap().suggest(&before);
+        WordSuggestions { typed: s.typed, words: s.words, correction: s.correction }
+    }
+
+    pub fn knows(&self, word: String) -> bool {
+        self.0.read().unwrap().knows(&word)
+    }
+}
+
 /// A language for offline dictation (Settings).
 #[derive(uniffi::Record)]
 pub struct OfflineLanguage {

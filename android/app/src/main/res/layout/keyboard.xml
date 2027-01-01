@@ -1,104 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The bar (dictation) above the keys; KeysView, EmojiPanel, KeyOverlay and VoicePanel are added by the service. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/kb_bg"
-    android:orientation="vertical"
-    android:paddingHorizontal="4dp"
-    android:paddingTop="4dp"
-    android:paddingBottom="6dp">
+    android:paddingHorizontal="3dp"
+    android:paddingBottom="4dp">
 
     <LinearLayout
+        android:id="@+id/column"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/lang"
-            android:layout_width="64dp"
-            android:layout_height="32dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/key_bg"
-            android:gravity="center"
-            android:textColor="@color/key_text"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+        <!-- The names offered for the dictionary: above the bar, so the keys stay free. -->
+        <FrameLayout android:id="@+id/offer_area" android:layout_width="match_parent" android:layout_height="wrap_content" />
 
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="2"
-            android:paddingHorizontal="8dp"
-            android:textColor="@color/muted"
-            android:textSize="13sp" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="3dp">
 
-        <TextView
-            android:id="@+id/cancel"
-            android:layout_width="64dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/key_bg"
-            android:contentDescription="@string/key_cancel"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="@color/key_text"
-            android:textSize="16sp"
-            android:visibility="gone" />
+            <ImageView
+                android:id="@+id/key_switch"
+                android:layout_width="42dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bar_button"
+                android:contentDescription="@string/key_switch"
+                android:scaleType="center"
+                android:src="@drawable/ic_key_keyboard" />
 
-        <TextView
-            android:id="@+id/correct"
-            android:layout_width="64dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/key_bg"
-            android:contentDescription="@string/key_correct"
-            android:gravity="center"
-            android:text="Aa✓"
-            android:textColor="@color/key_text"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/lang"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bar_button"
+                android:gravity="center"
+                android:minWidth="42dp"
+                android:paddingHorizontal="8dp"
+                android:textColor="@color/key_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- Three words while typing; the microphone then shrinks beside them. -->
+            <LinearLayout
+                android:id="@+id/words"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+                <TextView android:id="@+id/word_left" style="@style/Word" />
+                <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
+                <TextView android:id="@+id/word_middle" style="@style/Word" />
+                <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
+                <TextView android:id="@+id/word_right" style="@style/Word" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/mic"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/mic_pill"
+                android:clipToOutline="true"
+                android:contentDescription="@string/hint_idle">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
+
+                    <ImageView
+                        android:id="@+id/mic_icon"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_marginEnd="6dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_mic" />
+
+                    <TextView
+                        android:id="@+id/status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:lineSpacingMultiplier="0.9"
+                        android:maxLines="2"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/correct"
+                android:layout_width="52dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bar_button"
+                android:contentDescription="@string/key_correct"
+                android:gravity="center"
+                android:text="Aa✓"
+                android:textColor="@color/key_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/mic_area"
-        android:layout_width="match_parent"
-        android:layout_height="132dp">
-
-        <View
-            android:id="@+id/level"
-            android:layout_width="112dp"
-            android:layout_height="112dp"
-            android:layout_gravity="center"
-            android:background="@drawable/level_ring"
-            android:visibility="invisible" />
-
-        <ImageView
-            android:id="@+id/mic"
-            android:layout_width="88dp"
-            android:layout_height="88dp"
-            android:layout_gravity="center"
-            android:background="@drawable/mic_bg"
-            android:contentDescription="@string/hint_idle"
-            android:padding="22dp"
-            android:src="@drawable/ic_mic" />
-    </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:orientation="horizontal">
-
-        <TextView android:id="@+id/key_switch" style="@style/Key" android:text="⌨" android:contentDescription="@string/key_switch" />
-        <TextView android:id="@+id/key_comma" style="@style/Key" android:text="," />
-        <TextView android:id="@+id/key_period" style="@style/Key" android:text="." />
-        <TextView android:id="@+id/key_space" style="@style/Key" android:layout_weight="3" android:text="@string/key_space" android:textSize="14sp" android:textColor="@color/muted" />
-        <TextView android:id="@+id/key_question" style="@style/Key" android:text="\?" />
-        <TextView android:id="@+id/key_backspace" style="@style/Key" android:text="⌫" android:contentDescription="@string/key_backspace" />
-        <TextView android:id="@+id/key_enter" style="@style/Key" android:layout_weight="1.3" android:text="↵" android:contentDescription="@string/key_enter" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

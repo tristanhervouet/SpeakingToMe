@@ -51,7 +51,8 @@ private val appScope = MainScope()
 
 /**
  * The app, laid out like the Windows one: Home (state, statistics, a field
- * to try, the history), Dictionary, and Settings (setup, keys, dictation).
+ * to try, the history), Keyboard, Dictionary, and Settings (setup, keys,
+ * dictation), with a search over all the settings.
  */
 class SettingsActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -91,6 +92,7 @@ class SettingsActivity : Activity() {
         setUpHome()
         setUpSettings()
         setUpSync()
+        setUpSearch()
         dictionaryShown = prefs.dictionary
         findViewById<EditText>(R.id.dictionary).setText(dictionaryShown)
         findViewById<EditText>(R.id.instructions).setText(prefs.instructions)
@@ -141,6 +143,7 @@ class SettingsActivity : Activity() {
     private val pages by lazy {
         listOf(
             R.id.nav_home to R.id.page_home,
+            R.id.nav_keyboard to R.id.page_keyboard,
             R.id.nav_dictionary to R.id.page_dictionary,
             R.id.nav_settings to R.id.page_settings,
         )
@@ -158,7 +161,7 @@ class SettingsActivity : Activity() {
         }
         if (nav == R.id.nav_home && ::prefs.isInitialized && ::mistral.isInitialized) refreshHome()
         if (nav == R.id.nav_dictionary && ::prefs.isInitialized) showCommands()
-        currentFocus?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+        hideKeyboard()
     }
 
     /** The spoken commands, as on the Windows dictionary page; their switch is in the settings. */
@@ -189,19 +192,21 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshHome() {
-        val ready = hasMic() && BubbleService.isEnabled(this)
+        val bubble = BubbleService.isEnabled(this)
+        val ready = hasMic() && (bubble || imeEnabled())
         val keys = prefs.keys
         val hasKey = keys.mistral.isNotEmpty() || keys.gemini.isNotEmpty() || keys.azure.isNotEmpty()
         val (title, body) = when {
             !ready -> R.string.setup_title to R.string.setup_text
             !hasKey -> R.string.nokey_title to R.string.nokey_text
-            else -> R.string.ready_title to R.string.ready_bubble
+            bubble -> R.string.ready_title to R.string.ready_bubble
+            else -> R.string.ready_title to R.string.ready_keyboard
         }
         findViewById<TextView>(R.id.ready_title).setText(title)
         findViewById<TextView>(R.id.ready_text).setText(body)
         findViewById<TextView>(R.id.ready_hint).apply {
             setText(R.string.ready_hint)
-            visibility = if (ready && hasKey) View.VISIBLE else View.GONE
+            visibility = if (ready && hasKey && bubble) View.VISIBLE else View.GONE
         }
 
         runCatching { history.stats() }.getOrNull()?.let { stats ->
@@ -682,6 +687,16 @@ class SettingsActivity : Activity() {
         check(R.id.insert_effect, prefs.insertEffect) { prefs.insertEffect = it }
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
         check(R.id.learn_words, prefs.learnWords) { prefs.learnWords = it }
+        setUpLayouts()
+        spinner(R.id.kb_size, R.array.kb_sizes, Prefs.KEY_SIZES, prefs.keySize) { prefs.keySize = it }
+        check(R.id.kb_number_row, prefs.numberRow) { prefs.numberRow = it }
+        check(R.id.kb_vibration, prefs.keyVibration) { prefs.keyVibration = it }
+        check(R.id.kb_suggestions, prefs.suggestions) { prefs.suggestions = it }
+        check(R.id.kb_correct, prefs.autoCorrect) { prefs.autoCorrect = it }
+        findViewById<View>(R.id.kb_forget).setOnClickListener {
+            prefs.typedWords = "{}"
+            Toast.makeText(this, R.string.kb_forgotten, Toast.LENGTH_SHORT).show()
+        }
         check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
         check(R.id.lang_badge, prefs.showLanguageBadge) { prefs.showLanguageBadge = it }
         check(R.id.history_on, prefs.historyOn) {
@@ -701,6 +716,110 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /** The arrangements kept: one at least. */
+    private fun setUpLayouts() {
+        val boxes = mapOf("azerty" to R.id.kb_azerty, "qwerty" to R.id.kb_qwerty, "qwertz" to R.id.kb_qwertz)
+        for ((name, id) in boxes) check(id, name in prefs.keyLayouts) { on ->
+            val kept = prefs.keyLayouts.filter { it != name } + listOfNotNull(name.takeIf { on })
+            if (kept.isEmpty()) {
+                findViewById<CheckBox>(id).isChecked = true
+                Toast.makeText(this, R.string.kb_one_layout, Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.keyLayouts = kept
+            }
+        }
+    }
+
+    // --- Search -------------------------------------------------------------------
+
+    private fun setUpSearch() {
+        val field = findViewById<EditText>(R.id.find)
+        field.doAfterTextChanged { showFound(it.toString()) }
+        field.setOnEditorActionListener { _, _, _ -> hideKeyboard(); true }
+        findViewById<View>(R.id.find_clear).setOnClickListener { field.setText("") }
+    }
+
+    /** The settings found, on whatever page they are, in place of the cards. */
+    private fun showFound(query: String) {
+        val searching = query.isNotBlank()
+        findViewById<View>(R.id.find_clear).visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.find_page).visibility = if (searching) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.settings_scroll).visibility = if (searching) View.GONE else View.VISIBLE
+        val list = findViewById<LinearLayout>(R.id.find_list)
+        list.removeAllViews()
+        if (!searching) return
+        // Read each time: what the cards show depends on the keys, the permissions and the languages.
+        val entries = listOf(R.id.nav_settings to R.id.settings_scroll, R.id.nav_keyboard to R.id.page_keyboard, R.id.nav_dictionary to R.id.page_dictionary)
+            .flatMap { (nav, scroll) ->
+                SettingsSearch.read(findViewById<android.widget.ScrollView>(scroll).getChildAt(0) as android.view.ViewGroup)
+                    .map { e -> SettingsSearch.Entry(e.title, e.section, Triple(nav, scroll, e.target)).apply { around.append(e.around) } }
+            }
+        val found = SettingsSearch.find(entries, query).take(20)
+        if (found.isEmpty()) {
+            list.addView(TextView(this, null, 0, R.style.Body).apply {
+                text = getString(R.string.find_none, query.trim())
+                setTextColor(getColor(R.color.muted))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            })
+        }
+        for (e in found) {
+            val (nav, scroll, target) = e.target
+            val page = findViewById<TextView>(nav).text.toString()
+            val path = listOf(page, e.section).filter { it != e.title }.distinct().joinToString(" › ")
+            list.addView(TextView(this, null, 0, R.style.Body).apply {
+                text = android.text.SpannableStringBuilder(e.title).apply {
+                    setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, 0)
+                    if (path.isNotEmpty()) {
+                        val start = length
+                        append("\n").append(path)
+                        setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.muted)), start, length, 0)
+                        setSpan(android.text.style.RelativeSizeSpan(0.88f), start, length, 0)
+                    }
+                }
+                setBackgroundResource(R.drawable.btn_ghost)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener { goTo(nav, scroll, target) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    /** Opens the page of a setting, brings it into view and lights it up for a moment. */
+    private fun goTo(nav: Int, scroll: Int, target: View) {
+        hideKeyboard()
+        findViewById<EditText>(R.id.find).setText("")
+        show(nav)
+        val page = findViewById<android.widget.ScrollView>(scroll)
+        // Once the keyboard has left and the page has its size.
+        page.postDelayed({
+            if (isDestroyed || !target.isAttachedToWindow) return@postDelayed
+            val r = android.graphics.Rect(0, 0, target.width, target.height)
+            page.offsetDescendantRectToMyCoords(target, r)
+            page.smoothScrollTo(0, (r.top - page.height / 4).coerceAtLeast(0))
+            val light = android.graphics.drawable.GradientDrawable().apply {
+                setColor(getColor(R.color.accent))
+                cornerRadius = dp(8).toFloat()
+                setBounds(-dp(6), -dp(4), target.width + dp(6), target.height + dp(4))
+            }
+            light.alpha = 0
+            target.overlay.add(light)
+            android.animation.ValueAnimator.ofInt(0, 70, 70, 0).apply {
+                duration = 1_600
+                addUpdateListener { light.alpha = it.animatedValue as Int; target.invalidate() }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) = target.overlay.remove(light)
+                })
+                start()
+            }
+        }, 250)
+    }
+
+    private fun hideKeyboard() {
+        val root = findViewById<View>(R.id.root)
+        // The focus would else go to the next field, which would call the keyboard back.
+        root.requestFocus()
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+    }
+
     private fun refreshSetup() {
         val mic = hasMic()
         findViewById<TextView>(R.id.mic_state).apply {
@@ -714,13 +833,16 @@ class SettingsActivity : Activity() {
             visibility = if (bubble) View.VISIBLE else View.GONE
         }
         findViewById<View>(R.id.bubble_setup).visibility = if (bubble) View.GONE else View.VISIBLE
-        val ime = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
+        val ime = imeEnabled()
         findViewById<TextView>(R.id.ime_state).apply {
             text = "✓ " + getString(R.string.ime_ok)
             visibility = if (ime) View.VISIBLE else View.GONE
         }
         findViewById<View>(R.id.ime_enable).visibility = if (ime) View.GONE else View.VISIBLE
     }
+
+    private fun imeEnabled() =
+        getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName }
 
     private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 

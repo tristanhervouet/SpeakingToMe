@@ -147,6 +147,53 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("insert_effect", true)
         set(v) = sp.edit().putBoolean("insert_effect", v).apply()
 
+    /** The arrangements kept (azerty, qwerty, qwertz), changed by a swipe on the space bar; first, that of the phone's language. */
+    var keyLayouts: List<String>
+        get() {
+            val kept = sp.getString("key_layouts", null)?.split(',').orEmpty()
+            return Layouts.NAMES.filter { it in kept }.ifEmpty {
+                // Chosen in version 0.11, before there could be several.
+                val one = sp.getString("key_layout", null)?.takeIf { it in Layouts.NAMES }
+                listOf(one ?: Layouts.forLanguage(android.content.res.Resources.getSystem().configuration.locales[0].language))
+            }
+        }
+        set(v) = sp.edit().putString("key_layouts", v.joinToString(",")).apply()
+
+    /** The arrangement in use, always one of those kept. */
+    var keyLayout: String
+        get() = sp.getString("key_layout", null).let { l -> keyLayouts.let { if (l in it) l!! else it.first() } }
+        set(v) = sp.edit().putString("key_layout", v).apply()
+
+    var numberRow: Boolean
+        get() = sp.getBoolean("number_row", true)
+        set(v) = sp.edit().putBoolean("number_row", v).apply()
+
+    var keyVibration: Boolean
+        get() = sp.getBoolean("key_vibration", true)
+        set(v) = sp.edit().putBoolean("key_vibration", v).apply()
+
+    /** small, normal or large. */
+    var keySize: String
+        get() = sp.getString("key_size", "normal")!!
+        set(v) = sp.edit().putString("key_size", v).apply()
+
+    var suggestions: Boolean
+        get() = sp.getBoolean("suggestions", true)
+        set(v) = sp.edit().putBoolean("suggestions", v).apply()
+
+    var autoCorrect: Boolean
+        get() = sp.getBoolean("auto_correct", true)
+        set(v) = sp.edit().putBoolean("auto_correct", v).apply()
+
+    /** Unknown words typed, and how many times: on this phone only, never synced. */
+    var typedWords: String
+        get() = sp.getString("typed_words", "{}")!!
+        set(v) = sp.edit().putString("typed_words", v).apply()
+
+    var recentEmojis: List<String>
+        get() = sp.getString("recent_emojis", "")!!.split(' ').filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("recent_emojis", v.joinToString(" ")).apply()
+
     var autoReturn: Boolean
         get() = sp.getBoolean("auto_return", false)
         set(v) = sp.edit().putBoolean("auto_return", v).apply()
@@ -272,6 +319,7 @@ class Prefs(context: Context) {
         val STYLES = listOf("formal", "casual", "very-casual")
         val LEVELS = listOf("raw", "clean", "rewrite")
         val LANGUAGES = listOf("auto", "fr", "en", "es", "de", "it", "pt", "nl", "pl", "ja", "zh", "ar")
+        val KEY_SIZES = listOf("small", "normal", "large")
         val CATEGORIES = listOf("email", "messaging", "ai", "document", "other")
     }
 }

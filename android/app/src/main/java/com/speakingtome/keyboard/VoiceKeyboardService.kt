@@ -22,8 +22,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ImageView
+import android.content.res.Configuration
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.Engine
 import com.speakingtome.core.spaced
@@ -39,12 +42,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * The voice keyboard: hold the microphone to talk, or tap it for hands-free
- * dictation and tap again to finish. The text goes straight into the field
- * with `commitText`, so no clipboard is involved.
+ * The keyboard: the microphone above ordinary keys. Hold it to talk, or tap
+ * it for hands-free dictation and tap again to finish. The text goes straight
+ * into the field with `commitText`: no clipboard, no accessibility service.
+ * What is typed is never stored, logged or sent.
  */
-class VoiceKeyboardService : InputMethodService() {
+class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     private enum class Phase { IDLE, RECORDING, PROCESSING }
+    private enum class Panel { LETTERS, SYMBOLS, MORE_SYMBOLS, NUMBERS, EMOJI }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine by lazy { Engine() }
@@ -64,21 +69,48 @@ class VoiceKeyboardService : InputMethodService() {
     private var root: View? = null
     private lateinit var status: TextView
     private lateinit var lang: TextView
-    private lateinit var cancel: TextView
     private lateinit var correctKey: TextView
-    private lateinit var mic: ImageView
-    private lateinit var level: View
-    private lateinit var enter: TextView
-    private lateinit var micArea: FrameLayout
+    private lateinit var mic: View
+    private lateinit var voice: VoicePanel
+    private lateinit var keys: KeysView
+    private lateinit var emojis: EmojiPanel
+    private lateinit var offerArea: FrameLayout
+    private var panel = Panel.LETTERS
+    private var kind = FieldKind.TEXT
+    /** A symbol was typed: the next space goes back to the letters. */
+    private var symbolTyped = false
+    private var lastSpaceAt = 0L
+    private var lastShiftAt = 0L
+
+    private lateinit var words: Words
+    private lateinit var strip: LinearLayout
+    private lateinit var slots: List<TextView>
+    /** What stands beside the microphone while it is large. */
+    private lateinit var wide: List<View>
+    /** Whether words are proposed in this field, whether typos are fixed, and whether new words are kept. */
+    private var proposing = false
+    private var correcting = false
+    private var learning = false
+    /** Three words beside a small microphone, instead of the large one. */
+    private var compact = false
+    private var widen: Job? = null
+    /** The last typo fixed: a backspace right after puts back what was typed. */
+    private var fixed: Fix? = null
+    /** A space written after a chosen word: a comma takes its place. */
+    private var autoSpace = false
     /** The names fixed by hand, offered for the dictionary. */
     private var offer: WordsOffer? = null
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        words = Words(prefs, scope)
     }
 
+    private class Fix(val typed: String, val written: String, val after: String)
+
     override fun onDestroy() {
+        words.close()
         recorder.cancel()
         scope.cancel()
         engine.close()
@@ -91,46 +123,84 @@ class VoiceKeyboardService : InputMethodService() {
         val v = layoutInflater.inflate(R.layout.keyboard, null)
         status = v.findViewById(R.id.status)
         lang = v.findViewById(R.id.lang)
-        cancel = v.findViewById(R.id.cancel)
         correctKey = v.findViewById(R.id.correct)
         correctKey.setOnClickListener { haptic(it); correct() }
         mic = v.findViewById(R.id.mic)
-        level = v.findViewById(R.id.level)
-        enter = v.findViewById(R.id.key_enter)
-        micArea = v.findViewById(R.id.mic_area)
-
+        offerArea = v.findViewById(R.id.offer_area)
+        strip = v.findViewById(R.id.words)
+        slots = listOf(R.id.word_left, R.id.word_middle, R.id.word_right).map { v.findViewById(it) }
+        slots.forEach { slot -> slot.setOnClickListener { haptic(it); pick(slot.text.toString()) } }
+        wide = listOf(v.findViewById<View>(R.id.key_switch), lang, status)
+        compact = false
         mic.setOnTouchListener { view, e -> onMicTouch(view, e); true }
-        cancel.setOnClickListener { cancelDictation(getString(R.string.cancelled)) }
-        lang.setOnClickListener { cycleLanguage() }
-        status.setOnClickListener {
-            if (!hasMicPermission()) openSettings()
-        }
-
-        v.findViewById<View>(R.id.key_switch).apply {
+        lang.setOnClickListener { haptic(it); cycleLanguage() }
+        v.findViewById<android.widget.ImageView>(R.id.key_switch).apply {
+            setColorFilter(getColor(R.color.key_text))
             setOnClickListener { haptic(it); switchBack() }
             setOnLongClickListener { imm().showInputMethodPicker(); true }
         }
-        v.findViewById<View>(R.id.key_comma).setOnClickListener { haptic(it); type(",") }
-        v.findViewById<View>(R.id.key_period).setOnClickListener { haptic(it); type(".") }
-        v.findViewById<View>(R.id.key_question).setOnClickListener { haptic(it); type("?") }
-        v.findViewById<View>(R.id.key_space).setOnClickListener { haptic(it); type(" ") }
-        v.findViewById<View>(R.id.key_backspace).setOnTouchListener { view, e -> onBackspaceTouch(view, e); true }
-        enter.setOnClickListener { haptic(it); pressEnter() }
+
+        val overlay = KeyOverlay(this)
+        keys = KeysView(this, overlay).also { it.listener = this }
+        emojis = EmojiPanel(this, prefs, { haptic(keys); type(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
+        v.findViewById<LinearLayout>(R.id.column).apply {
+            val wide = LinearLayout.LayoutParams.MATCH_PARENT
+            addView(keys, LinearLayout.LayoutParams(wide, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(emojis, LinearLayout.LayoutParams(wide, 0))
+        }
+        voice = VoicePanel(this, { recorder.level }, { haptic(voice); finish() }, { haptic(voice); cancelDictation(getString(R.string.cancelled)) })
+        for (over in listOf(overlay, voice)) {
+            (v as FrameLayout).addView(over, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
 
         // The keyboard is drawn to the bottom edge: keep its keys above the navigation bar.
-        val bottom = v.paddingBottom
-        v.setOnApplyWindowInsetsListener { view, insets ->
-            val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
-            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottom + nav)
+        ViewCompat.setOnApplyWindowInsetsListener(v) { _, insets ->
+            fitNavigationBar(insets)
             insets
         }
 
         root = v
+        window.window?.let {
+            @Suppress("DEPRECATION")
+            it.navigationBarColor = getColor(R.color.kb_bg)
+            if (android.os.Build.VERSION.SDK_INT >= 29) it.isNavigationBarContrastEnforced = false
+            androidx.core.view.WindowCompat.getInsetsController(it, v).isAppearanceLightNavigationBars = resources.getBoolean(R.bool.light_bars)
+        }
+        show(Panel.LETTERS)
         showIdle()
         return v
     }
 
-    /** Shown even with a physical keyboard: it has nothing to type, only the microphone. */
+    /**
+     * The bar's height even while Android calls it hidden: a keyboard rebuilt
+     * by a rotation or the dark theme is told zero and not always corrected,
+     * so the window manager is asked too.
+     */
+    private fun fitNavigationBar(insets: WindowInsetsCompat?) {
+        val v = root ?: return
+        val told = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val screen = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars()).bottom
+        } else {
+            0
+        }
+        val nav = maxOf(told, screen)
+        val bottom = nav + (4 * resources.displayMetrics.density).toInt()
+        if (v.paddingBottom != bottom) v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bottom)
+        // Told in the middle of a layout, the new height would be ignored and the last row cut.
+        v.post { v.requestLayout() }
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        root?.let { v -> v.post { fitNavigationBar(ViewCompat.getRootWindowInsets(v)) } }
+    }
+
+    /** Never the full-screen editor of landscape: the field stays visible. */
+    override fun onEvaluateFullscreenMode() = false
+
+    /** Shown even with a physical keyboard: the microphone is still wanted. */
     override fun onEvaluateInputViewShown(): Boolean {
         super.onEvaluateInputViewShown()
         return true
@@ -138,18 +208,32 @@ class VoiceKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        enter.text = when (enterAction(info)) {
-            EditorInfo.IME_ACTION_SEND -> "➤"
-            EditorInfo.IME_ACTION_SEARCH -> "⌕"
-            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> "→"
-            EditorInfo.IME_ACTION_DONE -> "✓"
-            else -> "↵"
+        keys.enterIcon = when (enterAction(info)) {
+            EditorInfo.IME_ACTION_SEND -> R.drawable.ic_key_send
+            EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_key_search
+            EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_NEXT -> R.drawable.ic_key_next
+            EditorInfo.IME_ACTION_DONE -> R.drawable.ic_key_done
+            else -> R.drawable.ic_key_enter
         }
+        keys.vibrate = prefs.keyVibration
+        // Normal: as tall as Gboard, with or without the row of digits.
+        val size = when (prefs.keySize) { "small" -> 204; "large" -> 256; else -> 228 }
+        keys.heightDp = if (landscape()) minOf(size - 60, 172) else size
+        kind = kindOf(info)
+        if (!restarting) {
+            keys.shift = Shift.OFF
+            symbolTyped = false
+            show(if (kind == FieldKind.NUMBER || kind == FieldKind.PHONE) Panel.NUMBERS else Panel.LETTERS)
+        } else {
+            show(panel)
+        }
+        updateShift()
+        setUpWords(info)
         lang.text = languageLabel(prefs.language)
         if (phase == Phase.IDLE) showIdle()
         // Opened from another keyboard's microphone key: listen at once.
-        val voice = imm().currentInputMethodSubtype?.mode == "voice"
-        if (voice && !restarting && phase == Phase.IDLE) {
+        val byVoice = imm().currentInputMethodSubtype?.mode == "voice"
+        if (byVoice && !restarting && phase == Phase.IDLE) {
             openedForVoice = true
             handsFree = true
             start()
@@ -158,6 +242,7 @@ class VoiceKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         offer?.dismiss()
+        if (root != null) keys.release()
         if (phase == Phase.RECORDING) cancelDictation(null)
         super.onFinishInputView(finishingInput)
     }
@@ -186,7 +271,7 @@ class VoiceKeyboardService : InputMethodService() {
                     else -> {
                         // A short tap: hands-free, until the next tap.
                         handsFree = true
-                        status.text = getString(R.string.listening_free)
+                        voice.mode = VoicePanel.Mode.HANDS_FREE
                     }
                 }
             }
@@ -198,6 +283,7 @@ class VoiceKeyboardService : InputMethodService() {
         offer?.dismiss() // A new dictation: the names offered are not added.
         if (!hasMicPermission()) {
             showError(getString(R.string.need_mic))
+            openSettings() // A keyboard cannot ask for a permission itself.
             return
         }
         requestFocus()
@@ -207,25 +293,20 @@ class VoiceKeyboardService : InputMethodService() {
             return
         }
         phase = Phase.RECORDING
+        setCompact(false)
         if (prefs.dictationSounds) sounds.start()
-        mic.isActivated = true
-        cancel.visibility = View.VISIBLE
-        correctKey.visibility = View.GONE
-        level.visibility = View.VISIBLE
-        status.setTextColor(getColor(R.color.muted))
-        status.text = getString(if (handsFree) R.string.listening_free else R.string.listening)
+        mic.isSelected = false
+        voice.open(if (handsFree) VoicePanel.Mode.HANDS_FREE else VoicePanel.Mode.HOLD, languageLabel(prefs.language))
         val keys = prefs.keys
         scope.launch { runCatching { engine.warm(keys) } }
         val started = SystemClock.uptimeMillis()
         meter = scope.launch {
             while (isActive && phase == Phase.RECORDING) {
-                val s = 1f + recorder.level.coerceIn(0f, 1f) * 0.5f
-                level.animate().scaleX(s).scaleY(s).setDuration(60).start()
                 if (SystemClock.uptimeMillis() - started > MAX_RECORDING_MS) {
                     finish()
                     break
                 }
-                delay(50)
+                delay(200)
             }
         }
     }
@@ -238,9 +319,7 @@ class VoiceKeyboardService : InputMethodService() {
         if (prefs.dictationSounds) sounds.end()
         meter?.cancel()
         phase = Phase.PROCESSING
-        mic.isActivated = false
-        level.visibility = View.INVISIBLE
-        status.text = getString(R.string.processing)
+        voice.mode = VoicePanel.Mode.WRITING
 
         val info = currentInputEditorInfo
         val pkg = info?.packageName.orEmpty()
@@ -367,8 +446,9 @@ class VoiceKeyboardService : InputMethodService() {
         val fieldId = info.fieldId
         val config = prefs.config(pkg)
         phase = Phase.PROCESSING
+        setCompact(false)
         correctKey.visibility = View.INVISIBLE
-        status.setTextColor(getColor(R.color.muted))
+        mic.isSelected = false
         status.text = getString(R.string.correcting)
         job = scope.launch {
             try {
@@ -445,7 +525,7 @@ class VoiceKeyboardService : InputMethodService() {
         offer?.dismiss()
         var shown: WordsOffer? = null
         shown = WordsOffer(this, words) { add ->
-            micArea.removeView(shown)
+            offerArea.removeView(shown)
             if (offer === shown) offer = null
             if (add) {
                 addWords(prefs, words)
@@ -454,7 +534,7 @@ class VoiceKeyboardService : InputMethodService() {
         }
         offer = shown
         val m = (8 * resources.displayMetrics.density).toInt()
-        micArea.addView(shown, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, m / 2, m, 0) })
+        offerArea.addView(shown, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, m / 2, m, 0) })
     }
 
     /** Puts the corrected text in place of the old one, if the field still holds it. */
@@ -482,23 +562,355 @@ class VoiceKeyboardService : InputMethodService() {
 
     // --- Keys ---------------------------------------------------------------
 
+    private var messageShown = false
+
     private fun type(text: String) {
         currentInputConnection?.commitText(text, 1)
+        // A message left by the last dictation: read by now.
+        if (messageShown && phase == Phase.IDLE) showIdle()
+    }
+
+    override fun onText(text: String) {
+        val space = autoSpace
+        autoSpace = false
+        if (text in ENDS && endWord(text, space)) {
+            // Written with the word it ends.
+        } else {
+            fixed = null
+            type(text)
+        }
+        lastSpaceAt = 0L
+        if (panel == Panel.SYMBOLS || panel == Panel.MORE_SYMBOLS) symbolTyped = !text.last().isDigit()
+        updateShift()
+        typing()
+    }
+
+    override fun onKey(code: KeyCode) {
+        when (code) {
+            KeyCode.SPACE -> space()
+            KeyCode.ENTER -> pressEnter()
+            KeyCode.SHIFT -> {
+                val now = SystemClock.uptimeMillis()
+                keys.shift = when {
+                    keys.shift == Shift.LOCKED -> Shift.OFF
+                    now - lastShiftAt < DOUBLE_TAP_MS -> Shift.LOCKED
+                    keys.shift == Shift.ON -> Shift.OFF
+                    else -> Shift.ON
+                }
+                lastShiftAt = now
+            }
+            KeyCode.SYMBOLS -> show(Panel.SYMBOLS)
+            KeyCode.MORE_SYMBOLS -> show(Panel.MORE_SYMBOLS)
+            KeyCode.LETTERS -> show(Panel.LETTERS)
+            KeyCode.EMOJI -> show(Panel.EMOJI)
+            else -> {}
+        }
+    }
+
+    override fun onShiftReleased() {
+        keys.shift = Shift.OFF
+        updateShift()
+    }
+
+    private fun space() {
+        val now = SystemClock.uptimeMillis()
+        val ic = currentInputConnection
+        if (autoSpace) {
+            // The chosen word already brought its space.
+            autoSpace = false
+            return
+        }
+        if (endWord(" ", false)) {
+            lastSpaceAt = now
+            updateShift()
+            typing()
+            return
+        }
+        fixed = null
+        val period = kind == FieldKind.TEXT && now - lastSpaceAt < DOUBLE_SPACE_MS &&
+            Typing.periodForSpaces(ic?.getTextBeforeCursor(2, 0)?.toString().orEmpty())
+        if (period) {
+            ic?.beginBatchEdit()
+            ic?.deleteSurroundingText(1, 0)
+            type(". ")
+            ic?.endBatchEdit()
+            lastSpaceAt = 0L
+        } else {
+            type(" ")
+            lastSpaceAt = now
+        }
+        if (symbolTyped) {
+            symbolTyped = false
+            show(Panel.LETTERS)
+        }
+        updateShift()
+        typing()
+    }
+
+    /** Held down, it deletes letter by letter, then word by word. */
+    override fun onBackspace(count: Int) {
+        lastSpaceAt = 0L
+        autoSpace = false
+        val ic = currentInputConnection ?: return
+        val fix = fixed
+        fixed = null
+        if (count == 0 && fix != null) {
+            val written = fix.written + fix.after
+            if (ic.getTextBeforeCursor(written.length, 0)?.toString() == written) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(written.length, 0)
+                ic.commitText(fix.typed + fix.after, 1)
+                ic.endBatchEdit()
+                // The user insists: never fixed again.
+                if (learning) words.learn(fix.typed, sure = true)
+                return
+            }
+        }
+        val word = if (count >= KeysView.WORDS_AFTER && ic.getSelectedText(0).isNullOrEmpty()) {
+            Typing.wordLength(ic.getTextBeforeCursor(60, 0)?.toString().orEmpty())
+        } else {
+            0
+        }
+        if (word > 0) ic.deleteSurroundingText(word, 0) else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+    }
+
+    /** One character left or right; never past the ends, where the arrow would leave the field. */
+    override fun onCursor(step: Int) {
+        val ic = currentInputConnection ?: return
+        val more = if (step < 0) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
+        if (!more.isNullOrEmpty()) sendDownUpKeyEvents(if (step < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+    }
+
+    override fun onSpaceHeld() = imm().showInputMethodPicker()
+
+    /** The keys of one panel, in the arrangement chosen. */
+    private fun show(p: Panel) {
+        panel = p
+        if (p != Panel.EMOJI) {
+            keys.layout = when (p) {
+                Panel.SYMBOLS -> Layouts.symbols(kind)
+                Panel.MORE_SYMBOLS -> Layouts.moreSymbols(kind)
+                Panel.NUMBERS -> Layouts.numbers(kind == FieldKind.PHONE)
+                else -> Layouts.letters(arrangement(), numberRow(), kind)
+            }
+            // The name of the arrangement is on the space bar when there are several.
+            val kept = prefs.keyLayouts
+            val several = p == Panel.LETTERS && kept.size > 1
+            keys.spaceLabel = if (several) arrangement().uppercase() else getString(R.string.key_space)
+            keys.neighbours = if (several) Layouts.neighbour(kept, arrangement(), -1).uppercase() to Layouts.neighbour(kept, arrangement(), 1).uppercase() else null
+            keys.visibility = View.VISIBLE
+            emojis.visibility = View.GONE
+            updateShift()
+        } else {
+            // Exactly the height of the keys it replaces.
+            emojis.layoutParams = emojis.layoutParams.apply { height = keys.height }
+            emojis.visibility = View.VISIBLE
+            keys.visibility = View.GONE
+            emojis.open()
+        }
+    }
+
+    private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** Not in landscape, where it would hide the field: the digits are then long presses. */
+    private fun numberRow() = prefs.numberRow && !landscape()
+
+    private fun arrangement(): String = prefs.keyLayout
+
+    /** A swipe on the space bar: the keys change at once, and so do the letters considered neighbours. */
+    override fun onArrangement(step: Int) {
+        prefs.keyLayout = Layouts.neighbour(prefs.keyLayouts, arrangement(), step)
+        show(Panel.LETTERS)
+        if (proposing) words.prepare(arrangement())
+    }
+
+    private fun kindOf(info: EditorInfo): FieldKind {
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return when (info.inputType and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> FieldKind.NUMBER
+            InputType.TYPE_CLASS_PHONE -> FieldKind.PHONE
+            InputType.TYPE_CLASS_TEXT -> when (variation) {
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.EMAIL
+                InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.URL
+                else -> FieldKind.TEXT
+            }
+            else -> FieldKind.TEXT
+        }
+    }
+
+    /** A capital where the field wants one: at the start of a sentence, most often. */
+    private fun updateShift() {
+        if (root == null || panel != Panel.LETTERS || keys.shift == Shift.LOCKED || keys.shiftIsHeld()) return
+        val type = currentInputEditorInfo?.inputType ?: 0
+        val caps = type != InputType.TYPE_NULL && (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
+        keys.shift = if (caps) Shift.ON else Shift.OFF
+    }
+
+    override fun onUpdateSelection(oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int, composingStart: Int, composingEnd: Int) {
+        super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd)
+        if (oldStart != newStart || oldEnd != newEnd) {
+            updateShift()
+            if (compact) propose()
+        }
+    }
+
+    // --- Words proposed ---------------------------------------------------------
+
+    /** What this field allows: nothing in passwords, addresses and codes. */
+    private fun setUpWords(info: EditorInfo) {
+        val type = info.inputType
+        val spoken = android.content.res.Resources.getSystem().configuration.locales[0].language
+        val known = spoken in Words.LANGUAGES || arrangement() == "azerty" || prefs.language in Words.LANGUAGES
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        val text = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+        proposing = prefs.suggestions && known && text && kind == FieldKind.TEXT && variation !in PASSWORD_VARIATIONS &&
+            type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
+        // As Android's own keyboard: a search or a name on one line is not corrected unless it asks for it.
+        val asks = type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT != 0
+        val lines = type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        correcting = proposing && prefs.autoCorrect && (asks || (lines && variation != InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT))
+        learning = proposing && mayRead(info)
+        fixed = null
+        autoSpace = false
+        if (proposing) words.prepare(arrangement())
+    }
+
+    /** A key was just typed: the words take the place of the large microphone. */
+    private fun typing() {
+        if (!proposing || phase != Phase.IDLE || panel == Panel.EMOJI) return
+        if (!compact) {
+            slots.forEach { it.text = "" }
+            setCompact(true)
+        }
+        propose()
+    }
+
+    /** The text before the cursor, unless something is selected or a word goes on after it. */
+    private fun beforeWord(): String? {
+        val ic = currentInputConnection ?: return null
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return null
+        if (ic.getTextAfterCursor(1, 0)?.firstOrNull()?.isLetter() == true) return null
+        return ic.getTextBeforeCursor(150, 0)?.toString()
+    }
+
+    private fun propose() {
+        val before = beforeWord()
+        widen?.cancel()
+        if (before == null) return setCompact(false)
+        words.ask(before) { r ->
+            if (!compact) return@ask
+            // The best in the middle; when the next space fixes a typo, what was typed stays on the left.
+            val shown = if (correcting && r.correction != null) {
+                listOf(r.typed, r.correction, r.words.firstOrNull { it != r.correction })
+            } else {
+                listOf(r.words.getOrNull(1), r.words.getOrNull(0), r.words.getOrNull(2))
+            }
+            slots.forEachIndexed { i, slot ->
+                slot.text = shown[i].orEmpty()
+                slot.isClickable = shown[i] != null
+                val bold = i == 1 && correcting && r.correction != null
+                slot.typeface = android.graphics.Typeface.create(resources.getFont(R.font.jakarta), if (bold) 700 else 400, false)
+            }
+            // Between two words, the microphone comes back in full after a moment.
+            if (r.typed.isEmpty()) {
+                widen = scope.launch {
+                    delay(WIDEN_MS)
+                    setCompact(false)
+                }
+            }
+        }
+    }
+
+    /** Three words and a small microphone, or the large microphone with its neighbours. */
+    private fun setCompact(on: Boolean) {
+        if (!on) widen?.cancel()
+        if (compact == on) return
+        compact = on
+        strip.visibility = if (on) View.VISIBLE else View.GONE
+        wide.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+        if (phase == Phase.IDLE) correctKey.visibility = if (on) View.GONE else View.VISIBLE
+        mic.layoutParams = (mic.layoutParams as LinearLayout.LayoutParams).apply {
+            width = if (on) (56 * resources.displayMetrics.density).toInt() else 0
+            weight = if (on) 0f else 1f
+        }
+        root?.findViewById<View>(R.id.mic_icon)?.let {
+            it.layoutParams = (it.layoutParams as LinearLayout.LayoutParams).apply {
+                marginEnd = if (on) 0 else (6 * resources.displayMetrics.density).toInt()
+            }
+        }
+    }
+
+    /** A word touched in the bar replaces the one being typed. */
+    private fun pick(word: String) {
+        val before = beforeWord()
+        val typed = before?.let { words.now(it) }?.typed
+        if (word.isEmpty() || typed == null) return
+        val ic = currentInputConnection ?: return
+        fixed = null
+        if (word == typed && learning) words.learn(word, sure = true)
+        ic.beginBatchEdit()
+        if (typed.isNotEmpty()) ic.deleteSurroundingText(typed.length, 0)
+        ic.commitText("$word ", 1)
+        ic.endBatchEdit()
+        autoSpace = true
+        lastSpaceAt = 0L
+        updateShift()
+        typing()
+    }
+
+    /**
+     * A space or a punctuation mark ends the word: fixes it if it is surely a
+     * typo, and writes the mark. `false`: nothing was written.
+     */
+    private fun endWord(mark: String, afterChosen: Boolean): Boolean {
+        val ic = currentInputConnection ?: return false
+        // "Bonjour ," → "Bonjour,"; French keeps the space before ? ! : ;
+        if (afterChosen && (mark in ".,)…" || arrangement() != "azerty")) {
+            if (ic.getTextBeforeCursor(1, 0)?.toString() != " ") return false
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(mark, 1)
+            ic.endBatchEdit()
+            return true
+        }
+        if (!proposing) return false
+        val before = beforeWord() ?: return false
+        val r = words.now(before) ?: return false
+        if (r.typed.isEmpty()) return false
+        val right = r.correction.takeIf { correcting }
+        if (right == null) {
+            if (learning) words.learn(plainForm(before, r.typed), sure = false)
+            return false
+        }
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(r.typed.length, 0)
+        ic.commitText(right + mark, 1)
+        ic.endBatchEdit()
+        fixed = Fix(r.typed, right, mark)
+        return true
+    }
+
+    /** Without the capital that only comes from the start of the sentence. */
+    private fun plainForm(before: String, word: String): String {
+        val left = before.dropLast(word.length).trimEnd(' ')
+        return if (left.isEmpty() || left.last() in ".!?…\n") word.replaceFirstChar { it.lowercase() } else word
     }
 
     private var repeat: Job? = null
 
+    /** The backspace of the emoji panel. */
     private fun onBackspaceTouch(view: View, e: MotionEvent) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 view.isPressed = true
                 haptic(view)
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                onBackspace(0)
                 repeat = scope.launch {
                     delay(400)
+                    var n = 0
                     while (isActive) {
-                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-                        delay(60)
+                        onBackspace(++n)
+                        delay(if (n >= KeysView.WORDS_AFTER) 160 else 50)
                     }
                 }
             }
@@ -539,18 +951,20 @@ class VoiceKeyboardService : InputMethodService() {
     private fun showIdle() {
         phase = Phase.IDLE
         if (root == null) return
-        mic.isActivated = false
-        cancel.visibility = View.GONE
+        setCompact(false)
+        voice.close()
         correctKey.visibility = View.VISIBLE
-        level.visibility = View.INVISIBLE
-        status.setTextColor(getColor(R.color.muted))
-        status.text = getString(if (hasMicPermission()) R.string.hint_idle else R.string.need_mic)
+        mic.isSelected = false
+        status.text = getString(if (hasMicPermission()) R.string.dictate else R.string.need_mic)
+        messageShown = false
     }
 
     private fun showError(message: String) {
         showIdle()
-        status.setTextColor(getColor(R.color.error))
+        if (root == null) return
+        mic.isSelected = true
         status.text = message
+        messageShown = true
     }
 
     // --- System ---------------------------------------------------------------
@@ -564,7 +978,7 @@ class VoiceKeyboardService : InputMethodService() {
     }
 
     private fun haptic(v: View, kind: Int = HapticFeedbackConstants.KEYBOARD_TAP) {
-        v.performHapticFeedback(kind)
+        if (prefs.keyVibration) v.performHapticFeedback(kind)
     }
 
     private fun requestFocus() = audioFocus.request()
@@ -613,6 +1027,11 @@ class VoiceKeyboardService : InputMethodService() {
         private const val TAG = "SpeakingToMe"
         /** Held this long, the microphone is push-to-talk; shorter, a tap. */
         private const val HOLD_MS = 300L
+        /** The marks that end a word. */
+        private const val ENDS = ".,!?;:)…"
+        private const val WIDEN_MS = 2_500L
+        private const val DOUBLE_TAP_MS = 300L
+        private const val DOUBLE_SPACE_MS = 1_000L
         private const val MAX_RECORDING_MS = 120_000L
         private val PASSWORD_VARIATIONS = setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD,

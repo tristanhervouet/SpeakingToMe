@@ -1,0 +1,507 @@
+//! The suggestions of the keyboard: completes the word being typed, fixes
+//! typos, and proposes the next word. Same principle as the open source
+//! keyboards (frequencies, distance between keys, pairs of words), own code.
+//!
+//! Everything is computed from the text before the cursor: nothing is kept
+//! from one call to the next, and nothing leaves the phone.
+
+mod dict;
+
+use dict::{Dict, NONE, ln, lower};
+
+/// Cost of one mistake, in natural logarithm of probability.
+const MISTAKE: f32 = 5.5;
+/// Cost of each letter still to type.
+const TO_TYPE: f32 = 0.12;
+/// Up to here, only accents, apostrophes and hyphens were left out.
+const LIGHT: f32 = 0.42;
+/// Candidates kept per dictionary.
+const KEEP: usize = 10;
+
+/// Below this score, a word is not worth proposing.
+const HOPELESS: f32 = -25.0;
+
+/// French words cut by an apostrophe.
+const ELISIONS: [&str; 14] =
+    ["c", "d", "j", "l", "m", "n", "s", "t", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu", "presqu"];
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Suggestions {
+    /// The word before the cursor, as typed (empty: the next word is proposed).
+    pub typed: String,
+    /// The best first; never the typed word itself.
+    pub words: Vec<String>,
+    /// What to write instead of the typed word, when it is surely a typo.
+    pub correction: Option<String>,
+}
+
+#[derive(Clone)]
+struct Candidate {
+    text: String,
+    /// As typed so far, the rest still to come or not.
+    score: f32,
+    /// If this was meant as the whole word: the cost of the mistakes, and the score.
+    cost: f32,
+    whole: f32,
+}
+
+pub struct Suggester {
+    dicts: Vec<Dict>,
+    personal: Dict,
+    keys: Vec<(char, f32, f32)>,
+}
+
+fn fold(c: char) -> char {
+    match c {
+        'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' | 'æ' => 'a',
+        'ç' => 'c',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' | 'í' | 'ì' => 'i',
+        'ñ' => 'n',
+        'ô' | 'ö' | 'ó' | 'ò' | 'õ' | 'œ' => 'o',
+        'ù' | 'û' | 'ü' | 'ú' => 'u',
+        'ÿ' => 'y',
+        c => c,
+    }
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphabetic() || matches!(c, '\'' | '’' | '-')
+}
+
+/// The word at the end of the text; `None` inside an address, a number, a tag.
+fn current(before: &str) -> Option<&str> {
+    let start = before.char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map_or(before.len(), |(i, _)| i);
+    let word = &before[start..];
+    let left = before[..start].chars().next_back();
+    let glued = left.is_some_and(|c| c.is_numeric() || matches!(c, '@' | '#' | '/' | '_' | '\\' | '&' | '='))
+        // "www.exa", but not "fin.Puis" after a real sentence.
+        || (left == Some('.') && !word.is_empty() && word.chars().next().is_some_and(char::is_lowercase));
+    (!glued).then_some(word)
+}
+
+struct Context<'a> {
+    /// The word before, `Some("")` at the start of a sentence, `None` after a comma or a number.
+    previous: Option<String>,
+    /// The last words, to know the language.
+    recent: Vec<&'a str>,
+}
+
+fn context(before: &str) -> Context<'_> {
+    let mut previous = Some(String::new());
+    let mut recent = Vec::new();
+    let mut start = None;
+    for (i, c) in before.char_indices().chain([(before.len(), ' ')]) {
+        if is_word(c) {
+            start.get_or_insert(i);
+            continue;
+        }
+        if let Some(s) = start.take() {
+            let w = before[s..i].trim_matches(['\'', '-']);
+            if !w.is_empty() {
+                previous = Some(lower(w));
+                recent.push(w);
+            }
+        }
+        match c {
+            '.' | '!' | '?' | '…' | '\n' | ':' => previous = Some(String::new()),
+            ' ' | '\u{a0}' | '\u{202f}' | '«' | '“' | '"' | '(' => {}
+            _ => previous = None,
+        }
+    }
+    let from = recent.len().saturating_sub(8);
+    recent.drain(..from);
+    Context { previous, recent }
+}
+
+impl Suggester {
+    /// `dicts`: files of tools/dict/build.py; the damaged ones are left out.
+    /// `rows`: the rows of letters of the keyboard, to know which keys touch.
+    pub fn new(dicts: &[Vec<u8>], rows: &[String]) -> Self {
+        let mut s = Self {
+            dicts: dicts.iter().filter_map(|b| Dict::parse(b)).collect(),
+            personal: Dict::from_words(&[]),
+            keys: Vec::new(),
+        };
+        s.set_rows(rows);
+        s
+    }
+
+    pub fn set_rows(&mut self, rows: &[String]) {
+        let widest = rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as f32;
+        self.keys = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(y, r)| {
+                let left = (widest - r.chars().count() as f32) / 2.0;
+                r.chars().enumerate().map(move |(x, c)| (c, left + x as f32, y as f32)).collect::<Vec<_>>()
+            })
+            .collect();
+    }
+
+    /// The user's own words: their dictionary and what they type often.
+    pub fn set_personal(&mut self, words: &[String]) {
+        let mut w: Vec<(String, u8)> = words.iter().filter(|w| !w.trim().is_empty()).map(|w| (w.trim().to_string(), 155)).collect();
+        w.sort_by_key(|(w, _)| lower(w));
+        self.personal = Dict::from_words(&w);
+    }
+
+    fn touch(&self, a: char, b: char) -> bool {
+        let at = |c: char| self.keys.iter().find(|k| k.0 == c);
+        match (at(a), at(b)) {
+            (Some(a), Some(b)) => (a.1 - b.1).abs() <= 1.05 && (a.2 - b.2).abs() <= 1.05,
+            _ => false,
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Dict> {
+        self.dicts.iter().chain([&self.personal])
+    }
+
+    /// Whether this is a word of one of the dictionaries.
+    pub fn knows(&self, word: &str) -> bool {
+        let key = lower(word);
+        if self.all().any(|d| d.find(&key).is_some()) {
+            return true;
+        }
+        // "l'ordinateur", "Marie's", "dis-moi": known if each part is.
+        if let Some((a, b)) = key.split_once('\'') {
+            if ELISIONS.contains(&a) && !b.is_empty() {
+                return self.knows(b);
+            }
+            if b == "s" {
+                return self.knows(a);
+            }
+        }
+        key.contains('-') && key.split('-').all(|p| !p.is_empty() && self.knows(p))
+    }
+
+    /// How likely each language is, from the last words.
+    fn languages(&self, recent: &[&str]) -> Vec<f32> {
+        let mut q = vec![0.0f32; self.dicts.len()];
+        for w in recent {
+            let key = lower(w);
+            let p: Vec<f32> = self.dicts.iter().map(|d| d.find(&key).map_or(-16.0, |i| ln(d.score(i)).max(-16.0))).collect();
+            let top = p.iter().copied().fold(f32::MIN, f32::max);
+            for (q, p) in q.iter_mut().zip(&p) {
+                // One word says a lot, never everything: people mix languages.
+                *q = (*q * 0.85) + (p - top).max(-2.0);
+            }
+        }
+        let top = q.iter().copied().fold(f32::MIN, f32::max);
+        q.iter().map(|x| (x - top).max(-4.0)).collect()
+    }
+
+    pub fn suggest(&self, before: &str) -> Suggestions {
+        let before = before.char_indices().rev().nth(200).map_or(before, |(i, _)| &before[i..]);
+        let Some(typed) = current(before) else { return Suggestions::default() };
+        let ctx = context(&before[..before.len() - typed.len()]);
+        let langs = self.languages(&ctx.recent);
+        if typed.is_empty() {
+            // A word just finished without a space: nothing to propose yet.
+            let ready = before.is_empty() || before.ends_with(|c: char| c.is_whitespace());
+            return Suggestions { words: if ready { self.next(&ctx, &langs) } else { Vec::new() }, ..Default::default() };
+        }
+        let key = lower(typed);
+        let letters = key.chars().count();
+        if key.starts_with(['\'', '-']) || letters > 32 {
+            return Suggestions { typed: typed.into(), ..Default::default() };
+        }
+
+        let mut found = self.candidates(&key, ctx.previous.as_deref(), &langs);
+        // "l'ordi" is completed as "ordi".
+        if let Some((a, b)) = key.split_once('\'')
+            && ELISIONS.contains(&a)
+            && !b.is_empty()
+        {
+            for mut c in self.candidates(b, None, &langs) {
+                c.text = format!("{a}'{}", c.text);
+                // Less trusted than the elided words the dictionary has: "l'encore".
+                c.score -= 2.5;
+                c.whole -= 4.5;
+                found.push(c);
+            }
+        }
+        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let literal = found.iter().filter(|c| lower(&c.text) == key).map(|c| c.score).fold(f32::MIN, f32::max);
+        let mut seen = Vec::new();
+        found.retain(|c| {
+            let new = !seen.contains(&c.text);
+            seen.push(c.text.clone());
+            new
+        });
+
+        let correction = self.correction(typed, &key, letters, &found, literal, &ctx);
+        let mut words: Vec<String> = Vec::new();
+        for c in correction.iter().chain(&found) {
+            let w = cased(typed, &c.text);
+            if w != typed && !words.contains(&w) {
+                words.push(w);
+            }
+        }
+        words.truncate(6);
+        Suggestions { typed: typed.into(), words, correction: correction.map(|c| cased(typed, &c.text)) }
+    }
+
+    /// The typo to fix on the next space, only when it is a sure one.
+    fn correction(&self, typed: &str, key: &str, letters: usize, found: &[Candidate], literal: f32, ctx: &Context) -> Option<Candidate> {
+        let capitals = typed.chars().filter(|c| c.is_uppercase()).count();
+        if capitals > 1 || key.ends_with(['\'', '-']) {
+            return None; // An acronym, a brand, or a word not finished.
+        }
+        // "i" → "I", "france" → "France": the word itself, with its capital.
+        if capitals == 0
+            && let Some(c) = found.iter().find(|c| lower(&c.text) == key)
+        {
+            if c.text != key && c.score > -10.5 && !key.contains('\'') && found.iter().all(|o| o.whole <= c.score + 2.0) {
+                return Some(c.clone());
+            }
+        }
+        let mut others: Vec<&Candidate> = found.iter().filter(|c| c.whole > f32::MIN && lower(&c.text) != key).collect();
+        others.sort_by(|a, b| b.whole.total_cmp(&a.whole));
+        // "dams" in a French sentence: a word, but not one anybody means here.
+        let stray = capitals == 0 && literal > f32::MIN && literal < -14.5 && others.first().is_some_and(|b| b.whole - literal > 6.0);
+        if self.knows(typed) && !stray {
+            let best = others.into_iter().find(|c| c.cost <= LIGHT)?;
+            // A real word is only touched for its accents or its apostrophe
+            // ("dont" in English), when the other is far more likely.
+            // An accent typed on purpose ("dès") is never taken away.
+            let negation = best.text.ends_with("n't") && best.text.replace('\'', "") == key;
+            let margin = if negation { 1.0 } else { 4.0 };
+            let sure = letters >= 2 && key.is_ascii() && (negation || literal > f32::MIN) && best.whole - literal > margin;
+            return sure.then(|| best.clone());
+        }
+        let (best, second) = (*others.first()?, others.get(1));
+        // A name in the middle of a sentence is not a typo.
+        if capitals == 1 && ctx.previous.as_deref() != Some("") && best.cost > LIGHT {
+            return None;
+        }
+        // "achèterai", "constipée", "rappellerez": a form the dictionary lacks
+        // more often than a letter too many.
+        let near = lower(&best.text);
+        if best.cost > 0.6 && (key.starts_with(&near) || key.ends_with(&near)) {
+            return None;
+        }
+        // Against the chance that the user means a word nobody knows.
+        let unknown = -(7.5 + 2.1 * letters.min(8) as f32);
+        let clear = second.is_none_or(|s| best.whole - s.whole > 0.7 || s.cost - best.cost > 0.5);
+        (best.whole > unknown && clear).then(|| best.clone())
+    }
+
+    /// The most likely words after the ones already there.
+    fn next(&self, ctx: &Context, langs: &[f32]) -> Vec<String> {
+        let Some(previous) = &ctx.previous else { return Vec::new() };
+        let mut out: Vec<(f32, &str)> = Vec::new();
+        for (d, q) in self.dicts.iter().zip(langs) {
+            let first = if previous.is_empty() { Some(NONE) } else { d.find(previous) };
+            for (w, s) in first.map_or(&[][..], |f| d.after(f)) {
+                out.push((ln(*s) + q, d.word(*w)));
+            }
+        }
+        out.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut words: Vec<String> = Vec::new();
+        for (_, w) in out {
+            let w = if previous.is_empty() { capitalised(w) } else { w.to_string() };
+            if !words.contains(&w) {
+                words.push(w);
+            }
+            if words.len() == 3 {
+                break;
+            }
+        }
+        words
+    }
+
+    fn candidates(&self, key: &str, previous: Option<&str>, langs: &[f32]) -> Vec<Candidate> {
+        let typed: Vec<char> = key.chars().collect();
+        let mut out = Vec::new();
+        for (i, d) in self.all().enumerate() {
+            let q = langs.get(i).copied().unwrap_or(0.0);
+            let pairs = match previous {
+                Some("") => d.after(NONE),
+                Some(p) => d.find(p).map_or(&[][..], |f| d.after(f)),
+                None => &[],
+            };
+            Search { s: self, d, typed: &typed, limit: limit(typed.len()), pairs, found: Vec::new() }.run(q, &mut out);
+        }
+        out
+    }
+
+    /// Cost of typing `t` for the letter `c` of the word.
+    fn swap(&self, t: char, c: char) -> f32 {
+        if t == c {
+            0.0
+        } else if t == fold(c) {
+            0.12
+        } else if fold(t) == fold(c) {
+            0.4
+        } else if self.touch(fold(t), fold(c)) {
+            0.7
+        } else {
+            1.15
+        }
+    }
+}
+
+/// Mistakes allowed for a word of this length.
+fn limit(letters: usize) -> f32 {
+    match letters {
+        0..=1 => 0.35,
+        2 => 0.75,
+        3 => 1.0,
+        4..=5 => 1.45,
+        6..=8 => 2.1,
+        _ => 2.6,
+    }
+}
+
+struct Search<'a> {
+    s: &'a Suggester,
+    d: &'a Dict,
+    typed: &'a [char],
+    limit: f32,
+    pairs: &'a [(u32, u8)],
+    /// (word, score, cost as a whole word, score as a whole word), the best first.
+    found: Vec<(u32, f32, f32, f32)>,
+}
+
+/// One more letter of the word: the costs against each beginning of the typed text.
+struct Step {
+    row: Vec<f32>,
+    ch: char,
+    /// The best cost where the whole typed text was used, and the letters since.
+    done: f32,
+    more: u32,
+}
+
+impl Search<'_> {
+    fn first(&self) -> Step {
+        let mut row = vec![0.0f32];
+        for i in 0..self.typed.len() {
+            row.push(row[i] + self.extra(i));
+        }
+        Step { done: row[self.typed.len()], row, ch: '\0', more: 0 }
+    }
+
+    /// A letter typed for nothing.
+    fn extra(&self, i: usize) -> f32 {
+        match i.checked_sub(1).map(|p| (self.typed[p], self.typed[i])) {
+            Some((a, b)) if a == b => 0.5,
+            Some((a, b)) if self.s.touch(fold(a), fold(b)) => 0.75,
+            _ => 1.0,
+        }
+    }
+
+    fn step(&self, before: Option<&Step>, last: &Step, ch: char) -> Step {
+        let missing = match ch {
+            '\'' => 0.15,
+            '-' => 0.3,
+            c if c == last.ch => 0.45,
+            _ => 0.95,
+        };
+        let mut row = Vec::with_capacity(last.row.len());
+        row.push(last.row[0] + missing);
+        for i in 0..self.typed.len() {
+            let t = self.typed[i];
+            let mut c = (last.row[i] + self.s.swap(t, ch)).min(last.row[i + 1] + missing).min(row[i] + self.extra(i));
+            if let Some(b) = before
+                && i > 0
+                && t == fold(last.ch)
+                && self.typed[i - 1] == fold(ch)
+                && t != self.typed[i - 1]
+            {
+                c = c.min(b.row[i - 1] + 0.7);
+            }
+            row.push(c);
+        }
+        let end = row[self.typed.len()];
+        // Typed in full here, or already before and the rest is to type.
+        let (done, more) = if end <= last.done { (end, 0) } else { (last.done, last.more + 1) };
+        Step { row, ch, done, more }
+    }
+
+    /// Records a word reached by `step`, typed in full or as a beginning.
+    fn reached(&mut self, word: u32, step: &Step, ln_p: f32) {
+        let end = step.row[self.typed.len()];
+        let whole = if end <= self.limit { ln_p - end * MISTAKE } else { f32::MIN };
+        // Few mistakes are guessed in a word that is not finished.
+        let begun = step.more > 0 && step.done <= if self.typed.len() < 3 { 0.35 } else { self.limit.min(1.0) };
+        let score = if begun { whole.max(ln_p - step.done * MISTAKE - step.more as f32 * TO_TYPE) } else { whole };
+        if score == f32::MIN {
+            return;
+        }
+        // Already there through the usual followers, with a better score.
+        if let Some(old) = self.found.iter().position(|f| f.0 == word) {
+            if self.found[old].1 >= score {
+                return;
+            }
+            self.found.remove(old);
+        }
+        let at = self.found.partition_point(|f| f.1 > score);
+        self.found.insert(at, (word, score, end, whole));
+        self.found.truncate(KEEP);
+    }
+
+    fn walk(&mut self, node: u32, before: Option<&Step>, last: &Step) {
+        let mut c = self.d.nodes[node as usize].child;
+        while c != NONE {
+            let n = &self.d.nodes[c as usize];
+            let (next, word, best, ch) = (n.next, n.word, n.best, n.ch);
+            let id = c;
+            c = next;
+            if best == 0 {
+                continue;
+            }
+            let step = self.step(before, last, ch);
+            let least = step.row.iter().copied().fold(step.done, f32::min);
+            let floor = if self.found.len() == KEEP { self.found[KEEP - 1].1.max(HOPELESS) } else { HOPELESS };
+            if least > self.limit || ln(best) - least * MISTAKE < floor {
+                continue;
+            }
+            if word != NONE {
+                let w = self.d.form(word);
+                let s = self.d.score(w);
+                if s > 0 {
+                    self.reached(w, &step, ln(s));
+                }
+            }
+            self.walk(id, Some(last), &step);
+        }
+    }
+
+    fn run(mut self, language: f32, out: &mut Vec<Candidate>) {
+        // The usual followers first: they set a high bar for the rest.
+        for (w, s) in self.pairs {
+            let (mut before, mut last) = (None, self.first());
+            for ch in lower(self.d.word(*w)).chars() {
+                let step = self.step(before.as_ref(), &last, ch);
+                before = Some(std::mem::replace(&mut last, step));
+            }
+            let p = 0.5 * ln(self.d.score(*w)).exp() + 0.5 * ln(*s).exp();
+            self.reached(*w, &last, p.ln());
+        }
+        let first = self.first();
+        self.walk(0, None, &first);
+        for (w, score, cost, whole) in self.found {
+            let whole = if whole > f32::MIN { whole + language } else { whole };
+            out.push(Candidate { text: self.d.word(w).to_string(), score: score + language, cost, whole });
+        }
+    }
+}
+
+fn capitalised(w: &str) -> String {
+    let mut c = w.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// The word with the capitals of what was typed.
+fn cased(typed: &str, word: &str) -> String {
+    let letters: Vec<char> = typed.chars().filter(|c| c.is_alphabetic()).collect();
+    if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
+        word.to_uppercase()
+    } else if letters.first().is_some_and(|c| c.is_uppercase()) {
+        capitalised(word)
+    } else {
+        word.to_string()
+    }
+}

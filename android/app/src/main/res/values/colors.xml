@@ -21,9 +21,20 @@
     <!-- Keyboard -->
     <color name="kb_bg">#FFF3F1F7</color>
     <color name="key">#FFFFFFFF</color>
+    <color name="key_function">#FFDDE1EA</color>
+    <color name="word_line">#331A2230</color>
+    <color name="key_popup">#FFFFFFFF</color>
+    <color name="pill_error">#FFB45309</color>
     <color name="key_pressed">#220F766E</color>
     <color name="key_text">#FF1A2230</color>
     <color name="mic_active">#FFDC2626</color>
+    <!-- The gradient of the logo, and that of the wave of the voice. -->
+    <color name="logo_from">#FF14B8A6</color>
+    <color name="logo_to">#FF0F5F73</color>
+    <!-- A little darker, for white text. -->
+    <color name="pill_from">#FF0D8479</color>
+    <color name="wave_from">#FF14B8A6</color>
+    <color name="wave_to">#FF0F5F73</color>
     <color name="level">#330F766E</color>
 
     <!-- The floating microphone, as on Windows: dark glass, teal icon; dark red while recording. -->

@@ -4881,6 +4881,7 @@ name = "stm-ffi"
 version = "1.9.0"
 dependencies = [
  "stm-sync",
+ "suggest",
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
@@ -4958,6 +4959,10 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "suggest"
+version = "1.9.0"
 
 [[package]]
 name = "swift-rs"

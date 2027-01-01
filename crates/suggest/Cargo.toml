@@ -1,0 +1,8 @@
+[package]
+name = "suggest"
+description = "Word suggestions and typo correction for the Android keyboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,12 @@
+<!-- The microphone button: the gradient of the logo. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape><solid android:color="@color/pill_error" /><corners android:radius="22dp" /></shape>
+    </item>
+    <item>
+        <shape>
+            <gradient android:angle="315" android:startColor="@color/pill_from" android:endColor="@color/logo_to" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+</selector>

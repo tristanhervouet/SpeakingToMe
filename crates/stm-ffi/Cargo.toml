@@ -20,6 +20,7 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 voice-core.workspace = true
 stm-sync.workspace = true
+suggest.workspace = true
 tokio.workspace = true
 thiserror = "2"
 uniffi = { version = "0.33", features = ["tokio"] }

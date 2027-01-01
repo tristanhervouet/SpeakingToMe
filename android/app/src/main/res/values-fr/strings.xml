@@ -1,16 +1,14 @@
 <resources>
-    <string name="subtype_keyboard">Clavier vocal</string>
+    <string name="subtype_keyboard">Clavier</string>
     <string name="subtype_voice">Saisie vocale</string>
 
     <string name="hint_idle">Maintenir pour parler · toucher pour mains libres</string>
     <string name="listening">J\'écoute…</string>
-    <string name="listening_free">J\'écoute · toucher pour finir</string>
     <string name="processing">Écriture…</string>
     <string name="cancelled">Annulé</string>
     <string name="need_mic">Autorisez le micro : touchez ici</string>
     <string name="field_changed">Un autre champ a pris le focus : le texte est dans le presse-papiers</string>
     <string name="key_switch">Changer de clavier</string>
-    <string name="key_cancel">Annuler</string>
     <string name="key_backspace">Effacer</string>
     <string name="key_space">espace</string>
     <string name="key_enter">Entrée</string>
@@ -99,7 +97,7 @@
     <string name="ready_bubble">Touchez un champ de texte : la bulle micro apparaît. Maintenez-la pour parler, ou touchez-la pour les mains libres et retouchez pour finir.</string>
     <string name="ready_hint">Votre clavier habituel reste. Faites glisser la bulle pour la déplacer.</string>
     <string name="setup_title">Presque prêt</string>
-    <string name="setup_text">Autorisez le micro et activez la bulle dans les Réglages, puis ajoutez une clé.</string>
+    <string name="setup_text">Autorisez le micro dans les Réglages, activez le clavier à la page Clavier, puis ajoutez une clé.</string>
     <string name="nokey_title">Ajoutez une clé API</string>
     <string name="nokey_text">Une clé Mistral suffit pour commencer : Réglages, Clés API.</string>
     <string name="stat_week">mots cette semaine</string>
@@ -136,8 +134,8 @@
     <string name="dict_intro">Les mots que le service vocal doit reconnaître et écrire à votre façon (noms, marques, jargon), et les remplacements automatiques.</string>
     <string name="dictionary_note">Un par ligne. Un remplacement s\'écrit « dit -&gt; écrit ». Un raccourci s\'écrit « dit =&gt; texte » (\\n pour aller à la ligne) : dites-le seul pour écrire son texte.</string>
     <string name="instructions_note">Ajoutées à chaque réécriture, par exemple comment signer ou le ton à prendre.</string>
-    <string name="keyboard">Clavier vocal</string>
-    <string name="keyboard_note">L\'autre façon de dicter : un clavier avec un grand micro, à choisir depuis votre clavier habituel.</string>
+    <string name="keyboard">Clavier</string>
+    <string name="keyboard_note">Un clavier complet, avec le micro au-dessus des touches. Il n\'utilise pas l\'accessibilité.</string>
     <string name="key_paste">Collez la clé</string>
     <string name="key_checking">Vérification de la clé…</string>
     <string name="key_ok">✓ Clé acceptée</string>
@@ -244,4 +242,44 @@
     <string name="words_offer_no">Ne pas ajouter</string>
     <string name="nothing_to_transform">Rien à réécrire : sélectionnez le texte, ou dites l\'instruction juste après la dictée.</string>
     <string name="words_added">Ajouté au dictionnaire : %1$s</string>
+    <string name="dictate">Dicter</string>
+    <string name="ready_keyboard">Touchez un champ de texte et choisissez le clavier Speaking To Me. Maintenez le micro pour parler, ou touchez-le pour les mains libres et retouchez pour finir.</string>
+    <string name="bubble_banks">La bulle a besoin de l\'accessibilité. Certaines applications bancaires refusent de s\'ouvrir tant qu\'elle est activée : utilisez alors le clavier.</string>
+    <string name="kb_size">Taille des touches</string>
+    <string name="kb_number_row">Afficher la rangée de chiffres</string>
+    <string name="kb_vibration">Vibrer à chaque touche</string>
+    <string-array name="kb_sizes">
+        <item>Petite</item>
+        <item>Normale</item>
+        <item>Grande</item>
+    </string-array>
+    <string name="kb_suggestions">Proposer des mots (français et anglais)</string>
+    <string name="kb_correct">Corriger les fautes de frappe à l\'espace</string>
+    <string name="kb_words_note">Effacez juste après une correction pour retrouver ce que vous aviez tapé. Les mots que vous utilisez souvent sont appris sur ce téléphone seulement, jamais dans les mots de passe.</string>
+    <string name="kb_forget">Oublier les mots appris</string>
+    <string name="kb_forgotten">Mots oubliés</string>
+    <string name="credits">Suggestions : listes de mots du projet Android Open Source (Apache 2.0) et phrases de Tatoeba, tatoeba.org (CC BY 2.0 FR). Dictée hors ligne : TinyASR de Telegram (Apache 2.0).</string>
+    <string name="voice_release">Relâchez pour écrire</string>
+    <string name="kb_try">Essayez le clavier ici</string>
+    <string name="kb_layouts_title">Dispositions des touches</string>
+    <string name="kb_layouts_note">Cochez celles que vous utilisez. S\'il y en a plusieurs, glissez le doigt sur la barre d\'espace pour passer de l\'une à l\'autre. Pour déplacer le curseur, maintenez la barre d\'espace, puis glissez.</string>
+    <string name="kb_azerty">AZERTY (français)</string>
+    <string name="kb_qwerty">QWERTY (anglais)</string>
+    <string name="kb_qwertz">QWERTZ (allemand)</string>
+    <string name="kb_one_layout">Gardez au moins une disposition</string>
+    <string name="kb_keys_title">Apparence et vibration</string>
+    <string name="kb_words_title">Suggestions et correction</string>
+    <string name="find_hint">Rechercher un réglage</string>
+    <string name="find_clear">Effacer la recherche</string>
+    <string name="find_none">Aucun réglage ne correspond à « %1$s ».</string>
+    <!-- Other words people may search for; never shown. -->
+    <string name="find_layouts">langue changer glisser barre espace lettres clavier français anglais</string>
+    <string name="find_size">hauteur grandeur petit grand</string>
+    <string name="find_suggestions">prédiction mots suivants</string>
+    <string name="find_correct">autocorrection orthographe correcteur</string>
+    <string name="find_keys">clef Microsoft Azure Mistral Voxtral Gemini Google compte service</string>
+    <string name="find_sync">synchronisation Google Drive PC Windows cloud phrase secrète</string>
+    <string name="find_offline">internet connexion réseau télécharger langue avion</string>
+    <string name="find_sounds">bip audio bruit</string>
+    <string name="find_about">version mise à jour licence</string>
 </resources>

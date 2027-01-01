@@ -17,6 +17,19 @@
         <item name="android:enforceStatusBarContrast">false</item>
     </style>
 
+    <style name="Word">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:ellipsize">middle</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:textColor">@color/key_text</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:soundEffectsEnabled">false</item>
+    </style>
     <style name="Key">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>
@@ -132,14 +145,18 @@
     </style>
     <style name="NavItem">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_height">54dp</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:layout_margin">4dp</item>
+        <item name="android:layout_margin">3dp</item>
         <item name="android:background">@drawable/nav_bg</item>
         <item name="android:gravity">center</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:drawablePadding">1dp</item>
+        <item name="android:drawableTint">@color/nav_item</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">11.5sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/fg</item>
+        <item name="android:textColor">@color/nav_item</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>

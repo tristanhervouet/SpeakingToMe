@@ -48,8 +48,8 @@ android {
         applicationId = "com.speakingtome.keyboard"
         minSdk = 28
         targetSdk = 37
-        versionCode = 27
-        versionName = "0.9.0"
+        versionCode = 30
+        versionName = "0.12.0"
     }
 
     // The publishing key and its password live outside the repository, in
@@ -86,6 +86,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
