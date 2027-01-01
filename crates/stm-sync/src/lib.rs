@@ -4,6 +4,8 @@
 //! ciphertext). `meta.json` also holds a sealed check value, so a wrong
 //! passphrase is told apart from a damaged file.
 
+pub mod clips;
+
 use argon2::Argon2;
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -54,6 +56,10 @@ pub fn decrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>, String> {
 /// The key of an existing folder, from its `meta.json`; `E:pass_wrong` if the
 /// passphrase is not the one the folder was made with.
 pub fn join(meta_json: &[u8], passphrase: &str) -> Result<[u8; 32], String> {
+    join_checked(meta_json, passphrase, CHECK)
+}
+
+fn join_checked(meta_json: &[u8], passphrase: &str, expected: &[u8]) -> Result<[u8; 32], String> {
     if passphrase.chars().count() < 8 {
         return Err("E:pass_short".into());
     }
@@ -62,7 +68,7 @@ pub fn join(meta_json: &[u8], passphrase: &str) -> Result<[u8; 32], String> {
     let key = derive_key(passphrase, &salt)?;
     let check = B64.decode(&meta.check).map_err(|e| e.to_string())?;
     match decrypt(&key, &check) {
-        Ok(v) if v == CHECK => Ok(key),
+        Ok(v) if v == expected => Ok(key),
         _ => Err("E:pass_wrong".into()),
     }
 }

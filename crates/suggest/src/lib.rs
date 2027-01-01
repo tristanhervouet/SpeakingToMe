@@ -2,12 +2,14 @@
 //! typos, and proposes the next word. Same principle as the open source
 //! keyboards (frequencies, distance between keys, pairs of words), own code.
 //!
-//! Everything is computed from the text before the cursor: nothing is kept
-//! from one call to the next, and nothing leaves the phone.
+//! Everything is computed on the phone, from the text before the cursor and
+//! the habits of the user (see `habits`), and nothing leaves it.
 
 mod dict;
+mod habits;
 
 use dict::{Dict, NONE, ln, lower};
+use habits::Habits;
 
 /// Cost of one mistake, in natural logarithm of probability.
 const MISTAKE: f32 = 5.5;
@@ -20,6 +22,11 @@ const KEEP: usize = 10;
 
 /// Below this score, a word is not worth proposing.
 const HOPELESS: f32 = -25.0;
+
+/// Habits make a word of the dictionary at most this much more likely (20 times).
+const MOST_GAIN: f32 = 3.0;
+/// The score of a word the dictionaries lack.
+const OWN_WORD: u8 = 155;
 
 /// French words cut by an apostrophe.
 const ELISIONS: [&str; 14] =
@@ -43,11 +50,16 @@ struct Candidate {
     /// If this was meant as the whole word: the cost of the mistakes, and the score.
     cost: f32,
     whole: f32,
+    /// The same without the habits of the user.
+    plain: f32,
 }
 
 pub struct Suggester {
     dicts: Vec<Dict>,
+    /// The words of the user, and those they type often.
     personal: Dict,
+    written: Vec<String>,
+    habits: Habits,
     keys: Vec<(char, f32, f32)>,
 }
 
@@ -80,15 +92,27 @@ fn current(before: &str) -> Option<&str> {
     (!glued).then_some(word)
 }
 
+impl Context<'_> {
+    /// Under which names the habits after these words are kept.
+    fn habits(&self) -> Vec<String> {
+        let Some(p) = &self.previous else { return Vec::new() };
+        let two = self.earlier.as_ref().filter(|_| !p.is_empty()).map(|e| format!("{e} {p}"));
+        [p.clone()].into_iter().chain(two).collect()
+    }
+}
+
 struct Context<'a> {
     /// The word before, `Some("")` at the start of a sentence, `None` after a comma or a number.
     previous: Option<String>,
+    /// The one before that, likewise.
+    earlier: Option<String>,
     /// The last words, to know the language.
     recent: Vec<&'a str>,
 }
 
 fn context(before: &str) -> Context<'_> {
     let mut previous = Some(String::new());
+    let mut earlier = None;
     let mut recent = Vec::new();
     let mut start = None;
     for (i, c) in before.char_indices().chain([(before.len(), ' ')]) {
@@ -99,19 +123,19 @@ fn context(before: &str) -> Context<'_> {
         if let Some(s) = start.take() {
             let w = before[s..i].trim_matches(['\'', '-']);
             if !w.is_empty() {
-                previous = Some(lower(w));
+                earlier = previous.replace(lower(w));
                 recent.push(w);
             }
         }
         match c {
-            '.' | '!' | '?' | '…' | '\n' | ':' => previous = Some(String::new()),
+            '.' | '!' | '?' | '…' | '\n' | ':' => (previous, earlier) = (Some(String::new()), None),
             ' ' | '\u{a0}' | '\u{202f}' | '«' | '“' | '"' | '(' => {}
-            _ => previous = None,
+            _ => (previous, earlier) = (None, None),
         }
     }
     let from = recent.len().saturating_sub(8);
     recent.drain(..from);
-    Context { previous, recent }
+    Context { previous, earlier, recent }
 }
 
 impl Suggester {
@@ -121,6 +145,8 @@ impl Suggester {
         let mut s = Self {
             dicts: dicts.iter().filter_map(|b| Dict::parse(b)).collect(),
             personal: Dict::from_words(&[]),
+            written: Vec::new(),
+            habits: Habits::default(),
             keys: Vec::new(),
         };
         s.set_rows(rows);
@@ -139,11 +165,95 @@ impl Suggester {
             .collect();
     }
 
-    /// The user's own words: their dictionary and what they type often.
+    /// The words of the user's own dictionary.
     pub fn set_personal(&mut self, words: &[String]) {
-        let mut w: Vec<(String, u8)> = words.iter().filter(|w| !w.trim().is_empty()).map(|w| (w.trim().to_string(), 155)).collect();
-        w.sort_by_key(|(w, _)| lower(w));
-        self.personal = Dict::from_words(&w);
+        self.written = words.iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
+        self.refresh();
+    }
+
+    /// What `save_habits` gave; `today` counts the days, from any date.
+    pub fn load_habits(&mut self, text: &str, today: u32) {
+        self.habits = Habits::load(text, today);
+        self.refresh();
+    }
+
+    pub fn save_habits(&self) -> String {
+        self.habits.save()
+    }
+
+    /// A word was written: `before` is the text before it. Call `refresh` afterwards.
+    /// `weight`: 1 typed, 2 chosen in the bar, -1 taken back.
+    pub fn learn(&mut self, before: &str, word: &str, weight: f32, today: u32) {
+        let key = lower(word);
+        let letters = key.chars().count();
+        if letters > 30 || !key.chars().all(is_word) || !key.chars().any(char::is_alphabetic) || key.starts_with(['\'', '-']) || key.ends_with(['\'', '-']) {
+            return;
+        }
+        let ctx = context(before);
+        let form = if let Some((form, _)) = self.usual(&key) {
+            form.to_string()
+        } else if self.composed(&key) {
+            key
+        } else if letters < 3 {
+            return;
+        } else {
+            // The capital may only come from the start of the sentence.
+            let opening = ctx.previous.as_deref() == Some("") && word.chars().filter(|c| c.is_uppercase()).count() == 1;
+            match self.habits.form(&key) {
+                Some(f) if opening => f.to_string(),
+                _ if opening => key,
+                _ => word.replace('’', "'"),
+            }
+        };
+        self.habits.learn(&form, &ctx.habits(), weight, today);
+    }
+
+    /// The user put back what they had typed: it is never fixed again.
+    pub fn refuse(&mut self, typed: &str) {
+        self.habits.refuse(typed);
+    }
+
+    /// The user chose another word instead: it may be fixed again.
+    pub fn accept(&mut self, typed: &str) {
+        self.habits.accept(typed);
+    }
+
+    /// Takes into account what was learnt.
+    pub fn refresh(&mut self) {
+        let p = self.personal_words();
+        self.set_personal_words(p);
+    }
+
+    /// The long part of `refresh`, which changes nothing.
+    pub fn personal_words(&self) -> PersonalWords {
+        let score = |p: f32| (255.0 + 12.0 * p.ln()).round().clamp(1.0, 255.0) as u8;
+        let total = self.habits.total().max(1.0);
+        // The more was typed, the more the habits are trusted.
+        let trust = 0.5 * total / (total + 300.0);
+        let mut words: Vec<(String, u8)> = self
+            .habits
+            .words()
+            .map(|(w, n)| {
+                let own = trust * n / total;
+                let s = match self.usual(&lower(w)) {
+                    Some((_, usual)) => score(((1.0 - trust) * usual.exp() + own).clamp(usual.exp(), (usual + MOST_GAIN).exp())),
+                    None => score(own).max(if self.composed(&lower(w)) { 100 } else { OWN_WORD }),
+                };
+                (w.to_string(), s)
+            })
+            .collect();
+        words.extend(self.written.iter().map(|w| (w.clone(), OWN_WORD)));
+        words.sort_by_cached_key(|(w, _)| lower(w));
+        PersonalWords(Dict::from_words(&words))
+    }
+
+    pub fn set_personal_words(&mut self, words: PersonalWords) {
+        self.personal = words.0;
+    }
+
+    /// A word of the dictionaries: its usual form, and the logarithm of its frequency.
+    fn usual(&self, key: &str) -> Option<(&str, f32)> {
+        self.dicts.iter().filter_map(|d| d.find(key).map(|i| (d.word(i), ln(d.score(i))))).max_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     fn touch(&self, a: char, b: char) -> bool {
@@ -161,9 +271,10 @@ impl Suggester {
     /// Whether this is a word of one of the dictionaries.
     pub fn knows(&self, word: &str) -> bool {
         let key = lower(word);
-        if self.all().any(|d| d.find(&key).is_some()) {
-            return true;
-        }
+        self.all().any(|d| d.find(&key).is_some()) || self.composed(&key)
+    }
+
+    fn composed(&self, key: &str) -> bool {
         // "l'ordinateur", "Marie's", "dis-moi": known if each part is.
         if let Some((a, b)) = key.split_once('\'') {
             if ELISIONS.contains(&a) && !b.is_empty() {
@@ -208,7 +319,7 @@ impl Suggester {
             return Suggestions { typed: typed.into(), ..Default::default() };
         }
 
-        let mut found = self.candidates(&key, ctx.previous.as_deref(), &langs);
+        let mut found = self.candidates(&key, Some(&ctx), &langs);
         // "l'ordi" is completed as "ordi".
         if let Some((a, b)) = key.split_once('\'')
             && ELISIONS.contains(&a)
@@ -219,17 +330,24 @@ impl Suggester {
                 // Less trusted than the elided words the dictionary has: "l'encore".
                 c.score -= 2.5;
                 c.whole -= 4.5;
+                c.plain -= 4.5;
                 found.push(c);
             }
         }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
         let literal = found.iter().filter(|c| lower(&c.text) == key).map(|c| c.score).fold(f32::MIN, f32::max);
-        let mut seen = Vec::new();
-        found.retain(|c| {
-            let new = !seen.contains(&c.text);
-            seen.push(c.text.clone());
-            new
-        });
+        // Once each, with the best of what each dictionary says.
+        let mut once: Vec<Candidate> = Vec::with_capacity(found.len());
+        for c in found {
+            match once.iter_mut().find(|o| o.text == c.text) {
+                Some(o) => {
+                    o.whole = o.whole.max(c.whole);
+                    o.plain = o.plain.max(c.plain);
+                }
+                None => once.push(c),
+            }
+        }
+        let found = once;
 
         let correction = self.correction(typed, &key, letters, &found, literal, &ctx);
         let mut words: Vec<String> = Vec::new();
@@ -249,6 +367,9 @@ impl Suggester {
         if capitals > 1 || key.ends_with(['\'', '-']) {
             return None; // An acronym, a brand, or a word not finished.
         }
+        if self.habits.refuses(key) {
+            return None;
+        }
         // "i" → "I", "france" → "France": the word itself, with its capital.
         if capitals == 0
             && let Some(c) = found.iter().find(|c| lower(&c.text) == key)
@@ -260,15 +381,16 @@ impl Suggester {
         let mut others: Vec<&Candidate> = found.iter().filter(|c| c.whole > f32::MIN && lower(&c.text) != key).collect();
         others.sort_by(|a, b| b.whole.total_cmp(&a.whole));
         // "dams" in a French sentence: a word, but not one anybody means here.
-        let stray = capitals == 0 && literal > f32::MIN && literal < -14.5 && others.first().is_some_and(|b| b.whole - literal > 6.0);
+        let stray = capitals == 0 && literal > f32::MIN && literal < -14.5 && others.first().is_some_and(|b| b.plain - literal > 6.0);
         if self.knows(typed) && !stray {
             let best = others.into_iter().find(|c| c.cost <= LIGHT)?;
             // A real word is only touched for its accents or its apostrophe
             // ("dont" in English), when the other is far more likely.
             // An accent typed on purpose ("dès") is never taken away.
+            // The habits do not count: writing "où" often does not make "ou" a typo.
             let negation = best.text.ends_with("n't") && best.text.replace('\'', "") == key;
             let margin = if negation { 1.0 } else { 4.0 };
-            let sure = letters >= 2 && key.is_ascii() && (negation || literal > f32::MIN) && best.whole - literal > margin;
+            let sure = letters >= 2 && key.is_ascii() && (negation || literal > f32::MIN) && best.plain - literal > margin;
             return sure.then(|| best.clone());
         }
         let (best, second) = (*others.first()?, others.get(1));
@@ -292,12 +414,16 @@ impl Suggester {
     fn next(&self, ctx: &Context, langs: &[f32]) -> Vec<String> {
         let Some(previous) = &ctx.previous else { return Vec::new() };
         let mut out: Vec<(f32, &str)> = Vec::new();
+        let own = self.own_followers(ctx);
         for (d, q) in self.dicts.iter().zip(langs) {
             let first = if previous.is_empty() { Some(NONE) } else { d.find(previous) };
             for (w, s) in first.map_or(&[][..], |f| d.after(f)) {
-                out.push((ln(*s) + q, d.word(*w)));
+                let w = d.word(*w);
+                let mine = own.iter().find(|o| self.personal.word(o.0) == w).map_or(0.0, |o| o.1);
+                out.push((((ln(*s) + q).exp() * 0.8 + mine).ln(), w));
             }
         }
+        out.extend(own.iter().map(|(w, p)| (p.ln(), self.personal.word(*w))));
         out.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut words: Vec<String> = Vec::new();
         for (_, w) in out {
@@ -312,17 +438,47 @@ impl Suggester {
         words
     }
 
-    fn candidates(&self, key: &str, previous: Option<&str>, langs: &[f32]) -> Vec<Candidate> {
+    /// What the user writes after these words: the words (in `personal`) and how likely they are.
+    fn own_followers(&self, ctx: &Context) -> Vec<(u32, f32)> {
+        let mut out: Vec<(u32, f32)> = Vec::new();
+        for before in ctx.habits() {
+            for (w, p) in self.habits.after(&before) {
+                let Some(w) = self.personal.find(w) else { continue };
+                match out.iter_mut().find(|o| o.0 == w) {
+                    Some(o) => o.1 = o.1.max(p),
+                    None => out.push((w, p)),
+                }
+            }
+        }
+        out
+    }
+
+    fn candidates(&self, key: &str, ctx: Option<&Context>, langs: &[f32]) -> Vec<Candidate> {
+        let previous = ctx.and_then(|c| c.previous.as_deref());
         let typed: Vec<char> = key.chars().collect();
         let mut out = Vec::new();
-        for (i, d) in self.all().enumerate() {
-            let q = langs.get(i).copied().unwrap_or(0.0);
+        for (d, q) in self.dicts.iter().zip(langs) {
             let pairs = match previous {
                 Some("") => d.after(NONE),
                 Some(p) => d.find(p).map_or(&[][..], |f| d.after(f)),
                 None => &[],
             };
-            Search { s: self, d, typed: &typed, limit: limit(typed.len()), pairs, found: Vec::new() }.run(q, &mut out);
+            Search { s: self, d, typed: &typed, limit: limit(typed.len()), pairs, found: Vec::new() }.run(*q, &mut out);
+        }
+
+        let own: Vec<(u32, u8)> = ctx.map_or(Vec::new(), |c| self.own_followers(c)).into_iter().map(|(w, p)| (w, (255.0 + 12.0 * p.ln()).round().clamp(1.0, 255.0) as u8)).collect();
+        let from = out.len();
+        Search { s: self, d: &self.personal, typed: &typed, limit: limit(typed.len()), pairs: &own, found: Vec::new() }.run(0.0, &mut out);
+        for c in &mut out[from..] {
+            let key = lower(&c.text);
+            let Some((_, usual)) = self.usual(&key) else { continue };
+            // A habit is worth what it adds to the word, in the language of the sentence.
+            let here = self.dicts.iter().zip(langs).filter_map(|(d, q)| d.find(&key).map(|i| ln(d.score(i)) + q)).fold(f32::MIN, f32::max);
+            c.score += here - usual;
+            if c.whole > f32::MIN {
+                c.whole += here - usual;
+                c.plain = here - c.cost * MISTAKE;
+            }
         }
         out
     }
@@ -342,6 +498,9 @@ impl Suggester {
         }
     }
 }
+
+/// The words of the user, ready to be searched.
+pub struct PersonalWords(Dict);
 
 /// Mistakes allowed for a word of this length.
 fn limit(letters: usize) -> f32 {
@@ -484,7 +643,7 @@ impl Search<'_> {
         self.walk(0, None, &first);
         for (w, score, cost, whole) in self.found {
             let whole = if whole > f32::MIN { whole + language } else { whole };
-            out.push(Candidate { text: self.d.word(w).to_string(), score: score + language, cost, whole });
+            out.push(Candidate { text: self.d.word(w).to_string(), score: score + language, cost, whole, plain: whole });
         }
     }
 }

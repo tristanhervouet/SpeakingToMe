@@ -554,7 +554,7 @@ impl WordEngine {
         self.0.write().unwrap().set_rows(&rows);
     }
 
-    /// The user's own words: their dictionary, and those learnt while typing.
+    /// The words of the user's own dictionary.
     pub fn set_personal(&self, words: Vec<String>) {
         self.0.write().unwrap().set_personal(&words);
     }
@@ -564,8 +564,30 @@ impl WordEngine {
         WordSuggestions { typed: s.typed, words: s.words, correction: s.correction }
     }
 
-    pub fn knows(&self, word: String) -> bool {
-        self.0.read().unwrap().knows(&word)
+    /// A word was written after `before`: 1 typed, 2 chosen in the bar, -1 taken back.
+    pub fn learn(&self, before: String, word: String, weight: f32, today: u32) {
+        self.0.write().unwrap().learn(&before, &word, weight, today);
+        // The long part leaves the suggestions available.
+        let words = self.0.read().unwrap().personal_words();
+        self.0.write().unwrap().set_personal_words(words);
+    }
+
+    /// The user put back what they had typed: never fixed again.
+    pub fn refuse(&self, typed: String) {
+        self.0.write().unwrap().refuse(&typed);
+    }
+
+    /// The user chose another word instead: it may be fixed again.
+    pub fn accept(&self, typed: String) {
+        self.0.write().unwrap().accept(&typed);
+    }
+
+    pub fn load_habits(&self, text: String, today: u32) {
+        self.0.write().unwrap().load_habits(&text, today);
+    }
+
+    pub fn save_habits(&self) -> String {
+        self.0.read().unwrap().save_habits()
     }
 }
 
@@ -670,6 +692,133 @@ pub fn sync_open(key: Vec<u8>, data: Vec<u8>) -> Result<String, DictationError> 
 pub fn sync_seal(key: Vec<u8>, json: String) -> Result<Vec<u8>, DictationError> {
     let key: [u8; 32] = key.try_into().map_err(|_| failed("E:sync_key", "bad key"))?;
     stm_sync::encrypt(&key, json.as_bytes()).map_err(|e| failed(&e, "sync seal"))
+}
+
+// --- WinPaste ---------------------------------------------------------------
+
+/// The key of a WinPaste sync folder, from its `meta.json` and the passphrase.
+#[uniffi::export]
+pub fn clips_join(meta_json: Vec<u8>, passphrase: String) -> Result<Vec<u8>, DictationError> {
+    stm_sync::clips::join(&meta_json, &passphrase).map(|k| k.to_vec()).map_err(|e| failed(&e, "clips join"))
+}
+
+/// What waits on the phone for a computer; see `stm_sync::clips`.
+#[derive(uniffi::Record)]
+pub struct ClipOutbox {
+    pub kept: Vec<u8>,
+    pub send: Vec<u8>,
+    pub mark: String,
+    pub changes: bool,
+}
+
+/// What can be done to a text from the phone.
+#[derive(uniffi::Enum)]
+pub enum ClipAction {
+    Copy,
+    Pin { on: bool },
+    File { folder: Option<String> },
+    Edit { title: String, text: Option<String> },
+    Delete,
+    Restore,
+}
+
+fn clips_key(key: Vec<u8>) -> Result<[u8; 32], DictationError> {
+    key.try_into().map_err(|_| failed("E:sync_key", "bad key"))
+}
+
+/// A text was copied on the phone. `own`: what waits, empty the first time; `files`: those of the computers.
+#[uniffi::export]
+pub fn clips_copied(key: Vec<u8>, own: Vec<u8>, files: Vec<Vec<u8>>, text: String, now: i64) -> Result<Vec<u8>, DictationError> {
+    stm_sync::clips::copied(&clips_key(key)?, &own, &files, &text, now).map_err(|e| failed(&e, "clips copied"))
+}
+
+#[uniffi::export]
+pub fn clips_act(key: Vec<u8>, own: Vec<u8>, files: Vec<Vec<u8>>, id: String, action: ClipAction, now: i64) -> Result<Vec<u8>, DictationError> {
+    use stm_sync::clips::Action;
+    let action = match action {
+        ClipAction::Copy => Action::Copy,
+        ClipAction::Pin { on } => Action::Pin(on),
+        ClipAction::File { folder } => Action::File(folder),
+        ClipAction::Edit { title, text } => Action::Edit(title, text),
+        ClipAction::Delete => Action::Delete,
+        ClipAction::Restore => Action::Restore,
+    };
+    stm_sync::clips::act(&clips_key(key)?, &own, &files, &id, action, now).map_err(|e| failed(&e, "clips act"))
+}
+
+/// What to keep and what to send, given the files of the computers.
+#[uniffi::export]
+pub fn clips_outbox(key: Vec<u8>, own: Vec<u8>, device: String, files: Vec<Vec<u8>>, now: i64) -> Result<ClipOutbox, DictationError> {
+    let o = stm_sync::clips::outbox(&clips_key(key)?, &own, &device, &files, now).map_err(|e| failed(&e, "clips outbox"))?;
+    Ok(ClipOutbox { kept: o.kept, send: o.send, mark: o.mark, changes: o.changes })
+}
+
+/// A text of the history: its beginning only, for the list.
+#[derive(uniffi::Record)]
+pub struct ClipLine {
+    pub id: String,
+    pub title: String,
+    pub start: String,
+    pub pinned: bool,
+    pub filed: bool,
+    /// With a formatting, which is lost if the text is changed here.
+    pub rich: bool,
+}
+
+#[derive(uniffi::Record)]
+pub struct ClipFolder {
+    pub id: String,
+    pub name: String,
+    /// Inside the one before it.
+    pub inside: bool,
+}
+
+/// The clipboard history of WinPaste, opened and merged, in memory only.
+#[derive(uniffi::Object)]
+pub struct ClipBook(stm_sync::clips::Clips);
+
+fn clip_line(c: &stm_sync::clips::Clip) -> ClipLine {
+    ClipLine { id: c.id.clone(), title: c.title.clone(), start: c.text.trim().chars().take(200).collect(), pinned: c.pinned, filed: c.filed(), rich: c.rich }
+}
+
+#[uniffi::export]
+impl ClipBook {
+    /// `files`: the sealed `.wps` files, as they are in the folder; `own`: what waits on the phone.
+    #[uniffi::constructor]
+    pub fn new(key: Vec<u8>, files: Vec<Vec<u8>>, own: Vec<u8>) -> Result<Arc<Self>, DictationError> {
+        stm_sync::clips::Clips::open(&clips_key(key)?, &files, &own).map(|c| Arc::new(Self(c))).map_err(|e| failed(&e, "clips open"))
+    }
+
+    pub fn count(&self) -> u32 {
+        self.0.len() as u32
+    }
+
+    /// Those holding a text.
+    pub fn folders(&self) -> Vec<ClipFolder> {
+        self.0.folders().iter().map(|f| ClipFolder { id: f.id.clone(), name: f.name.clone(), inside: false }).collect()
+    }
+
+    pub fn all_folders(&self) -> Vec<ClipFolder> {
+        self.0.all_folders().into_iter().map(|(id, name, inside)| ClipFolder { id: id.into(), name: name.into(), inside }).collect()
+    }
+
+    /// `scope`: "recent", "pinned" or "folder:<id>".
+    pub fn list(&self, query: String, scope: String, limit: u32) -> Vec<ClipLine> {
+        use stm_sync::clips::Scope;
+        let scope = match scope.as_str() {
+            "pinned" => Scope::Pinned,
+            s => s.strip_prefix("folder:").map_or(Scope::Recent, Scope::Folder),
+        };
+        self.0.list(&query, scope, limit as usize).into_iter().map(clip_line).collect()
+    }
+
+    pub fn get(&self, id: String) -> Option<ClipLine> {
+        self.0.get(&id).map(clip_line)
+    }
+
+    pub fn text(&self, id: String) -> Option<String> {
+        self.0.get(&id).map(|c| c.text.clone())
+    }
 }
 
 /// The dictated text with the spaces that join it to the field's text, as

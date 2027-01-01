@@ -147,6 +147,17 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("insert_effect", true)
         set(v) = sp.edit().putBoolean("insert_effect", v).apply()
 
+    /** The language of the phone, even when this app was given another one. */
+    val phoneLanguage: String
+        get() {
+            val all = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                appContext.getSystemService(android.app.LocaleManager::class.java).systemLocales
+            } else {
+                android.content.res.Resources.getSystem().configuration.locales
+            }
+            return if (all.isEmpty) "en" else all[0].language
+        }
+
     /** The arrangements kept (azerty, qwerty, qwertz), changed by a swipe on the space bar; first, that of the phone's language. */
     var keyLayouts: List<String>
         get() {
@@ -154,7 +165,7 @@ class Prefs(context: Context) {
             return Layouts.NAMES.filter { it in kept }.ifEmpty {
                 // Chosen in version 0.11, before there could be several.
                 val one = sp.getString("key_layout", null)?.takeIf { it in Layouts.NAMES }
-                listOf(one ?: Layouts.forLanguage(android.content.res.Resources.getSystem().configuration.locales[0].language))
+                listOf(one ?: Layouts.forLanguage(phoneLanguage))
             }
         }
         set(v) = sp.edit().putString("key_layouts", v.joinToString(",")).apply()
@@ -167,6 +178,14 @@ class Prefs(context: Context) {
     var numberRow: Boolean
         get() = sp.getBoolean("number_row", true)
         set(v) = sp.edit().putBoolean("number_row", v).apply()
+
+    /** The buttons left of the large microphone. */
+    var showKeyboardSwitch: Boolean
+        get() = sp.getBoolean("show_switch", true)
+        set(v) = sp.edit().putBoolean("show_switch", v).apply()
+    var showDictationLanguage: Boolean
+        get() = sp.getBoolean("show_language", true)
+        set(v) = sp.edit().putBoolean("show_language", v).apply()
 
     var keyVibration: Boolean
         get() = sp.getBoolean("key_vibration", true)
@@ -231,6 +250,48 @@ class Prefs(context: Context) {
     var syncKey: ByteArray?
         get() = sp.getString("sync_key", null)?.let { runCatching { Base64.decode(decrypt(it), Base64.NO_WRAP) }.getOrNull() }
         set(v) = sp.edit().apply { if (v == null) remove("sync_key") else putString("sync_key", encrypt(Base64.encodeToString(v, Base64.NO_WRAP))) }.apply()
+
+    // --- The history of WinPaste, only read ---
+
+    /** The key of the WinPaste folder, encrypted like the API keys; null when off. */
+    var clipsKey: ByteArray?
+        get() = sp.getString("clips_key", null)?.let { runCatching { Base64.decode(decrypt(it), Base64.NO_WRAP) }.getOrNull() }
+        set(v) = sp.edit().apply { if (v == null) remove("clips_key") else putString("clips_key", encrypt(Base64.encodeToString(v, Base64.NO_WRAP))) }.apply()
+    val clipsOn: Boolean get() = sp.contains("clips_key")
+
+    /** The Drive id of its `devices` folder, and when it was last read. */
+    var clipsFolder: String
+        get() = sp.getString("clips_folder", "")!!
+        set(v) = sp.edit().putString("clips_folder", v).apply()
+    var clipsLast: Long
+        get() = sp.getLong("clips_last", 0)
+        set(v) = sp.edit().putLong("clips_last", v).apply()
+
+    /** The texts copied on this phone go there too. */
+    var clipsSend: Boolean
+        get() = sp.getBoolean("clips_send", true)
+        set(v) = sp.edit().putBoolean("clips_send", v).apply()
+
+    /** Also those their app marks as confidential, such as passwords. */
+    var clipsSecret: Boolean
+        get() = sp.getBoolean("clips_secret", false)
+        set(v) = sp.edit().putBoolean("clips_secret", v).apply()
+
+    /** When the last copy seen was made, so as to take each one once. */
+    var clipsCopied: Long
+        get() = sp.getLong("clips_copied", 0)
+        set(v) = sp.edit().putLong("clips_copied", v).apply()
+
+    /** The Drive id of this phone's file, what it holds, and whether it is behind. */
+    var clipsFile: String
+        get() = sp.getString("clips_file", "")!!
+        set(v) = sp.edit().putString("clips_file", v).apply()
+    var clipsSent: String
+        get() = sp.getString("clips_sent", "")!!
+        set(v) = sp.edit().putString("clips_sent", v).apply()
+    var clipsWaiting: Boolean
+        get() = sp.getBoolean("clips_waiting", false)
+        set(v) = sp.edit().putBoolean("clips_waiting", v).apply()
 
     /** This phone's name in the folder: `devices/<id>.stm`, written by this phone only. */
     val deviceId: String

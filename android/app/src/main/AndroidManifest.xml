@@ -32,6 +32,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Opened by the keyboard, over the app where it is used. -->
+        <activity
+            android:name=".ClipEditActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/EditTheme"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
         <service
             android:name=".VoiceKeyboardService"
             android:exported="true"

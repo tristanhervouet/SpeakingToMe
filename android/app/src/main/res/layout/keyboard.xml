@@ -17,6 +17,7 @@
         <FrameLayout android:id="@+id/offer_area" android:layout_width="match_parent" android:layout_height="wrap_content" />
 
         <LinearLayout
+            android:id="@+id/bar"
             android:layout_width="match_parent"
             android:layout_height="50dp"
             android:gravity="center_vertical"
@@ -99,6 +100,18 @@
                         android:textStyle="bold" />
                 </LinearLayout>
             </FrameLayout>
+
+            <!-- The history of WinPaste, once it is set up in the app. -->
+            <ImageView
+                android:id="@+id/clips"
+                android:layout_width="42dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bar_button"
+                android:contentDescription="@string/clips_title"
+                android:scaleType="center"
+                android:src="@drawable/ic_key_clipboard"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/correct"

@@ -1,5 +1,6 @@
 package com.speakingtome.keyboard
 
+import android.content.Context
 import android.util.Log
 import com.speakingtome.core.WordEngine
 import com.speakingtome.core.WordSuggestions
@@ -9,19 +10,22 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 /**
- * The words the keyboard proposes. Everything happens on the phone; the only
- * thing kept is the list of unknown words typed several times (names, slang),
- * which the settings can erase.
+ * The words the keyboard proposes. Everything happens on the phone. What is
+ * kept there: how often words are typed, and which follow which, never the
+ * sentences; the settings can erase it.
  */
 class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
     private var engine: WordEngine? = null
     private var loading: Job? = null
     private var job: Job? = null
     private var layout = ""
-    /** What the personal words were made from, to rebuild them only when it changes. */
-    private var personal = ""
+    /** The dictation dictionary last given to the engine; null: nothing of the user's yet. */
+    private var personal: String? = null
+    @Volatile private var changed = false
+    private val oneByOne = Dispatchers.Default.limitedParallelism(1)
     /** The last answer, used as it is when the space comes right after. */
     private var last: Pair<String, WordSuggestions>? = null
 
@@ -29,7 +33,7 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
     fun prepare(arrangement: String) {
         if (loading?.isActive == true) return
         loading = scope.launch {
-            withContext(Dispatchers.Default) {
+            withContext(oneByOne) {
                 runCatching {
                     if (engine == null) {
                         val t = System.currentTimeMillis()
@@ -43,9 +47,13 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
                         layout = arrangement
                         e.setRows(Layouts.lettersOf(arrangement))
                     }
-                    val source = prefs.dictionary + prefs.typedWords
-                    if (source != personal) {
-                        personal = source
+                    if (personal == null || forgotten) {
+                        forgotten = false
+                        changed = false
+                        e.loadHabits(habits(), today())
+                    }
+                    if (prefs.dictionary != personal) {
+                        personal = prefs.dictionary
                         e.setPersonal(own())
                     }
                 }.onFailure { Log.w("SpeakingToMe", "suggestions not ready", it) }
@@ -54,19 +62,19 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
         }
     }
 
-    /** The words of the dictation dictionary, and those typed often enough. */
-    private fun own(): List<String> {
-        val written = prefs.dictionary.lines().flatMap { line ->
-            val text = if ("=>" in line) "" else line.substringAfter("->")
-            text.split(' ', '\t').filter { w -> w.length >= 2 && w.all { it.isLetter() || it == '\'' || it == '-' } }
-        }
-        return (written + typed().filter { it.value >= KNOWN_AFTER }.keys).distinct()
-    }
+    /** The words of the dictation dictionary. */
+    private fun own(): List<String> = prefs.dictionary.lines().flatMap { line ->
+        val text = if ("=>" in line) "" else line.substringAfter("->")
+        text.split(' ', '\t').filter { w -> w.length >= 2 && w.all { it.isLetter() || it == '\'' || it == '-' } }
+    }.distinct()
 
-    private fun typed(): Map<String, Int> = runCatching {
-        val o = JSONObject(prefs.typedWords)
-        o.keys().asSequence().associateWith { o.optInt(it) }
-    }.getOrDefault(emptyMap())
+    /** What was kept last time; before 0.13, only a count of the unknown words. */
+    private fun habits(): String {
+        val file = file(prefs.appContext)
+        if (file.exists()) return file.readText()
+        val old = runCatching { JSONObject(prefs.typedWords) }.getOrDefault(JSONObject())
+        return old.keys().asSequence().joinToString("\n") { "w\t$it\t${old.optInt(it)}\t${today()}\t${if (old.optInt(it) >= 2) 1 else 0}" }
+    }
 
     /** Answers on the main thread, unless a newer question replaces this one. */
     fun ask(before: String, answer: (WordSuggestions) -> Unit) {
@@ -84,16 +92,46 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
     fun now(before: String): WordSuggestions? =
         last?.takeIf { it.first == before }?.second ?: runCatching { engine?.suggest(before) }.getOrNull()
 
-    /** An unknown word typed and kept; `sure`: the user insisted on it. */
-    fun learn(word: String, sure: Boolean) {
+    /** A word typed and kept, or the one written in its place; `before` is the text before it. */
+    fun typed(before: String, word: String) = change { it.learn(before, word, 1f, today()) }
+
+    /** A word touched in the bar, instead of what was typed. */
+    fun chosen(before: String, typed: String, word: String) = change {
+        // What was typed, kept as it is: a correction refused.
+        if (word == typed) it.refuse(typed) else it.accept(typed)
+        it.learn(before, word, 2f, today())
+    }
+
+    /** A correction undone: never done again. */
+    fun undone(before: String, typed: String, written: String) = change {
+        it.refuse(typed)
+        it.learn(before, written, -1f, today())
+        it.learn(before, typed, 2f, today())
+    }
+
+    /** One at a time, in order, without holding up the keys. */
+    private fun change(what: (WordEngine) -> Unit) {
         val e = engine ?: return
-        if (word.length < 3 || word.length > 30 || word.any { !it.isLetter() && it != '\'' && it != '-' } || e.knows(word)) return
-        val all = typed().toMutableMap()
-        all[word] = if (sure) maxOf(KNOWN_AFTER, (all[word] ?: 0) + 1) else (all[word] ?: 0) + 1
-        // The rare ones go first when there are too many.
-        val keep = if (all.size > MOST) all.entries.sortedByDescending { it.value }.take(MOST - 200).associate { it.toPair() } + (word to all.getValue(word)) else all
-        prefs.typedWords = JSONObject(keep).toString()
-        if (all.getValue(word) >= KNOWN_AFTER) prepare(layout)
+        scope.launch(oneByOne) {
+            if (e !== engine) return@launch
+            runCatching { what(e) }.onFailure { Log.w("SpeakingToMe", "habit not kept: ${it.javaClass.simpleName}") }
+            changed = true
+        }
+    }
+
+    /** Writes the habits down, when the keyboard closes. */
+    fun save() {
+        val e = engine ?: return
+        scope.launch(oneByOne) {
+            if (!changed || forgotten || e !== engine) return@launch
+            changed = false
+            runCatching {
+                val file = file(prefs.appContext)
+                val part = File(file.path + ".part")
+                part.writeText(e.saveHabits())
+                part.renameTo(file)
+            }.onFailure { Log.w("SpeakingToMe", "habits not saved: ${it.javaClass.simpleName}") }
+        }
     }
 
     fun close() {
@@ -106,7 +144,17 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
 
     companion object {
         val LANGUAGES = listOf("fr", "en")
-        private const val KNOWN_AFTER = 2
-        private const val MOST = 2000
+
+        /** Erased from the settings: the engine must forget too. */
+        @Volatile private var forgotten = false
+
+        private fun file(context: Context) = File(context.noBackupFilesDir, "habits.txt")
+        private fun today() = (System.currentTimeMillis() / 86_400_000).toUInt()
+
+        fun forget(prefs: Prefs) {
+            forgotten = true
+            prefs.typedWords = "{}"
+            file(prefs.appContext).delete()
+        }
     }
 }

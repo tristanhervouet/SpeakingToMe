@@ -62,7 +62,7 @@ object Sync {
     suspend fun join(context: Context, passphrase: String, token: String? = null): Int = withContext(Dispatchers.IO) {
         val prefs = Prefs(context)
         val drive = Drive(token ?: token(context))
-        val folder = drive.findFolder() ?: throw Failed("E:no_sync_folder")
+        val folder = drive.findFolder(".stm") ?: throw Failed("E:no_sync_folder")
         val meta = drive.download(folder.meta)
         val key = try {
             syncJoin(meta, passphrase)
@@ -133,7 +133,7 @@ object Sync {
         val device = prefs.deviceId
         history.setDictionary(prefs.dictionary)
         if (prefs.syncDevicesFolder.isEmpty()) {
-            val folder = drive.findFolder() ?: throw Failed("E:no_sync_folder")
+            val folder = drive.findFolder(".stm") ?: throw Failed("E:no_sync_folder")
             prefs.syncFolder = folder.id
             prefs.syncDevicesFolder = folder.devices
         }
@@ -185,7 +185,7 @@ object Sync {
         AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE))).build()
 
     /** An access token, without any screen when the user already agreed. */
-    private fun token(context: Context): String {
+    internal fun token(context: Context): String {
         val r: AuthorizationResult = try {
             Tasks.await(Identity.getAuthorizationClient(context).authorize(authorizationRequest()))
         } catch (e: java.util.concurrent.ExecutionException) {
@@ -365,29 +365,33 @@ object Sync {
 
     // --- Google Drive ---------------------------------------------------------------
 
-    private class Folder(val id: String, val devices: String, val meta: String)
+    internal class Folder(val id: String, val devices: String, val meta: String)
 
-    private class DriveFile(val id: String, val name: String)
+    internal class DriveFile(val id: String, val name: String, /** Changes with the content. */ val version: String)
 
-    private class Drive(private val token: String) {
+    internal class Drive(private val token: String) {
         /**
          * The folder Windows made: the one holding a `meta.json` and a
-         * `devices` folder, the most recently changed if there are several.
+         * `devices` folder with files of this kind (`.stm`, or `.wps` for
+         * WinPaste, whose folder looks the same), the most recently changed
+         * if there are several.
          */
-        fun findFolder(): Folder? {
+        fun findFolder(kind: String): Folder? {
             val metas = query("name = 'meta.json' and trashed = false", "files(id,parents,modifiedTime)", "modifiedTime desc")
             for (i in 0 until metas.length()) {
                 val m = metas.getJSONObject(i)
                 val parent = m.optJSONArray("parents")?.optString(0) ?: continue
                 val devices = list("'$parent' in parents and name = 'devices' and mimeType = '$FOLDER_MIME' and trashed = false")
-                if (devices.isNotEmpty()) return Folder(parent, devices.first().id, m.getString("id"))
+                for (d in devices) {
+                    if (list("'${d.id}' in parents and trashed = false").any { it.name.endsWith(kind) }) return Folder(parent, d.id, m.getString("id"))
+                }
             }
             return null
         }
 
         fun list(q: String): List<DriveFile> {
-            val files = query(q, "files(id,name)", null)
-            return (0 until files.length()).map { files.getJSONObject(it).let { f -> DriveFile(f.getString("id"), f.getString("name")) } }
+            val files = query(q, "files(id,name,md5Checksum,modifiedTime)", null)
+            return (0 until files.length()).map { files.getJSONObject(it).let { f -> DriveFile(f.getString("id"), f.getString("name"), f.optString("md5Checksum").ifEmpty { f.optString("modifiedTime").filter(Char::isDigit) }) } }
         }
 
         private fun query(q: String, fields: String, order: String?): JSONArray {

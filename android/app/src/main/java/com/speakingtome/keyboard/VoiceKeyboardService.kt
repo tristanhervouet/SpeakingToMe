@@ -10,6 +10,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
+import com.speakingtome.core.ClipLine
+import com.speakingtome.core.ClipAction
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
@@ -49,7 +51,7 @@ import kotlinx.coroutines.launch
  */
 class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     private enum class Phase { IDLE, RECORDING, PROCESSING }
-    private enum class Panel { LETTERS, SYMBOLS, MORE_SYMBOLS, NUMBERS, EMOJI }
+    private enum class Panel { LETTERS, SYMBOLS, MORE_SYMBOLS, NUMBERS, EMOJI, CLIPS }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val engine by lazy { Engine() }
@@ -74,6 +76,12 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     private lateinit var voice: VoicePanel
     private lateinit var keys: KeysView
     private lateinit var emojis: EmojiPanel
+    private lateinit var clips: ClipPanel
+    private lateinit var clipKey: View
+    private lateinit var bar: View
+    /** The keys write in the search of the clipboard, not in the field. */
+    private var searching = false
+    private var clipJob: Job? = null
     private lateinit var offerArea: FrameLayout
     private var panel = Panel.LETTERS
     private var kind = FieldKind.TEXT
@@ -105,11 +113,39 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         super.onCreate()
         prefs = Prefs(this)
         words = Words(prefs, scope)
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(onCopy)
     }
 
-    private class Fix(val typed: String, val written: String, val after: String)
+    // Android lets only the keyboard in use see what is copied in the other apps.
+    private val onCopy = ClipboardManager.OnPrimaryClipChangedListener { takeCopy() }
+
+    /** Adds what was just copied on the phone to the history of WinPaste. */
+    private fun takeCopy() {
+        if (!prefs.clipsOn || !prefs.clipsSend) return
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        val about = clipboard.primaryClipDescription ?: return
+        if (about.timestamp == prefs.clipsCopied) return
+        prefs.clipsCopied = about.timestamp
+        // Marked by the app it comes from, such as a password manager.
+        val secret = about.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+        if ((secret && !prefs.clipsSecret) || !about.hasMimeType("text/*")) return
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return
+        if (text.isBlank() || text.length > CLIP_MAX) return
+        scope.launch {
+            try {
+                Clips.copied(this@VoiceKeyboardService, text)
+            } catch (e: com.speakingtome.core.DictationException.Failed) {
+                Log.w("SpeakingToMe", "copy not kept: ${e.code}")
+            } catch (e: java.io.IOException) {
+                Log.w("SpeakingToMe", "copy not kept: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private class Fix(val typed: String, val written: String, val after: String, val before: String)
 
     override fun onDestroy() {
+        getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(onCopy)
         words.close()
         recorder.cancel()
         scope.cancel()
@@ -132,6 +168,12 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         slots.forEach { slot -> slot.setOnClickListener { haptic(it); pick(slot.text.toString()) } }
         wide = listOf(v.findViewById<View>(R.id.key_switch), lang, status)
         compact = false
+        bar = v.findViewById(R.id.bar)
+        clipKey = v.findViewById<android.widget.ImageView>(R.id.clips).apply {
+            setColorFilter(getColor(R.color.key_text))
+            setOnClickListener { haptic(it); openClips() }
+        }
+        searching = false
         mic.setOnTouchListener { view, e -> onMicTouch(view, e); true }
         lang.setOnClickListener { haptic(it); cycleLanguage() }
         v.findViewById<android.widget.ImageView>(R.id.key_switch).apply {
@@ -143,8 +185,10 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         val overlay = KeyOverlay(this)
         keys = KeysView(this, overlay).also { it.listener = this }
         emojis = EmojiPanel(this, prefs, { haptic(keys); type(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
+        clips = ClipPanel(this, { haptic(keys); insertClip(it) }, { what, c -> haptic(keys); doToClip(what, c) }, { c, f -> haptic(keys); changeClip(c.id, ClipAction.File(f)) }, { haptic(keys); searchClips(it) }, { haptic(keys); show(Panel.LETTERS) }, ::onBackspaceTouch)
         v.findViewById<LinearLayout>(R.id.column).apply {
             val wide = LinearLayout.LayoutParams.MATCH_PARENT
+            addView(clips, LinearLayout.LayoutParams(wide, 0))
             addView(keys, LinearLayout.LayoutParams(wide, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(emojis, LinearLayout.LayoutParams(wide, 0))
         }
@@ -220,7 +264,10 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         val size = when (prefs.keySize) { "small" -> 204; "large" -> 256; else -> 228 }
         keys.heightDp = if (landscape()) minOf(size - 60, 172) else size
         kind = kindOf(info)
-        if (!restarting) {
+        clipKey.visibility = if (clipsAllowed()) View.VISIBLE else View.GONE
+        showWide(!compact)
+        if (!restarting || !clipsAllowed()) {
+            searching = false
             keys.shift = Shift.OFF
             symbolTyped = false
             show(if (kind == FieldKind.NUMBER || kind == FieldKind.PHONE) Panel.NUMBERS else Panel.LETTERS)
@@ -231,6 +278,13 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         setUpWords(info)
         lang.text = languageLabel(prefs.language)
         if (phase == Phase.IDLE) showIdle()
+        if (!restarting) {
+            takeCopy() // Made while the keyboard was not running.
+            scope.launch {
+                Clips.sendQuietly(this@VoiceKeyboardService)
+                Clips.refreshQuietly(this@VoiceKeyboardService)
+            }
+        }
         // Opened from another keyboard's microphone key: listen at once.
         val byVoice = imm().currentInputMethodSubtype?.mode == "voice"
         if (byVoice && !restarting && phase == Phase.IDLE) {
@@ -242,7 +296,14 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         offer?.dismiss()
-        if (root != null) keys.release()
+        words.save()
+        clipJob?.cancel()
+        if (root != null) {
+            keys.release()
+            // The next field starts on the letters, without what was searched.
+            clips.query = ""
+            if (searching || panel == Panel.CLIPS) show(Panel.LETTERS, search = false)
+        }
         if (phase == Phase.RECORDING) cancelDictation(null)
         super.onFinishInputView(finishingInput)
     }
@@ -420,12 +481,18 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     /** Never a password field, incognito mode or a password manager. */
     private fun mayRead(info: EditorInfo?): Boolean {
         if (info == null) return false
-        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        val cls = info.inputType and InputType.TYPE_MASK_CLASS
-        val password = (cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
-            (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         val incognito = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        return !password && !incognito && fieldTextAllowed(info.packageName.orEmpty())
+        return !isPassword(info) && !incognito && fieldTextAllowed(info.packageName.orEmpty())
+    }
+
+    private fun isPassword(info: EditorInfo?): Boolean {
+        val type = info?.inputType ?: return false
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation in PASSWORD_VARIATIONS
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
     }
 
     // --- Correction ------------------------------------------------------------
@@ -571,6 +638,11 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     }
 
     override fun onText(text: String) {
+        if (searching) {
+            clips.query += text
+            keys.shift = Shift.OFF
+            return
+        }
         val space = autoSpace
         autoSpace = false
         if (text in ENDS && endWord(text, space)) {
@@ -586,6 +658,12 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     }
 
     override fun onKey(code: KeyCode) {
+        if (searching && code == KeyCode.SPACE) {
+            clips.query += " "
+            return
+        }
+        // The results in full, in place of the keys.
+        if (searching && code == KeyCode.ENTER) return show(Panel.CLIPS)
         when (code) {
             KeyCode.SPACE -> space()
             KeyCode.ENTER -> pressEnter()
@@ -649,6 +727,10 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     /** Held down, it deletes letter by letter, then word by word. */
     override fun onBackspace(count: Int) {
+        if (searching) {
+            clips.query = if (count >= KeysView.WORDS_AFTER) "" else clips.query.dropLast(1)
+            return
+        }
         lastSpaceAt = 0L
         autoSpace = false
         val ic = currentInputConnection ?: return
@@ -662,7 +744,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
                 ic.commitText(fix.typed + fix.after, 1)
                 ic.endBatchEdit()
                 // The user insists: never fixed again.
-                if (learning) words.learn(fix.typed, sure = true)
+                if (learning) words.undone(fix.before, fix.typed, fix.written)
                 return
             }
         }
@@ -676,6 +758,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     /** One character left or right; never past the ends, where the arrow would leave the field. */
     override fun onCursor(step: Int) {
+        if (searching) return
         val ic = currentInputConnection ?: return
         val more = if (step < 0) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
         if (!more.isNullOrEmpty()) sendDownUpKeyEvents(if (step < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -683,10 +766,24 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     override fun onSpaceHeld() = imm().showInputMethodPicker()
 
-    /** The keys of one panel, in the arrangement chosen. */
-    private fun show(p: Panel) {
+    /** The keys of one panel, in the arrangement chosen; the clipboard stays above them while it is searched. */
+    private fun show(p: Panel, search: Boolean = searching && p != Panel.CLIPS && p != Panel.EMOJI) {
+        // Exactly the height of the keys replaced; they keep their last one while hidden.
+        val full = keys.height
         panel = p
-        if (p != Panel.EMOJI) {
+        searching = search
+        // The clipboard takes the place of the bar too: one more text is seen.
+        bar.visibility = if (search || p == Panel.CLIPS) View.GONE else View.VISIBLE
+        if (clips.searching != search) clips.searching = search
+        clips.visibility = if (search || p == Panel.CLIPS) View.VISIBLE else View.GONE
+        if (search || p == Panel.CLIPS) {
+            val above = (if (landscape()) 92 else 176) * resources.displayMetrics.density
+            clips.layoutParams = clips.layoutParams.apply { height = if (search) above.toInt() else full + (BAR_DP * resources.displayMetrics.density).toInt() }
+        }
+        if (p == Panel.CLIPS) {
+            keys.visibility = View.GONE
+            emojis.visibility = View.GONE
+        } else if (p != Panel.EMOJI) {
             keys.layout = when (p) {
                 Panel.SYMBOLS -> Layouts.symbols(kind)
                 Panel.MORE_SYMBOLS -> Layouts.moreSymbols(kind)
@@ -702,12 +799,114 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
             emojis.visibility = View.GONE
             updateShift()
         } else {
-            // Exactly the height of the keys it replaces.
-            emojis.layoutParams = emojis.layoutParams.apply { height = keys.height }
+            emojis.layoutParams = emojis.layoutParams.apply { height = full }
             emojis.visibility = View.VISIBLE
             keys.visibility = View.GONE
             emojis.open()
         }
+    }
+
+    // --- The clipboard of WinPaste ------------------------------------------------
+
+    /** Never beside a password: what was copied may be one. */
+    private fun clipsAllowed() = prefs.clipsOn && !isPassword(currentInputEditorInfo)
+
+    private fun openClips() {
+        if (phase != Phase.IDLE) return
+        setCompact(false)
+        clips.open()
+        show(Panel.CLIPS)
+        clipJob?.cancel()
+        clipJob = scope.launch {
+            // What the phone already has, at once; then what changed.
+            Clips.load(this@VoiceKeyboardService)?.let(clips::show)
+            if (System.currentTimeMillis() - prefs.clipsLast < CLIPS_FRESH_MS) return@launch
+            clips.note(getString(R.string.clips_refreshing))
+            try {
+                clips.show(Clips.refresh(this@VoiceKeyboardService))
+                clips.note(null)
+            } catch (e: Sync.NeedsConsent) {
+                clips.note(getString(R.string.clips_consent))
+            } catch (e: Sync.Failed) {
+                Clips.load(this@VoiceKeyboardService)?.let(clips::show)
+                clips.note(clipsError(this@VoiceKeyboardService, e.code))
+            }
+        }
+    }
+
+    private fun searchClips(on: Boolean) {
+        keys.shift = Shift.OFF
+        if (on) show(Panel.LETTERS, search = true) else show(Panel.CLIPS)
+    }
+
+    private fun doToClip(what: ClipPanel.Do, c: ClipLine) {
+        when (what) {
+            ClipPanel.Do.PIN -> changeClip(c.id, ClipAction.Pin(!c.pinned))
+            ClipPanel.Do.DELETE -> changeClip(c.id, ClipAction.Delete) {
+                clips.note(getString(R.string.clips_deleted)) { clips.note(null); changeClip(c.id, ClipAction.Restore) }
+            }
+            ClipPanel.Do.EDIT -> startActivity(
+                Intent(this, ClipEditActivity::class.java).putExtra(ClipEditActivity.ID, c.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+            )
+            ClipPanel.Do.COPY, ClipPanel.Do.SHARE -> scope.launch {
+                val text = Clips.load(this@VoiceKeyboardService)?.text(c.id) ?: return@launch
+                if (text.length > CLIP_MAX) {
+                    Toast.makeText(this@VoiceKeyboardService, R.string.clips_too_long, Toast.LENGTH_SHORT).show()
+                } else if (what == ClipPanel.Do.COPY) {
+                    val clipboard = getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText("WinPaste", text))
+                    // Counted here, whether or not the copies of the phone are kept.
+                    prefs.clipsCopied = clipboard.primaryClipDescription?.timestamp ?: 0
+                    changeClip(c.id, ClipAction.Copy) {
+                        clips.toTop()
+                        clips.note(getString(R.string.clips_copied))
+                        clips.postDelayed({ clips.endNote(getString(R.string.clips_copied)) }, 3_000)
+                    }
+                } else {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+    }
+
+    /** At once on the phone, then on the computers. */
+    private fun changeClip(id: String, action: ClipAction, then: () -> Unit = {}) {
+        scope.launch {
+            try {
+                clips.note(null)
+                clips.show(Clips.act(this@VoiceKeyboardService, id, action))
+                then()
+                Clips.sendQuietly(this@VoiceKeyboardService, asked = true)
+            } catch (e: com.speakingtome.core.DictationException.Failed) {
+                clips.note(clipsError(this@VoiceKeyboardService, e.code))
+            } catch (e: java.io.IOException) {
+                clips.note(clipsError(this@VoiceKeyboardService, "E:" + e.javaClass.simpleName))
+            }
+        }
+    }
+
+    /** Writes a copied text in the field, in several pieces when it is long. */
+    private fun insertClip(text: String) {
+        val ic = currentInputConnection ?: return
+        if (!clipsAllowed()) return
+        if (text.length > CLIP_MAX) {
+            Toast.makeText(this, R.string.clips_too_long, Toast.LENGTH_SHORT).show()
+            return
+        }
+        ic.beginBatchEdit()
+        var from = 0
+        while (from < text.length) {
+            var to = minOf(from + 20_000, text.length)
+            if (to < text.length && text[to - 1].isHighSurrogate()) to--
+            ic.commitText(text.substring(from, to), 1)
+            from = to
+        }
+        ic.endBatchEdit()
+        fixed = null
+        autoSpace = false
+        clips.query = ""
+        show(Panel.LETTERS, search = false)
     }
 
     private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -740,6 +939,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     /** A capital where the field wants one: at the start of a sentence, most often. */
     private fun updateShift() {
+        if (searching) return
         if (root == null || panel != Panel.LETTERS || keys.shift == Shift.LOCKED || keys.shiftIsHeld()) return
         val type = currentInputEditorInfo?.inputType ?: 0
         val caps = type != InputType.TYPE_NULL && (currentInputConnection?.getCursorCapsMode(type) ?: 0) != 0
@@ -759,7 +959,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
     /** What this field allows: nothing in passwords, addresses and codes. */
     private fun setUpWords(info: EditorInfo) {
         val type = info.inputType
-        val spoken = android.content.res.Resources.getSystem().configuration.locales[0].language
+        val spoken = prefs.phoneLanguage
         val known = spoken in Words.LANGUAGES || arrangement() == "azerty" || prefs.language in Words.LANGUAGES
         val variation = type and InputType.TYPE_MASK_VARIATION
         val text = type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
@@ -777,7 +977,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
 
     /** A key was just typed: the words take the place of the large microphone. */
     private fun typing() {
-        if (!proposing || phase != Phase.IDLE || panel == Panel.EMOJI) return
+        if (!proposing || phase != Phase.IDLE || panel == Panel.EMOJI || panel == Panel.CLIPS) return
         if (!compact) {
             slots.forEach { it.text = "" }
             setCompact(true)
@@ -821,13 +1021,24 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         }
     }
 
+    /** The neighbours of the large microphone, those the settings leave. */
+    private fun showWide(on: Boolean) = wide.forEach {
+        val chosen = when (it.id) {
+            R.id.key_switch -> prefs.showKeyboardSwitch
+            R.id.lang -> prefs.showDictationLanguage
+            else -> true
+        }
+        it.visibility = if (on && chosen) View.VISIBLE else View.GONE
+    }
+
     /** Three words and a small microphone, or the large microphone with its neighbours. */
     private fun setCompact(on: Boolean) {
         if (!on) widen?.cancel()
         if (compact == on) return
         compact = on
         strip.visibility = if (on) View.VISIBLE else View.GONE
-        wide.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+        showWide(!on)
+        clipKey.visibility = if (!on && clipsAllowed()) View.VISIBLE else View.GONE
         if (phase == Phase.IDLE) correctKey.visibility = if (on) View.GONE else View.VISIBLE
         mic.layoutParams = (mic.layoutParams as LinearLayout.LayoutParams).apply {
             width = if (on) (56 * resources.displayMetrics.density).toInt() else 0
@@ -847,7 +1058,7 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         if (word.isEmpty() || typed == null) return
         val ic = currentInputConnection ?: return
         fixed = null
-        if (word == typed && learning) words.learn(word, sure = true)
+        if (learning) words.chosen(before.dropLast(typed.length), typed, word)
         ic.beginBatchEdit()
         if (typed.isNotEmpty()) ic.deleteSurroundingText(typed.length, 0)
         ic.commitText("$word ", 1)
@@ -879,21 +1090,16 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         if (r.typed.isEmpty()) return false
         val right = r.correction.takeIf { correcting }
         if (right == null) {
-            if (learning) words.learn(plainForm(before, r.typed), sure = false)
+            if (learning) words.typed(before.dropLast(r.typed.length), r.typed)
             return false
         }
         ic.beginBatchEdit()
         ic.deleteSurroundingText(r.typed.length, 0)
         ic.commitText(right + mark, 1)
         ic.endBatchEdit()
-        fixed = Fix(r.typed, right, mark)
+        fixed = Fix(r.typed, right, mark, before.dropLast(r.typed.length))
+        if (learning) words.typed(before.dropLast(r.typed.length), right)
         return true
-    }
-
-    /** Without the capital that only comes from the start of the sentence. */
-    private fun plainForm(before: String, word: String): String {
-        val left = before.dropLast(word.length).trimEnd(' ')
-        return if (left.isEmpty() || left.last() in ".!?…\n") word.replaceFirstChar { it.lowercase() } else word
     }
 
     private var repeat: Job? = null
@@ -1030,6 +1236,12 @@ class VoiceKeyboardService : InputMethodService(), KeysView.Listener {
         /** The marks that end a word. */
         private const val ENDS = ".,!?;:)…"
         private const val WIDEN_MS = 2_500L
+        /** The height of the bar, as in keyboard.xml. */
+        private const val BAR_DP = 50
+        /** Read less than this ago, the clipboard is not asked for again. */
+        private const val CLIPS_FRESH_MS = 15_000L
+        /** Android refuses more in one go; nobody wants that much in a message either. */
+        private const val CLIP_MAX = 200_000
         private const val DOUBLE_TAP_MS = 300L
         private const val DOUBLE_SPACE_MS = 1_000L
         private const val MAX_RECORDING_MS = 120_000L

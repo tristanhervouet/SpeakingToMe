@@ -45,6 +45,13 @@ class LayoutsTest {
     }
 
     @Test
+    fun onlyDigitsAreShownInTheCorner() {
+        fun hints(numbers: Boolean) = Layouts.letters("azerty", numbers).rows.flatMap { it.keys }.mapNotNull { it.hint }
+        assertEquals(emptyList<String>(), hints(true))
+        assertEquals("1234567890".map { it.toString() }, hints(false))
+    }
+
+    @Test
     fun layoutOfTheLanguage() {
         assertEquals("azerty", Layouts.forLanguage("fr"))
         assertEquals("qwertz", Layouts.forLanguage("de"))

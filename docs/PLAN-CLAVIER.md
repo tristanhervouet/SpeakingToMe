@@ -133,15 +133,65 @@ Votre compte développeur, le paiement et l'envoi final restent entre vos mains.
 
 **Ce qui aide.** WinPaste synchronise déjà un dossier chiffré (`WinPaste-Sync`), avec la même méthode que Speaking To Me : XChaCha20-Poly1305, clé tirée d'une phrase secrète par Argon2. Notre code de lecture et de connexion à Drive peut servir aux deux.
 
+Étapes 1 et 2 faites dans la version 0.13.0 (textes seulement).
+
 1. **Lire** : un bouton presse-papiers ouvre un panneau avec les derniers éléments, les épinglés, les dossiers et la recherche. Toucher un élément l'écrit dans le champ.
-2. **Écrire** : ce qui est copié sur le téléphone rejoint WinPaste, si vous l'activez.
-3. **Images**, dans les applications qui les acceptent.
+2. **Écrire** : ce qui est copié sur le téléphone rejoint WinPaste, sauf si vous le décochez. Le fichier du téléphone est une boîte d'envoi : un texte en sort dès qu'un PC l'a pris, ou après 20 jours.
+3. **Actions**, les mêmes que sur le PC : ouvrir en grand, copier, partager, épingler, ranger, modifier, supprimer. Faites dans la version 0.13.0. Créer ou renommer un dossier se fait encore sur le PC.
+4. **Images**, dans les applications qui les acceptent.
 
 **Précautions**
 - WinPaste garde parfois des données sensibles : panneau masqué dans les champs de mot de passe, base chiffrée sur le téléphone, désactivé par défaut.
 - Android ne laisse lire le presse-papiers qu'au clavier actif ou à l'application affichée. Seul ce qui est copié pendant que notre clavier est choisi pourra donc être capturé.
-- Le téléphone écrit son propre fichier, comme chaque PC, et ne modifie jamais ceux des autres.
+- Le téléphone écrit son propre fichier, comme chaque PC, et n'écrit jamais dans ceux des autres.
+- Ce qu'on change sur le téléphone (épingler, ranger, modifier, supprimer) est gardé comme un changement, puis appliqué à la version la plus récente du texte : rien d'ancien ne revient.
 - Le format de WinPaste est à la version 2. Un test commun aux deux projets évitera d'en casser la lecture.
+
+### Phase 6 : les GIF
+
+Une touche GIF à côté des emojis ouvre une recherche et des GIF du moment ; un appui envoie l'image dans la conversation.
+
+- **Insertion.** Android prévoit l'envoi d'images par le clavier (`commitContent`). Chaque application dit si elle accepte les GIF : sinon, la touche est grisée ou propose de copier le lien. C'est le même mécanisme que pour les images de WinPaste : à faire ensemble.
+- **Source.** L'API de Tenor (Google) a fermé le 30 juin 2026. Restent surtout **Klipy** et **Giphy**. À vérifier avant de choisir : prix, limites, mention obligatoire du logo, conditions pour un clavier.
+- **Clé.** Le dépôt est public : la clé ne doit pas y être. Soit chacun met la sienne, soit elle est ajoutée au moment de la compilation.
+- **Vie privée.** Ce qu'on cherche part chez le fournisseur : le dire dans les réglages, touche désactivée par défaut, filtre de contenu actif.
+- **Recherche.** Réutiliser celle du presse-papiers : résultats au-dessus des touches.
+
+### Phase 7 : de meilleures suggestions
+
+**Fait dans la version 0.13.0** (points 1 à 3) :
+
+1. **Vos mots fréquents** montent dans les propositions, même s'ils sont déjà au dictionnaire. Une habitude compte moitié moins après 60 jours ; un mot inconnu appris reste connu.
+2. **Vos enchaînements** : ce que vous écrivez après un mot, ou après deux, est proposé ensuite.
+3. **Vos choix** : un mot touché dans la barre compte double ; une correction annulée n'est plus jamais refaite.
+
+Mesuré le 1er janvier 2027 (`measures_habits`), touches économisées sans puis avec apprentissage :
+
+| Phrases tapées | Français | Anglais |
+|---|---|---|
+| Une sur trois est une phrase habituelle | 37,8 → 49,8 % | 36,6 → 49,5 % |
+| Sans rapport entre elles | 38,6 → 38,4 % | 37,6 → 37,8 % |
+
+Les mots justes modifiés à tort n'augmentent pas. Le premier cas est simulé, avec des phrases répétées à l'identique : le gain réel se situera entre les deux. Un mot souvent proposé et jamais choisi ne descend pas encore, faute de moyen sûr de savoir s'il a été vu.
+
+À faire, du plus utile au plus incertain :
+
+4. **Vos frappes.** Apprendre où vos doigts tombent vraiment sur chaque touche, pour mieux deviner la lettre voulue.
+5. **Un meilleur dictionnaire.** Suites de trois mots, formes conjuguées et langage courant, avec la licence de chaque source vérifiée.
+6. **Accords et contexte** (« les maison » → « les maisons »). À essayer : un petit modèle de langue sur le téléphone, retenu seulement s'il répond en moins de 10 ms par touche et reste léger.
+7. **Partir de l'existant**, si vous le voulez : apprendre vos mots depuis les dictées, qui sont déjà votre façon d'écrire.
+
+**Mesurer avant de garder.** Même jeu de phrases qu'à la phase 2, plus un jeu qui simule un utilisateur avec ses habitudes. On compte surtout les **touches économisées** ; les mots justes modifiés à tort restent sous 0,2 %.
+
+**Vie privée.** Tout reste sur le téléphone. Rien n'est appris dans les mots de passe ni en navigation privée, et le bouton « Oublier les mots appris » efface tout.
+
+### Phase 8 : les styles du clavier
+
+- **Trois couleurs** : clair (l'actuel), **gris foncé** et **noir**. Le noir pur économise un peu la batterie sur les écrans OLED.
+- **Mode nuit** : « Comme le téléphone » (par défaut), « Toujours clair » ou « Toujours sombre ». On choisit à part lequel des deux styles sombres sert la nuit.
+- **Partout pareil** : touches, barre, panneau de dictée, emojis, presse-papiers et menus. Les couleurs passent aujourd'hui par les ressources d'Android (claires ou sombres) : il faudra une palette choisie par le clavier lui-même.
+- **Aperçu** dans la page Clavier des réglages, et changement visible sans relancer le clavier.
+- **Lisibilité** : contraste vérifié pour chaque style, y compris les lettres sur les touches et le texte du micro.
 
 ## 4. Ordre et durée
 
@@ -154,6 +204,9 @@ Durée de développement de ma part, essais sur émulateur compris. Vos essais a
 | 3. Finition | Quelques heures | Selon vos retours |
 | 4. Play Store | 1 à 2 heures | 14 jours de test, puis l'examen de Google |
 | 5. WinPaste | Quelques heures | Quelques jours d'usage |
+| 6. GIF | 1 à 2 heures, avec les images de WinPaste | Le choix du fournisseur vous revient |
+| 7. Meilleures suggestions | 1 à 2 heures pour les points 1 à 3, le reste selon les mesures | 1 à 2 semaines d'usage |
+| 8. Styles du clavier | 1 heure environ | Selon vos goûts |
 
 La phase 5 ne dépend ni de la 3 ni de la 4 : elle peut passer avant.
 

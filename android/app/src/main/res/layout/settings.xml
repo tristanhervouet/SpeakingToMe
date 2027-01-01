@@ -137,11 +137,41 @@
                     </LinearLayout>
 
                     <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:text="@string/kb_bar_title" />
+                        <CheckBox android:id="@+id/kb_show_switch" style="@style/Check" android:layout_marginTop="0dp" android:tag="@string/find_switch" android:text="@string/kb_show_switch" />
+                        <CheckBox android:id="@+id/kb_show_language" style="@style/Check" android:tag="@string/find_language" android:text="@string/kb_show_language" />
+                        <TextView style="@style/Hint" android:text="@string/kb_bar_note" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
                         <TextView style="@style/H2" android:text="@string/kb_words_title" />
                         <CheckBox android:id="@+id/kb_suggestions" style="@style/Check" android:layout_marginTop="0dp" android:tag="@string/find_suggestions" android:text="@string/kb_suggestions" />
                         <CheckBox android:id="@+id/kb_correct" style="@style/Check" android:tag="@string/find_correct" android:text="@string/kb_correct" />
                         <TextView style="@style/Hint" android:text="@string/kb_words_note" />
                         <TextView android:id="@+id/kb_forget" style="@style/Btn.Secondary" android:text="@string/kb_forget" />
+                    </LinearLayout>
+
+                    <LinearLayout style="@style/Card">
+                        <TextView style="@style/H2" android:tag="@string/find_clips" android:text="@string/clips_title" />
+                        <TextView style="@style/Hint" android:layout_marginTop="0dp" android:text="@string/clips_about" />
+                        <TextView android:id="@+id/clips_state" style="@style/Body" android:layout_marginTop="10dp" android:visibility="gone" />
+                        <LinearLayout android:id="@+id/clips_join_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                            <TextView style="@style/Label" android:text="@string/clips_pass" />
+                            <EditText android:id="@+id/clips_pass" style="@style/Field" android:inputType="textPassword" android:imeOptions="actionDone" android:hint="@string/sync_pass_hint" />
+                            <CheckBox android:id="@+id/clips_pass_show" style="@style/Check" android:layout_marginTop="4dp" android:text="@string/pass_show" />
+                            <TextView android:id="@+id/clips_join" style="@style/Btn.Primary" android:text="@string/clips_join" />
+                        </LinearLayout>
+                        <LinearLayout android:id="@+id/clips_on_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                            <CheckBox android:id="@+id/clips_send" style="@style/Check" android:text="@string/clips_send" />
+                            <TextView style="@style/Hint" android:layout_marginTop="2dp" android:text="@string/clips_send_hint" />
+                            <CheckBox android:id="@+id/clips_secret" style="@style/Check" android:tag="@string/find_secret" android:text="@string/clips_secret" />
+                            <TextView style="@style/Hint" android:layout_marginTop="2dp" android:text="@string/clips_secret_hint" />
+                            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                                <TextView android:id="@+id/clips_now" style="@style/Btn.Secondary" android:maxLines="1" android:text="@string/clips_now" />
+                                <TextView android:id="@+id/clips_leave" style="@style/Btn.Ghost" android:layout_height="42dp" android:layout_marginTop="8dp" android:maxLines="1" android:text="@string/clips_leave" />
+                            </LinearLayout>
+                            <TextView style="@style/Hint" android:text="@string/clips_leave_hint" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
@@ -265,6 +295,7 @@
                         <LinearLayout android:id="@+id/sync_join_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
                             <TextView style="@style/Label" android:text="@string/sync_pass" />
                             <EditText android:id="@+id/sync_pass" style="@style/Field" android:inputType="textPassword" android:imeOptions="actionDone" android:hint="@string/sync_pass_hint" />
+                            <CheckBox android:id="@+id/sync_pass_show" style="@style/Check" android:layout_marginTop="4dp" android:text="@string/pass_show" />
                             <TextView android:id="@+id/sync_join" style="@style/Btn.Primary" android:text="@string/sync_join" />
                         </LinearLayout>
                         <LinearLayout android:id="@+id/sync_on_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">

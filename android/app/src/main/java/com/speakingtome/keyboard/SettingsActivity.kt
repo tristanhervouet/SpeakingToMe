@@ -92,6 +92,7 @@ class SettingsActivity : Activity() {
         setUpHome()
         setUpSettings()
         setUpSync()
+        setUpClips()
         setUpSearch()
         dictionaryShown = prefs.dictionary
         findViewById<EditText>(R.id.dictionary).setText(dictionaryShown)
@@ -103,6 +104,7 @@ class SettingsActivity : Activity() {
         refreshSetup()
         refreshHome()
         refreshSync()
+        refreshClips()
         showApps()
         showOffline()
         Updates.check(this)
@@ -691,10 +693,12 @@ class SettingsActivity : Activity() {
         spinner(R.id.kb_size, R.array.kb_sizes, Prefs.KEY_SIZES, prefs.keySize) { prefs.keySize = it }
         check(R.id.kb_number_row, prefs.numberRow) { prefs.numberRow = it }
         check(R.id.kb_vibration, prefs.keyVibration) { prefs.keyVibration = it }
+        check(R.id.kb_show_switch, prefs.showKeyboardSwitch) { prefs.showKeyboardSwitch = it }
+        check(R.id.kb_show_language, prefs.showDictationLanguage) { prefs.showDictationLanguage = it }
         check(R.id.kb_suggestions, prefs.suggestions) { prefs.suggestions = it }
         check(R.id.kb_correct, prefs.autoCorrect) { prefs.autoCorrect = it }
         findViewById<View>(R.id.kb_forget).setOnClickListener {
-            prefs.typedWords = "{}"
+            Words.forget(prefs)
             Toast.makeText(this, R.string.kb_forgotten, Toast.LENGTH_SHORT).show()
         }
         check(R.id.auto_return, prefs.autoReturn) { prefs.autoReturn = it }
@@ -1063,9 +1067,117 @@ class SettingsActivity : Activity() {
         }
     }
 
+    // --- The clipboard of WinPaste ---------------------------------------------------
+
+    private var clipsJob: Job? = null
+    private var clipsPass: String? = null
+
+    /** Only the dots change: for the keyboards, the field stays a password. */
+    private fun setUpReveal(box: Int, field: Int) {
+        findViewById<CheckBox>(box).setOnCheckedChangeListener { _, on ->
+            findViewById<EditText>(field).apply {
+                val at = selectionEnd
+                transformationMethod = if (on) null else android.text.method.PasswordTransformationMethod.getInstance()
+                setSelection(at.coerceIn(0, length()))
+            }
+        }
+    }
+
+    private fun setUpClips() {
+        setUpReveal(R.id.clips_pass_show, R.id.clips_pass)
+        setUpReveal(R.id.sync_pass_show, R.id.sync_pass)
+        findViewById<CheckBox>(R.id.clips_send).apply {
+            isChecked = prefs.clipsSend
+            setOnCheckedChangeListener { _, on ->
+                prefs.clipsSend = on
+                findViewById<View>(R.id.clips_secret).isEnabled = on
+            }
+        }
+        findViewById<CheckBox>(R.id.clips_secret).apply {
+            isEnabled = prefs.clipsSend
+            isChecked = prefs.clipsSecret
+            setOnCheckedChangeListener { _, on -> prefs.clipsSecret = on }
+        }
+        findViewById<View>(R.id.clips_join).setOnClickListener { joinClips(null) }
+        findViewById<EditText>(R.id.clips_pass).setOnEditorActionListener { _, _, _ -> joinClips(null); true }
+        findViewById<View>(R.id.clips_now).setOnClickListener { clips(R.string.clips_refreshing, REQ_DRIVE_CLIPS_NOW) { Clips.refresh(this) } }
+        findViewById<View>(R.id.clips_leave).setOnClickListener {
+            clipsJob?.cancel()
+            clipsJob = scope.launch {
+                Clips.leave(this@SettingsActivity)
+                refreshClips()
+            }
+        }
+    }
+
+    private fun joinClips(token: String?) {
+        val pass = clipsPass.takeIf { token != null } ?: findViewById<EditText>(R.id.clips_pass).text.toString()
+        clipsPass = pass
+        clips(R.string.clips_joining, REQ_DRIVE_CLIPS_JOIN) {
+            if (pass.length < 8) throw Sync.Failed("E:pass_short")
+            Clips.join(this, pass, token)
+            clipsPass = null
+            findViewById<EditText>(R.id.clips_pass).setText("")
+            findViewById<CheckBox>(R.id.clips_pass_show).isChecked = false
+            hideKeyboard()
+        }
+    }
+
+    /** Runs one step and says how it went; a Google screen first when it has to be allowed. */
+    private fun clips(doing: Int, request: Int, step: suspend () -> Unit) {
+        clipsJob?.cancel()
+        refreshClips(getString(doing))
+        clipsJob = scope.launch {
+            var error: String? = null
+            try {
+                step()
+            } catch (e: Sync.NeedsConsent) {
+                startIntentSenderForResult(e.intent.intentSender, request, null, 0, 0, 0)
+            } catch (e: Sync.Failed) {
+                error = clipsError(this@SettingsActivity, e.code)
+            } catch (e: java.io.IOException) {
+                error = getString(R.string.sync_e_network)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("SpeakingToMe", "clips failed: ${e.javaClass.simpleName}")
+                error = clipsError(this@SettingsActivity, "E:" + e.javaClass.simpleName)
+            }
+            refreshClips(error, error != null)
+        }
+    }
+
+    private fun refreshClips(message: String? = null, error: Boolean = false) {
+        val on = Clips.isOn(this)
+        findViewById<View>(R.id.clips_join_box).visibility = if (on) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.clips_on_box).visibility = if (on) View.VISIBLE else View.GONE
+        val state = findViewById<TextView>(R.id.clips_state)
+        state.setTextColor(getColor(if (error) R.color.error else R.color.muted))
+        state.text = message
+        state.visibility = if (message == null) View.GONE else View.VISIBLE
+        if (message != null || !on) return
+        scope.launch {
+            val count = Clips.load(this@SettingsActivity)?.count()?.toInt() ?: return@launch
+            if (prefs.clipsLast == 0L) return@launch
+            state.text = getString(
+                R.string.clips_state, count,
+                android.text.format.DateUtils.getRelativeTimeSpanString(prefs.clipsLast, System.currentTimeMillis(), 60_000),
+            )
+            state.visibility = View.VISIBLE
+        }
+    }
+
     @Deprecated("The Activity result API needs androidx; this app uses the platform Activity.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_DRIVE_CLIPS_JOIN || requestCode == REQ_DRIVE_CLIPS_NOW) {
+            if (resultCode != RESULT_OK) return refreshClips(getString(R.string.sync_e_drive_auth), true)
+            val token = runCatching {
+                com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data).accessToken
+            }.getOrNull()
+            if (requestCode == REQ_DRIVE_CLIPS_JOIN) joinClips(token ?: return) else findViewById<View>(R.id.clips_now).performClick()
+            return
+        }
         if (requestCode != REQ_DRIVE_JOIN && requestCode != REQ_DRIVE_SYNC) return
         if (resultCode != RESULT_OK) {
             prefs.syncError = "E:drive_auth"
@@ -1081,6 +1193,8 @@ class SettingsActivity : Activity() {
     private companion object {
         const val REQ_DRIVE_JOIN = 20
         const val REQ_DRIVE_SYNC = 21
+        const val REQ_DRIVE_CLIPS_JOIN = 22
+        const val REQ_DRIVE_CLIPS_NOW = 23
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

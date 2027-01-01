@@ -15,12 +15,8 @@ data class Key(
     /** Drawn as a function key (darker) rather than a letter. */
     val function: Boolean = code != KeyCode.TEXT && code != KeyCode.SPACE,
 ) {
-    /** Shown in the corner: what a long press gives, except for the rare accents. */
-    val hint: String? get() = alternates.firstOrNull()?.takeIf { !function && it.length == 1 && (it[0].isDigit() || text !in RARE) }
-
-    private companion object {
-        val RARE = setOf("d", "g", "l", "r", "s", "t", "y", "z")
-    }
+    /** Shown in the corner: the digit a long press gives, without the row of digits. Accents are not shown. */
+    val hint: String? get() = alternates.firstOrNull()?.takeIf { !function && it.length == 1 && it[0].isDigit() }
 }
 
 data class Row(val keys: List<Key>, /** Shorter than the others: the row of digits. */ val short: Boolean = false)
