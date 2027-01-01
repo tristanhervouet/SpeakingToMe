@@ -35,7 +35,6 @@
         <item name="android:ellipsize">middle</item>
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
-        <item name="android:paddingHorizontal">4dp</item>
         <item name="android:textColor">@color/key_text</item>
         <item name="android:textSize">17sp</item>
         <item name="android:soundEffectsEnabled">false</item>
@@ -62,7 +61,8 @@
         <item name="android:layout_marginBottom">12dp</item>
         <item name="android:background">@drawable/card_bg</item>
         <item name="android:orientation">vertical</item>
-        <item name="android:padding">18dp</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:paddingVertical">18dp</item>
     </style>
     <style name="H1">
         <item name="android:layout_width">match_parent</item>
@@ -82,11 +82,52 @@
     <style name="Label">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:layout_marginTop">14dp</item>
         <item name="android:layout_marginBottom">6dp</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:textColor">@color/fg</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
+    <!-- A label with its "i" on the right. -->
+    <style name="LabelRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <!-- The name of a group, above its card. -->
+    <style name="Caption" parent="Label">
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:paddingHorizontal">4dp</item>
+    </style>
+    <!-- A card of settings one under the other, with a line between them. -->
+    <style name="Card.List">
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:paddingVertical">2dp</item>
+        <item name="android:divider">@drawable/row_line</item>
+        <item name="android:showDividers">middle</item>
+    </style>
+    <style name="Info">
+        <item name="android:layout_width">36dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_gravity">end|center_vertical</item>
+        <item name="android:layout_marginEnd">-8dp</item>
+    </style>
+    <!-- Between the name of a setting and its switch. -->
+    <style name="Info.Toggle">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginEnd">48dp</item>
+    </style>
+    <style name="Select">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">46dp</item>
+        <item name="android:background">@drawable/select_bg</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:popupBackground">@drawable/popup_bg</item>
+        <item name="android:popupElevation">8dp</item>
     </style>
     <style name="Body">
         <item name="android:layout_width">match_parent</item>
@@ -117,10 +158,11 @@
     </style>
     <style name="Btn">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">42dp</item>
-        <item name="android:layout_marginTop">8dp</item>
-        <item name="android:layout_marginEnd">8dp</item>
-        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
@@ -146,12 +188,22 @@
         <item name="android:textColor">@color/muted</item>
         <item name="android:textSize">13sp</item>
     </style>
-    <style name="Check">
+    <style name="Toggle">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">10dp</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">54dp</item>
+        <item name="android:paddingHorizontal">0dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:background">@null</item>
+        <item name="android:button">@null</item>
+        <item name="android:drawableEnd">@drawable/switch_track</item>
+        <item name="android:drawablePadding">14dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:textColor">@color/fg</item>
+    </style>
+    <style name="Toggle.Info">
+        <item name="android:drawablePadding">44dp</item>
     </style>
     <style name="NavItem">
         <item name="android:layout_width">0dp</item>

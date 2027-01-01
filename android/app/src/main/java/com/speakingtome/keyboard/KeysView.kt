@@ -3,8 +3,11 @@ package com.speakingtome.keyboard
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.SparseArray
@@ -26,6 +29,11 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
         fun onKey(code: KeyCode)
         /** Backspace held down: `count` grows with each repeat. */
         fun onBackspace(count: Int)
+        /** The finger slides left from backspace: this many words are chosen; `onErased` when it leaves. */
+        fun onErase(words: Int)
+        fun onErased()
+        /** Enter was held: the keys on one side of the screen, or back. */
+        fun onEnterHeld()
         /** The finger slides on the space bar: one step left (-1) or right (1). */
         fun onCursor(step: Int)
         fun onSpaceHeld()
@@ -72,6 +80,10 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
 
     private class Touch(var key: Placed, var x: Float, val downX: Float) {
         var repeat = 0
+        /** Backspace, just touched: a slide may follow, so nothing is erased yet. */
+        var pending = false
+        /** The words chosen by a slide from backspace. */
+        var words = 0
         var popup = false
         /** Sliding on the space bar moves the cursor: nothing is written on release. */
         var sliding = false
@@ -144,18 +156,18 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
         for (p in placed) {
             val k = p.key
             val pressed = (0 until touches.size()).any { touches.valueAt(it).let { t -> t.key === p && !t.done } }
-            val on = k.code == KeyCode.ENTER || (k.code == KeyCode.SHIFT && shift != Shift.OFF)
-            fill.color = when {
-                on -> context.getColor(R.color.accent)
-                k.function -> functionColor
-                else -> keyColor
-            }
+            val enter = k.code == KeyCode.ENTER
+            fill.color = if (k.function) functionColor else keyColor
+            // The gradient of the microphone.
+            if (enter) fill.shader = LinearGradient(p.box.left, p.box.top, p.box.right, p.box.bottom,
+                context.getColor(R.color.pill_from), context.getColor(R.color.logo_to), Shader.TileMode.CLAMP)
             canvas.drawRoundRect(p.box, radius, radius, fill)
+            fill.shader = null
             if (pressed) {
                 fill.color = context.getColor(R.color.key_pressed)
                 canvas.drawRoundRect(p.box, radius, radius, fill)
             }
-            val color = context.getColor(if (on) R.color.accent_fg else R.color.key_text)
+            val color = if (enter) Color.WHITE else context.getColor(R.color.key_text)
             val icon = when (k.code) {
                 KeyCode.SHIFT -> when (shift) {
                     Shift.OFF -> R.drawable.ic_key_shift
@@ -183,6 +195,7 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
             label.textSize = sp * when {
                 k.code == KeyCode.SPACE -> 13f
                 text.length > 1 -> 15f
+                text[0].isDigit() -> 19f
                 else -> 22f
             }
             label.color = if (k.code == KeyCode.SPACE) context.getColor(R.color.muted) else color
@@ -240,7 +253,10 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 // Fast typing: the next finger lands before the last one leaves.
                 // A copy: a key that changes the layout empties the list.
-                (0 until touches.size()).map { touches.valueAt(it) }.forEach { if (it.key.key.code == KeyCode.TEXT || it.key.key.code == KeyCode.SPACE) up(it) }
+                (0 until touches.size()).map { touches.valueAt(it) }.forEach {
+                    if (it.key.key.code == KeyCode.TEXT || it.key.key.code == KeyCode.SPACE) up(it)
+                    if (it.pending) strike(it)
+                }
                 at(e.getX(i), e.getY(i))?.let { down(e.getPointerId(i), it, e.getX(i)) }
             }
             MotionEvent.ACTION_MOVE -> for (n in 0 until e.pointerCount) {
@@ -268,19 +284,52 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
                 listener?.onKey(KeyCode.SHIFT)
             }
             KeyCode.BACKSPACE -> {
-                listener?.onBackspace(0)
+                t.pending = true
                 t.task = object : Runnable {
                     override fun run() {
+                        if (t.repeat == 0) {
+                            if (t.pending) strike(t)
+                            t.repeat = 1
+                            postDelayed(this, 230)
+                            return
+                        }
                         t.repeat++
                         listener?.onBackspace(t.repeat)
                         // From the point where words go one by one, slower.
                         postDelayed(this, if (t.repeat >= WORDS_AFTER) 160L else 50L)
                     }
-                }.also { postDelayed(it, 400) }
+                }.also { postDelayed(it, 170) }
             }
+            KeyCode.ENTER -> t.task = Runnable {
+                t.done = true
+                if (vibrate) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                listener?.onEnterHeld()
+            }.also { postDelayed(it, 600) }
             KeyCode.TEXT, KeyCode.SPACE -> hold(t)
             else -> {}
         }
+    }
+
+    private fun strike(t: Touch) {
+        t.pending = false
+        listener?.onBackspace(0)
+    }
+
+    /** Sliding left from backspace chooses words; back to the key, none. */
+    private fun erase(t: Touch, x: Float) {
+        val far = t.downX - x - SLIDE * dp
+        if (!t.sliding) {
+            if (far < 0 || t.repeat > 1) return
+            t.sliding = true
+            t.pending = false
+            t.task?.let(::removeCallbacks)
+            t.task = null
+        }
+        val words = if (far < 0) 0 else (far / (WORD * dp)).toInt() + 1
+        if (words == t.words) return
+        t.words = words
+        if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        listener?.onErase(words)
     }
 
     private fun hold(t: Touch) {
@@ -327,6 +376,7 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
             return
         }
         val k = t.key.key
+        if (k.code == KeyCode.BACKSPACE) return erase(t, x)
         if (k.code == KeyCode.SPACE) {
             if (!t.sliding && abs(x - t.downX) > 14 * dp) {
                 t.sliding = true
@@ -387,7 +437,7 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
                 shiftHeld = false
                 if (typedWithShift) listener?.onShiftReleased()
             }
-            KeyCode.BACKSPACE -> {}
+            KeyCode.BACKSPACE -> if (t.sliding) listener?.onErased() else if (t.pending) strike(t)
             else -> listener?.onKey(k.code)
         }
     }
@@ -397,8 +447,16 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
 
     /** Forgets the fingers on the keys, without writing anything. */
     fun release() {
-        for (n in 0 until touches.size()) touches.valueAt(n).let { t -> t.task?.let(::removeCallbacks); t.done = true }
+        val all = (0 until touches.size()).map { touches.valueAt(it) }
         touches.clear()
+        for (t in all) {
+            t.task?.let(::removeCallbacks)
+            if (!t.done && t.sliding && t.key.key.code == KeyCode.BACKSPACE) {
+                listener?.onErase(0)
+                listener?.onErased()
+            }
+            t.done = true
+        }
         shiftHeld = false
         overlay.clear()
         invalidate()
@@ -412,6 +470,9 @@ class KeysView(context: Context, private val overlay: KeyOverlay) : View(context
     companion object {
         /** Repeats of a held backspace after which it deletes word by word. */
         const val WORDS_AFTER = 18
+        /** A slide from backspace begins this far, in dp, then takes one more word at each step. */
+        private const val SLIDE = 20
+        private const val WORD = 26
         /** The row of digits, next to an ordinary one. */
         const val SHORT = 0.82f
         /** A swipe this long on the space bar, in dp, changes the arrangement. */

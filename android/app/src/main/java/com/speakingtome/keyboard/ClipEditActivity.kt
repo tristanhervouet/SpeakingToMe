@@ -38,10 +38,11 @@ class ClipEditActivity : Activity() {
                 text.setText(before)
             }
             findViewById<View>(R.id.edit_rich).visibility = if (line.rich) View.VISIBLE else View.GONE
+            if (line.image != null) for (v in listOf<View>(text, findViewById(R.id.edit_text_label))) v.visibility = View.GONE
             save.isEnabled = true
             save.setOnClickListener {
                 val now = text.text.toString()
-                if (now.isBlank()) return@setOnClickListener show(getString(R.string.clips_e_empty))
+                if (now.isBlank() && line.image == null) return@setOnClickListener show(getString(R.string.clips_e_empty))
                 save.isEnabled = false
                 scope.launch {
                     try {

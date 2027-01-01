@@ -35,18 +35,20 @@ object SettingsSearch {
     private val SPLIT = Regex("[^\\p{L}\\p{N}]+")
 
     /**
-     * Reads the settings on the cards of a page: a bold text, a box to tick or
-     * a button is a setting; a plain text explains the one before it. What is
-     * hidden at the moment is left out. The `tag` of a view adds synonyms.
+     * Reads the settings on some cards: a bold text, a box to tick or a button
+     * is a setting; a plain text, or what the "i" says, explains the one before
+     * it. What is hidden at the moment is left out. The `tag` of a view adds
+     * synonyms. With `name`, the cards are those of a section, found by it too.
      */
-    fun read(cards: ViewGroup): List<Entry<View>> {
+    fun read(cards: List<View>, name: String = "", about: String = ""): List<Entry<View>> {
         val out = mutableListOf<Entry<View>>()
-        for (i in 0 until cards.childCount) {
-            val card = cards.getChildAt(i) as? ViewGroup ?: continue
-            var section = ""
+        if (name.isNotEmpty() && cards.isNotEmpty()) out += Entry(name, name, cards[0]).apply { around.append(about) }
+        for (card in cards) {
+            var section = name
             fun walk(v: View) {
                 if (v.visibility != View.VISIBLE) return
                 when {
+                    v is Info -> out.lastOrNull()?.around?.append(' ')?.append(v.about)
                     v is EditText -> out.lastOrNull()?.around?.append(' ')?.append(v.hint ?: "")
                     v is Spinner -> v.adapter?.let { a -> for (n in 0 until a.count) out.lastOrNull()?.around?.append(' ')?.append(a.getItem(n)) }
                     v is TextView -> {

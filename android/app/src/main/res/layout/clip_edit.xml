@@ -8,7 +8,7 @@
     <TextView style="@style/H2" android:text="@string/clips_edit_title" />
     <TextView style="@style/Label" android:text="@string/clips_title_label" />
     <EditText android:id="@+id/edit_title" style="@style/Field" android:hint="@string/clips_title_hint" android:inputType="textCapSentences" android:maxLength="200" />
-    <TextView style="@style/Label" android:text="@string/clips_text_label" />
+    <TextView android:id="@+id/edit_text_label" style="@style/Label" android:text="@string/clips_text_label" />
     <!-- Takes what the keyboard leaves, and scrolls inside. -->
     <EditText android:id="@+id/edit_text" style="@style/Field" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="120dp" android:gravity="top" android:inputType="textMultiLine|textCapSentences" android:scrollbars="vertical" />
     <TextView android:id="@+id/edit_rich" style="@style/Hint" android:text="@string/clips_rich_note" android:visibility="gone" />

@@ -42,6 +42,15 @@ pub struct Suggestions {
     pub correction: Option<String>,
 }
 
+/// A word of a text that was read (`Suggester::check`), placed in UTF-16 units.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked {
+    pub start: u32,
+    pub length: u32,
+    /// What was meant, the best first; empty when the word is right.
+    pub instead: Vec<String>,
+}
+
 #[derive(Clone)]
 struct Candidate {
     text: String,
@@ -319,13 +328,28 @@ impl Suggester {
             return Suggestions { typed: typed.into(), ..Default::default() };
         }
 
-        let mut found = self.candidates(&key, Some(&ctx), &langs);
+        let (found, literal) = self.found(&key, &ctx, &langs);
+        let correction = self.correction(typed, &key, letters, &found, literal, &ctx);
+        let mut words: Vec<String> = Vec::new();
+        for c in correction.iter().chain(&found) {
+            let w = cased(typed, &c.text);
+            if w != typed && !words.contains(&w) {
+                words.push(w);
+            }
+        }
+        words.truncate(6);
+        Suggestions { typed: typed.into(), words, correction: correction.map(|c| cased(typed, &c.text)) }
+    }
+
+    /// The words that may have been meant, the best first, and the score of the typed one.
+    fn found(&self, key: &str, ctx: &Context, langs: &[f32]) -> (Vec<Candidate>, f32) {
+        let mut found = self.candidates(key, Some(ctx), langs);
         // "l'ordi" is completed as "ordi".
         if let Some((a, b)) = key.split_once('\'')
             && ELISIONS.contains(&a)
             && !b.is_empty()
         {
-            for mut c in self.candidates(b, None, &langs) {
+            for mut c in self.candidates(b, None, langs) {
                 c.text = format!("{a}'{}", c.text);
                 // Less trusted than the elided words the dictionary has: "l'encore".
                 c.score -= 2.5;
@@ -347,18 +371,69 @@ impl Suggester {
                 None => once.push(c),
             }
         }
-        let found = once;
+        (once, literal)
+    }
 
-        let correction = self.correction(typed, &key, letters, &found, literal, &ctx);
+    /// Reads a whole text: each of its words, and what to write instead of the
+    /// wrong ones. Only what is very likely a typo is wrong: an unknown name, or
+    /// a rare form, is left alone.
+    pub fn check(&self, text: &str) -> Vec<Checked> {
+        let mut out = Vec::new();
+        let mut from = None;
+        for (i, c) in text.char_indices().chain([(text.len(), ' ')]) {
+            if is_word(c) {
+                from.get_or_insert(i);
+                continue;
+            }
+            let Some(start) = from.take() else { continue };
+            let quotes = |c: char| matches!(c, '\'' | '’' | '-');
+            let start = start + text[start..i].len() - text[start..i].trim_start_matches(quotes).len();
+            let word = text[start..i].trim_end_matches(quotes);
+            // Part of an address, a number or a file name.
+            let glued = c.is_numeric() || matches!(c, '@' | '_' | '/' | '\\' | '=') || (c == '.' && text[i + 1..].starts_with(char::is_alphanumeric));
+            if word.is_empty() || glued || current(&text[..start + word.len()]).is_none() {
+                continue;
+            }
+            out.push(Checked {
+                start: text[..start].encode_utf16().count() as u32,
+                length: word.encode_utf16().count() as u32,
+                instead: self.instead(&text[..start], word),
+            });
+        }
+        out
+    }
+
+    /// What was meant instead of this word; nothing when it is right, or may be.
+    fn instead(&self, before: &str, typed: &str) -> Vec<String> {
+        let key = lower(typed);
+        let letters = key.chars().count();
+        let capitals = typed.chars().filter(|c| c.is_uppercase()).count();
+        if !(3..=32).contains(&letters) || capitals > 1 || self.knows(typed) || self.habits.refuses(&key) {
+            return Vec::new();
+        }
+        let before = before.char_indices().rev().nth(200).map_or(before, |(i, _)| &before[i..]);
+        let ctx = context(before);
+        let (mut found, literal) = self.found(&key, &ctx, &self.languages(&ctx.recent));
+        found.retain(|c| c.whole > f32::MIN);
+        found.sort_by(|a, b| b.whole.total_cmp(&a.whole));
+        let sure = self.correction(typed, &key, letters, &found, literal, &ctx).is_some();
+        // Two words equally likely: still a mistake, if each is close.
+        let close = capitals == 0 && letters >= 4 && found.first().is_some_and(|b| {
+            let near = lower(&b.text);
+            b.cost <= 1.0 && b.whole > -(7.5 + 2.1 * letters.min(8) as f32) && !key.starts_with(&near) && !key.ends_with(&near)
+        });
+        if !sure && !close {
+            return Vec::new();
+        }
         let mut words: Vec<String> = Vec::new();
-        for c in correction.iter().chain(&found) {
+        for c in &found {
             let w = cased(typed, &c.text);
             if w != typed && !words.contains(&w) {
                 words.push(w);
             }
         }
-        words.truncate(6);
-        Suggestions { typed: typed.into(), words, correction: correction.map(|c| cased(typed, &c.text)) }
+        words.truncate(5);
+        words
     }
 
     /// The typo to fix on the next space, only when it is a sure one.

@@ -41,6 +41,17 @@
             android:theme="@style/EditTheme"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
+        <!-- The images the keyboard gives to the app where it writes (Shared.kt). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_paths" />
+        </provider>
+
         <service
             android:name=".VoiceKeyboardService"
             android:exported="true"
@@ -52,6 +63,19 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/method" />
+        </service>
+
+        <service
+            android:name=".SpellService"
+            android:exported="true"
+            android:label="@string/spell_service"
+            android:permission="android.permission.BIND_TEXT_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.textservice.SpellCheckerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.textservice.scs"
+                android:resource="@xml/spell_checker" />
         </service>
 
         <service

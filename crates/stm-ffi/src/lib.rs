@@ -538,6 +538,15 @@ pub struct WordSuggestions {
     pub correction: Option<String>,
 }
 
+/// A word of a text, placed in UTF-16 units as in Kotlin.
+#[derive(uniffi::Record)]
+pub struct CheckedWord {
+    pub start: u32,
+    pub length: u32,
+    /// What was meant, the best first; empty when the word is right.
+    pub instead: Vec<String>,
+}
+
 /// The suggestions of the keyboard, computed on the phone.
 #[derive(uniffi::Object)]
 pub struct WordEngine(std::sync::RwLock<suggest::Suggester>);
@@ -562,6 +571,12 @@ impl WordEngine {
     pub fn suggest(&self, before: String) -> WordSuggestions {
         let s = self.0.read().unwrap().suggest(&before);
         WordSuggestions { typed: s.typed, words: s.words, correction: s.correction }
+    }
+
+    /// Reads a text for the spell checker of Android.
+    pub fn check(&self, text: String) -> Vec<CheckedWord> {
+        let words = self.0.read().unwrap().check(&text);
+        words.into_iter().map(|w| CheckedWord { start: w.start, length: w.length, instead: w.instead }).collect()
     }
 
     /// A word was written after `before`: 1 typed, 2 chosen in the bar, -1 taken back.
@@ -746,6 +761,12 @@ pub fn clips_act(key: Vec<u8>, own: Vec<u8>, files: Vec<Vec<u8>>, id: String, ac
     stm_sync::clips::act(&clips_key(key)?, &own, &files, &id, action, now).map_err(|e| failed(&e, "clips act"))
 }
 
+/// The PNG in a sealed file of `blobs`.
+#[uniffi::export]
+pub fn clips_image(key: Vec<u8>, sealed: Vec<u8>) -> Result<Vec<u8>, DictationError> {
+    stm_sync::decrypt(&clips_key(key)?, &sealed).map_err(|e| failed(&e, "clips image"))
+}
+
 /// What to keep and what to send, given the files of the computers.
 #[uniffi::export]
 pub fn clips_outbox(key: Vec<u8>, own: Vec<u8>, device: String, files: Vec<Vec<u8>>, now: i64) -> Result<ClipOutbox, DictationError> {
@@ -763,6 +784,9 @@ pub struct ClipLine {
     pub filed: bool,
     /// With a formatting, which is lost if the text is changed here.
     pub rich: bool,
+    /// The name of its sealed file in `blobs`, if it is an image, and its size in words.
+    pub image: Option<String>,
+    pub size: String,
 }
 
 #[derive(uniffi::Record)]
@@ -778,7 +802,7 @@ pub struct ClipFolder {
 pub struct ClipBook(stm_sync::clips::Clips);
 
 fn clip_line(c: &stm_sync::clips::Clip) -> ClipLine {
-    ClipLine { id: c.id.clone(), title: c.title.clone(), start: c.text.trim().chars().take(200).collect(), pinned: c.pinned, filed: c.filed(), rich: c.rich }
+    ClipLine { id: c.id.clone(), title: c.title.clone(), start: c.text.trim().chars().take(200).collect(), pinned: c.pinned, filed: c.filed(), rich: c.rich, image: c.image.clone(), size: c.size.clone() }
 }
 
 #[uniffi::export]

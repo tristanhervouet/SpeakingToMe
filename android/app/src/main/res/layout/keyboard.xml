@@ -46,7 +46,32 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <!-- Three words while typing; the microphone then shrinks beside them. -->
+            <!-- The history of WinPaste, once it is set up in the app. -->
+            <ImageView
+                android:id="@+id/clips"
+                android:layout_width="42dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bar_button"
+                android:contentDescription="@string/clips_title"
+                android:scaleType="center"
+                android:src="@drawable/ic_key_clipboard"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/gifs"
+                android:layout_width="42dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bar_button"
+                android:gravity="center"
+                android:text="GIF"
+                android:textColor="@color/key_text"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- Three words while typing, five when they are short (fitWords); the microphone then shrinks beside them, always second to last. -->
             <LinearLayout
                 android:id="@+id/words"
                 android:layout_width="0dp"
@@ -55,11 +80,15 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
+                <TextView android:id="@+id/word_first" style="@style/Word" />
+                <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
                 <TextView android:id="@+id/word_left" style="@style/Word" />
                 <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
                 <TextView android:id="@+id/word_middle" style="@style/Word" />
                 <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
                 <TextView android:id="@+id/word_right" style="@style/Word" />
+                <View android:layout_width="1dp" android:layout_height="22dp" android:background="@color/word_line" />
+                <TextView android:id="@+id/word_last" style="@style/Word" />
             </LinearLayout>
 
             <FrameLayout
@@ -100,18 +129,6 @@
                         android:textStyle="bold" />
                 </LinearLayout>
             </FrameLayout>
-
-            <!-- The history of WinPaste, once it is set up in the app. -->
-            <ImageView
-                android:id="@+id/clips"
-                android:layout_width="42dp"
-                android:layout_height="38dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bar_button"
-                android:contentDescription="@string/clips_title"
-                android:scaleType="center"
-                android:src="@drawable/ic_key_clipboard"
-                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/correct"

@@ -1,0 +1,9 @@
+<!-- A list to choose from: a field with an arrow. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/accent_soft">
+    <item><shape><solid android:color="@color/field" /><stroke android:width="1dp" android:color="@color/field_line" /><corners android:radius="10dp" /></shape></item>
+    <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical" android:end="12dp">
+        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24" android:tint="@color/muted">
+            <path android:pathData="M6,9 L12,15 L18,9" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        </vector>
+    </item>
+</ripple>

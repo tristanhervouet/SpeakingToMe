@@ -399,6 +399,8 @@ object Sync {
             return JSONObject(String(request("GET", url))).optJSONArray("files") ?: JSONArray()
         }
 
+        fun parent(id: String): String? = JSONObject(String(request("GET", "$API/$id?fields=parents"))).optJSONArray("parents")?.optString(0)
+
         fun download(id: String): ByteArray = request("GET", "$API/$id?alt=media")
 
         /** Creates the file, or replaces its content; returns its id. */

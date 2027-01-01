@@ -1,0 +1,15 @@
+<!-- On the right of a setting: on or off. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:enterFadeDuration="120" android:exitFadeDuration="120">
+    <item android:state_checked="true">
+        <layer-list>
+            <item android:width="44dp" android:height="26dp" android:gravity="center"><shape><solid android:color="@color/accent" /><corners android:radius="13dp" /></shape></item>
+            <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical" android:end="3dp"><shape android:shape="oval"><solid android:color="@color/accent_fg" /></shape></item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item android:width="44dp" android:height="26dp" android:gravity="center"><shape><solid android:color="@color/field" /><stroke android:width="1.5dp" android:color="@color/field_line" /><corners android:radius="13dp" /></shape></item>
+            <item android:width="16dp" android:height="16dp" android:gravity="start|center_vertical" android:start="5dp"><shape android:shape="oval"><solid android:color="@color/field_line" /></shape></item>
+        </layer-list>
+    </item>
+</selector>

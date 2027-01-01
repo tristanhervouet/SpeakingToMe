@@ -48,8 +48,13 @@ android {
         applicationId = "com.speakingtome.keyboard"
         minSdk = 28
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.14.0"
+        versionCode = 33
+        versionName = "0.15.0"
+        // The key of KLIPY (GIFs) for the whole app: KLIPY_KEY in ~/.gradle/gradle.properties,
+        // never in the repository. Without it, the app has no GIFs.
+        val klipy = providers.gradleProperty("KLIPY_KEY").orNull.orEmpty().trim()
+        require(klipy.all { it.isLetterOrDigit() || it in "-_." }) { "KLIPY_KEY: unexpected character" }
+        buildConfigField("String", "KLIPY_KEY", "\"$klipy\"")
     }
 
     // The publishing key and its password live outside the repository, in
@@ -63,6 +68,8 @@ android {
             keyPassword = providers.gradleProperty("STM_KEYSTORE_PASSWORD").get()
         }
     }
+
+    buildFeatures { buildConfig = true }
 
     buildTypes {
         release {
@@ -87,6 +94,7 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.

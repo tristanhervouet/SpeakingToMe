@@ -188,6 +188,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("show_language", true)
         set(v) = sp.edit().putBoolean("show_language", v).apply()
 
+    /** The GIFs open on a search made from the text being written. */
+    var gifsFromText: Boolean
+        get() = sp.getBoolean("gifs_from_text", true)
+        set(v) = sp.edit().putBoolean("gifs_from_text", v).apply()
+    var showGifs: Boolean
+        get() = sp.getBoolean("show_gifs", true)
+        set(v) = sp.edit().putBoolean("show_gifs", v).apply()
+
     var keyVibration: Boolean
         get() = sp.getBoolean("key_vibration", true)
         set(v) = sp.edit().putBoolean("key_vibration", v).apply()
@@ -199,6 +207,20 @@ class Prefs(context: Context) {
     var keyDark: String
         get() = sp.getString("key_dark", "grey")!!
         set(v) = sp.edit().putString("key_dark", v).apply()
+
+    /** The keys on one side: "off", "left" or "right". */
+    var oneHand: String
+        get() = sp.getString("one_hand", "off")!!
+        set(v) = sp.edit().putString("one_hand", v).apply()
+    /** The side used last. */
+    var handSide: String
+        get() = sp.getString("hand_side", "right")!!
+        set(v) = sp.edit().putString("hand_side", v).apply()
+
+    /** The skin colour of the emojis (a character of Unicode), or "" for the yellow one. */
+    var skinTone: String
+        get() = sp.getString("skin_tone", "")!!
+        set(v) = sp.edit().putString("skin_tone", v).apply()
 
     fun listen(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.registerOnSharedPreferenceChangeListener(l)
     fun ignore(l: SharedPreferences.OnSharedPreferenceChangeListener) = sp.unregisterOnSharedPreferenceChangeListener(l)
@@ -275,6 +297,10 @@ class Prefs(context: Context) {
     var clipsFolder: String
         get() = sp.getString("clips_folder", "")!!
         set(v) = sp.edit().putString("clips_folder", v).apply()
+    /** The one of its images, found when the first is shown. */
+    var clipsBlobs: String
+        get() = sp.getString("clips_blobs", "")!!
+        set(v) = sp.edit().putString("clips_blobs", v).apply()
     var clipsLast: Long
         get() = sp.getLong("clips_last", 0)
         set(v) = sp.edit().putLong("clips_last", v).apply()
@@ -392,6 +418,7 @@ class Prefs(context: Context) {
         val STYLES = listOf("formal", "casual", "very-casual")
         val LEVELS = listOf("raw", "clean", "rewrite")
         val LANGUAGES = listOf("auto", "fr", "en", "es", "de", "it", "pt", "nl", "pl", "ja", "zh", "ar")
+        val HANDS = listOf("off", "right", "left")
         val KEY_SIZES = listOf("small", "normal", "large")
         val CATEGORIES = listOf("email", "messaging", "ai", "document", "other")
     }

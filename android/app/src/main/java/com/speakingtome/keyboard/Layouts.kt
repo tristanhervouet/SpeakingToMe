@@ -149,6 +149,13 @@ object Typing {
     fun periodForSpaces(before: String): Boolean =
         before.length >= 2 && before.last() == ' ' && before[before.length - 2].let { it.isLetterOrDigit() || it in ")»\"'’%" }
 
+    /** The same for several words. */
+    fun wordsLength(before: String, words: Int): Int {
+        var left = before
+        repeat(words) { left = left.dropLast(wordLength(left)) }
+        return before.length - left.length
+    }
+
     /** How many characters the word before the cursor takes, with the spaces after it. */
     fun wordLength(before: String): Int {
         var i = before.length

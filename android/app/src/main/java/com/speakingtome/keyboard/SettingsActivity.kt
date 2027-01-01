@@ -88,6 +88,7 @@ class SettingsActivity : Activity() {
             insets
         }
 
+        setUpSections()
         setUpNavigation()
         setUpHome()
         setUpSettings()
@@ -97,6 +98,15 @@ class SettingsActivity : Activity() {
         dictionaryShown = prefs.dictionary
         findViewById<EditText>(R.id.dictionary).setText(dictionaryShown)
         findViewById<EditText>(R.id.instructions).setText(prefs.instructions)
+        // After a rotation or the dark theme: where the user was.
+        savedInstanceState?.getInt("page")?.let { page -> if (pages.any { it.first == page }) show(page) }
+        savedInstanceState?.getInt("section")?.let { id -> sections.find { it.id == id }?.let(::open) }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putInt("page", shown)
+        out.putInt("section", opened?.id ?: 0)
     }
 
     override fun onResume() {
@@ -109,6 +119,7 @@ class SettingsActivity : Activity() {
         showOffline()
         Updates.check(this)
         showUpdate()
+        refreshSections()
         // Pick up what changed on Windows, at most once a minute.
         if (Sync.isOn(this) && System.currentTimeMillis() - prefs.syncLast > 60_000) syncNow(quiet = true)
     }
@@ -156,14 +167,186 @@ class SettingsActivity : Activity() {
         show(R.id.nav_home)
     }
 
+    private var shown = R.id.nav_home
+
     private fun show(nav: Int) {
-        for ((n, page) in pages) {
-            findViewById<View>(n).isSelected = n == nav
-            findViewById<View>(page).visibility = if (n == nav) View.VISIBLE else View.GONE
-        }
+        close()
+        shown = nav
+        for ((n, _) in pages) findViewById<View>(n).isSelected = n == nav
+        findViewById<View>(R.id.find_bar).visibility = if (nav in SEARCHED) View.VISIBLE else View.GONE
+        findViewById<EditText>(R.id.find).setText("") // Shows the page.
+        showFound("")
         if (nav == R.id.nav_home && ::prefs.isInitialized && ::mistral.isInitialized) refreshHome()
         if (nav == R.id.nav_dictionary && ::prefs.isInitialized) showCommands()
         hideKeyboard()
+        listenBack()
+    }
+
+    // --- Sections -----------------------------------------------------------------
+
+    /** The section opened in place of the list of its page. */
+    private var opened: Section? = null
+    /** How far the list was scrolled, to come back to the same place. */
+    private var listAt = 0
+    private val rows = mutableListOf<SectionRow>()
+
+    private fun join(vararg parts: String?) = parts.filterNotNull().joinToString(" · ").replaceFirstChar { it.uppercase() }
+    private fun choice(labels: Int, values: List<String>, value: String) = resources.getStringArray(labels).getOrNull(values.indexOf(value)).orEmpty()
+
+    private val sections by lazy {
+        listOf(
+            Section(R.id.nav_keyboard, R.id.sec_layouts, R.drawable.ic_key_keyboard, R.string.kb_layouts_title, R.string.kb_layouts_note, R.string.find_layouts) {
+                prefs.keyLayouts.joinToString(", ") { it.uppercase() } to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_look, R.drawable.ic_set_colors, R.string.kb_look_title, tags = R.string.find_theme) {
+                join(choice(R.array.kb_themes, Look.MODES, prefs.keyTheme), choice(R.array.kb_darks, Look.DARK, prefs.keyDark).takeIf { prefs.keyTheme != "light" }) to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_keys, R.drawable.ic_set_size, R.string.kb_keys_title, tags = R.string.find_size) {
+                join(choice(R.array.kb_sizes, Prefs.KEY_SIZES, prefs.keySize), getString(R.string.kb_number_row).takeIf { prefs.numberRow }, getString(R.string.kb_hand).takeIf { prefs.oneHand != "off" }) to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_bar, R.drawable.ic_set_buttons, R.string.kb_bar_title, R.string.kb_bar_note) {
+                join(
+                    getString(R.string.kb_show_switch).takeIf { prefs.showKeyboardSwitch },
+                    getString(R.string.language).takeIf { prefs.showDictationLanguage },
+                    getString(R.string.gif_title).takeIf { Gifs.on && prefs.showGifs },
+                ).ifEmpty { getString(R.string.sum_none) } to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_words, R.drawable.ic_set_spell, R.string.kb_words_title, R.string.kb_words_note, R.string.find_suggestions) {
+                join(getString(R.string.sum_suggest).takeIf { prefs.suggestions }, getString(R.string.sum_correct).takeIf { prefs.autoCorrect }).ifEmpty { getString(R.string.sum_off) } to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_clips, R.drawable.ic_key_clipboard, R.string.clips_title, R.string.clips_about, R.string.find_clips) {
+                getString(if (Clips.isOn(this)) R.string.sum_drive_on else R.string.sum_drive_off) to false
+            },
+            Section(R.id.nav_keyboard, R.id.sec_gifs, R.drawable.ic_set_gif, R.string.gif_title, R.string.gif_about, R.string.find_gif) {
+                getString(if (prefs.gifsFromText) R.string.sum_gif_text else R.string.sum_gif_now) to false
+            },
+            Section(R.id.nav_dictionary, R.id.sec_commands, R.drawable.ic_set_commands, R.string.cmd_title) {
+                getString(if (prefs.voiceCommands) R.string.sum_commands else R.string.sum_off) to false
+            },
+            Section(R.id.nav_settings, R.id.sec_setup, R.drawable.ic_mic_line, R.string.page_setup) {
+                val mic = hasMic()
+                join(getString(if (mic) R.string.sum_mic_ok else R.string.sum_mic_no), getString(if (BubbleService.isEnabled(this)) R.string.sum_bubble_on else R.string.sum_bubble_off)) to !mic
+            },
+            Section(R.id.nav_settings, R.id.sec_api, R.drawable.ic_set_key, R.string.keys, R.string.keys_note, R.string.find_keys) {
+                val k = prefs.keys
+                val names = join("Mistral".takeIf { k.mistral.isNotEmpty() }, "Gemini".takeIf { k.gemini.isNotEmpty() }, "Azure".takeIf { k.azure.isNotEmpty() })
+                names.ifEmpty { getString(R.string.sum_no_key) } to names.isEmpty()
+            },
+            Section(R.id.nav_settings, R.id.sec_dictation, R.drawable.ic_set_voice, R.string.page_language) {
+                join(choice(R.array.languages, Prefs.LANGUAGES, prefs.language), getString(R.string.cmd_title).takeIf { prefs.voiceCommands }) to false
+            },
+            Section(R.id.nav_settings, R.id.sec_style, R.drawable.ic_set_style, R.string.page_style, R.string.category_note) { getString(R.string.sum_style) to false },
+            Section(R.id.nav_settings, R.id.sec_offline, R.drawable.ic_set_offline, R.string.offline_title, R.string.offline_intro, R.string.find_offline) {
+                val names = resources.getStringArray(R.array.languages)
+                runCatching { offlineLanguages(Offline.dir(this)) }.getOrDefault(emptyList()).filter { it.installed }
+                    .mapNotNull { names.getOrNull(Prefs.LANGUAGES.indexOf(it.lang)) }.joinToString(", ").ifEmpty { getString(R.string.sum_offline_none) } to false
+            },
+            Section(R.id.nav_settings, R.id.sec_sync, R.drawable.ic_set_sync, R.string.sync_title, R.string.sync_note, R.string.find_sync) {
+                val problem = Sync.isOn(this) && prefs.syncError.isNotEmpty()
+                getString(if (problem) R.string.sum_problem else if (Sync.isOn(this)) R.string.sum_drive_on else R.string.sum_drive_off) to problem
+            },
+            Section(R.id.nav_settings, R.id.sec_history, R.drawable.ic_set_history, R.string.history_title) {
+                getString(if (prefs.historyOn) R.string.sum_kept else R.string.sum_not_kept) to false
+            },
+            Section(R.id.nav_settings, R.id.sec_about, R.drawable.ic_info, R.string.about, tags = R.string.find_about) { "Version " + Updates.version(this) to false },
+        ).filter { Gifs.on || it.id != R.id.sec_gifs }
+    }
+
+    /** The list of each page, in cards of what goes together. */
+    private fun setUpSections() {
+        // Where a new card begins.
+        val first = setOf(R.id.sec_words, R.id.sec_dictation, R.id.sec_sync)
+        for ((nav, hub) in HUBS) {
+            val list = findViewById<LinearLayout>(hub)
+            var card: LinearLayout? = null
+            for (s in sections.filter { it.nav == nav }) {
+                if (card == null || s.id in first) card = LinearLayout(this, null, 0, R.style.Card_List).also {
+                    it.orientation = LinearLayout.VERTICAL
+                    list.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+                }
+                val row = SectionRow(this, s) { open(s) }
+                rows += row
+                card.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        findViewById<View>(R.id.section_back).setOnClickListener { close() }
+    }
+
+    private fun refreshSections() = rows.forEach { it.refresh() }
+
+    private fun page(nav: Int) = findViewById<android.widget.ScrollView>(pages.first { it.first == nav }.second)
+
+    /** What is on a page: its cards and its list, or the section opened. */
+    private fun place() {
+        val content = page(shown).getChildAt(0) as android.view.ViewGroup
+        val own = sections.map { it.id }.toSet()
+        for (i in 0 until content.childCount) content.getChildAt(i).let { v ->
+            v.visibility = if (if (v.id in own) v.id == opened?.id else opened == null) View.VISIBLE else View.GONE
+        }
+        val s = opened
+        findViewById<View>(R.id.brand).visibility = if (s == null) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.section_bar).visibility = if (s == null) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.find_bar).visibility = if (s == null && shown in SEARCHED) View.VISIBLE else View.GONE
+        if (s != null) {
+            findViewById<TextView>(R.id.section_title).setText(s.title)
+            findViewById<Info>(R.id.section_info).about = if (s.about != 0) getText(s.about) else ""
+        }
+    }
+
+    private fun open(s: Section) {
+        if (shown != s.nav) show(s.nav)
+        if (opened == null) listAt = page(s.nav).scrollY
+        hideKeyboard()
+        opened = s
+        place()
+        page(s.nav).scrollTo(0, 0)
+        listenBack()
+    }
+
+    private fun close() {
+        if (opened == null) return
+        hideKeyboard()
+        if (::mistral.isInitialized) save()
+        opened = null
+        place()
+        refreshSections()
+        val page = page(shown)
+        page.post { page.scrollTo(0, listAt) }
+        listenBack()
+    }
+
+    /** What the back key does here before leaving the app: closes the section, or the search. */
+    private fun back(): Boolean {
+        val find = findViewById<EditText>(R.id.find)
+        when {
+            opened != null -> close()
+            find.text.isNotEmpty() -> find.setText("")
+            else -> return false
+        }
+        return true
+    }
+
+    private var backCallback: Any? = null
+
+    /** Since Android 13, back must be asked for, and only while it is needed. */
+    private fun listenBack() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val needed = opened != null || findViewById<EditText>(R.id.find).text.isNotEmpty()
+        val now = backCallback as? android.window.OnBackInvokedCallback
+        if (needed && now == null) {
+            val callback = android.window.OnBackInvokedCallback { back() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        } else if (!needed && now != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(now)
+            backCallback = null
+        }
+    }
+
+    @Deprecated("For Android 12 and earlier.")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (!back()) super.onBackPressed()
     }
 
     /** The spoken commands, as on the Windows dictionary page; their switch is in the settings. */
@@ -205,11 +388,13 @@ class SettingsActivity : Activity() {
             else -> R.string.ready_title to R.string.ready_keyboard
         }
         findViewById<TextView>(R.id.ready_title).setText(title)
-        findViewById<TextView>(R.id.ready_text).setText(body)
-        findViewById<TextView>(R.id.ready_hint).apply {
-            setText(R.string.ready_hint)
-            visibility = if (ready && hasKey && bubble) View.VISIBLE else View.GONE
+        // How to dictate is behind the "i"; what is missing is said.
+        val done = ready && hasKey
+        findViewById<TextView>(R.id.ready_text).apply {
+            setText(body)
+            visibility = if (done) View.GONE else View.VISIBLE
         }
+        findViewById<Info>(R.id.ready_info).about = if (!done) "" else getString(body) + if (bubble) "\n\n" + getString(R.string.ready_hint) else ""
 
         runCatching { history.stats() }.getOrNull()?.let { stats ->
             findViewById<TextView>(R.id.stat_week).text = "%,d".format(stats.wordsThisWeek)
@@ -217,10 +402,7 @@ class SettingsActivity : Activity() {
             findViewById<TextView>(R.id.stat_streak).text = if (stats.streak > 0) "${stats.streak} 🔥" else "0"
         }
         runCatching { history.details() }.onFailure { android.util.Log.w("SpeakingToMe", "statistics", it) }.getOrNull()?.let { showDetails(it) }
-        findViewById<TextView>(R.id.last_timing).apply {
-            text = timingText(prefs.lastTiming)
-            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        }
+        findViewById<Info>(R.id.last_timing).about = timingText(prefs.lastTiming)
         findViewById<View>(R.id.history_off).visibility = if (prefs.historyOn) View.GONE else View.VISIBLE
         loadHistory()
     }
@@ -463,25 +645,27 @@ class SettingsActivity : Activity() {
 
     // --- Settings ---------------------------------------------------------------
 
-    /** One box per language, two per row, on one line; the current language stays ticked. */
+    /** One button per language, three per row; the current language stays chosen. */
     private fun showFavoriteLanguages() {
         val box = findViewById<LinearLayout>(R.id.fav_langs)
         box.removeAllViews()
         val names = resources.getStringArray(R.array.languages)
         val favorites = prefs.favoriteLanguages
-        Prefs.LANGUAGES.chunked(2).forEach { codes ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val columns = if (resources.configuration.screenWidthDp > 560) 6 else 3
+        fun cell() = LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        Prefs.LANGUAGES.chunked(columns).forEach { codes ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             codes.forEach { code ->
                 row.addView(CheckBox(this).apply {
                     text = names[Prefs.LANGUAGES.indexOf(code)]
-                    textSize = 14f
-                    setTextColor(getColor(R.color.fg))
-                    buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
+                    textSize = 13.5f
+                    buttonDrawable = null
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), 0, dp(4), 0)
+                    setBackgroundResource(R.drawable.choice_bg)
+                    setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(getColor(R.color.accent), getColor(R.color.fg))))
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    // Arabic too starts next to its box.
-                    textDirection = View.TEXT_DIRECTION_LTR
-                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                     isChecked = code in favorites
                     isEnabled = code != prefs.language
                     setOnCheckedChangeListener { _, on ->
@@ -489,9 +673,9 @@ class SettingsActivity : Activity() {
                         prefs.favoriteLanguages = if (on) now + code else now - code
                         prefs.settingsUpdatedAt = System.currentTimeMillis()
                     }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }, cell())
             }
-            repeat(2 - codes.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
+            repeat(columns - codes.size) { row.addView(View(this), cell()) }
             box.addView(row)
         }
     }
@@ -537,7 +721,7 @@ class SettingsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, 0)
+                if (list.childCount > 0) setPadding(0, dp(8), 0, 0)
             }
             row.addView(TextView(this).apply {
                 text = appLabel(pkg) ?: pkg
@@ -548,16 +732,15 @@ class SettingsActivity : Activity() {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             val values = listOf<String?>(null) + Prefs.CATEGORIES
             val names = listOf(getString(R.string.cat_auto, categoryLabel(categoryOfPackage(pkg)))) + Prefs.CATEGORIES.map { categoryLabel(it) }
-            row.addView(Spinner(this).apply {
+            row.addView(Spinner(this, null, 0, R.style.Select).apply {
                 adapter = ArrayAdapter(this@SettingsActivity, R.layout.spinner_item, names)
-                setPopupBackgroundResource(R.color.card_strong)
                 setSelection(values.indexOf(prefs.categoryOverride(pkg)).coerceAtLeast(0))
                 onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, rowId: Long) =
                         prefs.setCategoryOverride(pkg, values[position])
                     override fun onNothingSelected(parent: AdapterView<*>?) {}
                 }
-            }, LinearLayout.LayoutParams(dp(190), LinearLayout.LayoutParams.WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(dp(190), dp(46)).apply { marginStart = dp(10) })
             list.addView(row)
         }
     }
@@ -575,7 +758,7 @@ class SettingsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, 0)
+                minimumHeight = dp(58)
             }
             val label = android.text.SpannableStringBuilder(name(l.lang))
             if (l.shared.isNotEmpty()) {
@@ -612,7 +795,7 @@ class SettingsActivity : Activity() {
                 row.addView(TextView(this, null, 0, R.style.Btn_Secondary).apply {
                     text = getString(R.string.offline_download, mb.toString())
                     setOnClickListener { download(l.lang, this) }
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(4) })
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
             }
             list.addView(row)
         }
@@ -690,12 +873,24 @@ class SettingsActivity : Activity() {
         check(R.id.use_field, prefs.useFieldText) { prefs.useFieldText = it }
         check(R.id.learn_words, prefs.learnWords) { prefs.learnWords = it }
         setUpLayouts()
+        for (id in listOf(R.id.spell_pick, R.id.spell_setup_pick)) findViewById<View>(id).setOnClickListener {
+            // This page has no public name; the one of the keyboards is close to it.
+            val page = Intent(Intent.ACTION_MAIN).setClassName("com.android.settings", "com.android.settings.Settings\$SpellCheckersSettingsActivity")
+            runCatching { startActivity(page) }.onFailure { runCatching { startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) } }
+        }
         spinner(R.id.kb_theme, R.array.kb_themes, Look.MODES, prefs.keyTheme) { prefs.keyTheme = it; showLooks() }
         spinner(R.id.kb_dark, R.array.kb_darks, Look.DARK, prefs.keyDark) { prefs.keyDark = it; showLooks() }
         spinner(R.id.kb_size, R.array.kb_sizes, Prefs.KEY_SIZES, prefs.keySize) { prefs.keySize = it }
+        spinner(R.id.kb_hand, R.array.kb_hands, Prefs.HANDS, prefs.oneHand) {
+            prefs.oneHand = it
+            if (it != "off") prefs.handSide = it
+        }
+        if (!Gifs.on) findViewById<View>(R.id.kb_show_gifs).visibility = View.GONE
         check(R.id.kb_number_row, prefs.numberRow) { prefs.numberRow = it }
         check(R.id.kb_vibration, prefs.keyVibration) { prefs.keyVibration = it }
         check(R.id.kb_show_switch, prefs.showKeyboardSwitch) { prefs.showKeyboardSwitch = it }
+        check(R.id.kb_show_gifs, prefs.showGifs) { prefs.showGifs = it }
+        check(R.id.gif_from_text, prefs.gifsFromText) { prefs.gifsFromText = it }
         check(R.id.kb_show_language, prefs.showDictationLanguage) { prefs.showDictationLanguage = it }
         check(R.id.kb_suggestions, prefs.suggestions) { prefs.suggestions = it }
         check(R.id.kb_correct, prefs.autoCorrect) { prefs.autoCorrect = it }
@@ -745,21 +940,31 @@ class SettingsActivity : Activity() {
         findViewById<View>(R.id.find_clear).setOnClickListener { field.setText("") }
     }
 
+    /** A setting found, the page and the section where it is. */
+    private class Found(val entry: SettingsSearch.Entry<View>, val nav: Int, val section: Section?)
+
     /** The settings found, on whatever page they are, in place of the cards. */
     private fun showFound(query: String) {
         val searching = query.isNotBlank()
         findViewById<View>(R.id.find_clear).visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
         findViewById<View>(R.id.find_page).visibility = if (searching) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.settings_scroll).visibility = if (searching) View.GONE else View.VISIBLE
+        listenBack()
+        for ((n, page) in pages) findViewById<View>(page).visibility = if (n == shown && !searching) View.VISIBLE else View.GONE
         val list = findViewById<LinearLayout>(R.id.find_list)
         list.removeAllViews()
         if (!searching) return
         // Read each time: what the cards show depends on the keys, the permissions and the languages.
-        val entries = listOf(R.id.nav_settings to R.id.settings_scroll, R.id.nav_keyboard to R.id.page_keyboard, R.id.nav_dictionary to R.id.page_dictionary)
-            .flatMap { (nav, scroll) ->
-                SettingsSearch.read(findViewById<android.widget.ScrollView>(scroll).getChildAt(0) as android.view.ViewGroup)
-                    .map { e -> SettingsSearch.Entry(e.title, e.section, Triple(nav, scroll, e.target)).apply { around.append(e.around) } }
+        val entries = listOf(R.id.nav_settings, R.id.nav_keyboard, R.id.nav_dictionary).flatMap { nav ->
+            val content = page(nav).getChildAt(0) as android.view.ViewGroup
+            val own = sections.filter { it.nav == nav }
+            val hub = HUBS.first { it.first == nav }.second
+            val cards = (0 until content.childCount).map { content.getChildAt(it) }.filter { v -> v.id != hub && own.none { it.id == v.id } }
+            fun texts(vararg ids: Int) = ids.filter { it != 0 }.joinToString(" ") { getString(it) }
+            SettingsSearch.read(cards).map { Found(it, nav, null) } + own.flatMap { s ->
+                val inside = findViewById<android.view.ViewGroup>(s.id)
+                SettingsSearch.read((0 until inside.childCount).map { inside.getChildAt(it) }, getString(s.title), texts(s.about, s.tags)).map { Found(it, nav, s) }
             }
+        }.map { f -> SettingsSearch.Entry(f.entry.title, f.entry.section, f).apply { around.append(f.entry.around) } }
         val found = SettingsSearch.find(entries, query).take(20)
         if (found.isEmpty()) {
             list.addView(TextView(this, null, 0, R.style.Body).apply {
@@ -769,8 +974,7 @@ class SettingsActivity : Activity() {
             })
         }
         for (e in found) {
-            val (nav, scroll, target) = e.target
-            val page = findViewById<TextView>(nav).text.toString()
+            val page = findViewById<TextView>(e.target.nav).text.toString()
             val path = listOf(page, e.section).filter { it != e.title }.distinct().joinToString(" › ")
             list.addView(TextView(this, null, 0, R.style.Body).apply {
                 text = android.text.SpannableStringBuilder(e.title).apply {
@@ -784,17 +988,20 @@ class SettingsActivity : Activity() {
                 }
                 setBackgroundResource(R.drawable.btn_ghost)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
-                setOnClickListener { goTo(nav, scroll, target) }
+                setOnClickListener { goTo(e.target) }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
     }
 
     /** Opens the page of a setting, brings it into view and lights it up for a moment. */
-    private fun goTo(nav: Int, scroll: Int, target: View) {
+    private fun goTo(found: Found) {
         hideKeyboard()
-        findViewById<EditText>(R.id.find).setText("")
-        show(nav)
-        val page = findViewById<android.widget.ScrollView>(scroll)
+        show(found.nav)
+        found.section?.let(::open)
+        // The section itself: it is there, nothing to light up.
+        if (found.section != null && found.entry.title == getString(found.section.title)) return
+        val target = found.entry.target
+        val page = page(found.nav)
         // Once the keyboard has left and the page has its size.
         page.postDelayed({
             if (isDestroyed || !target.isAttachedToWindow) return@postDelayed
@@ -841,10 +1048,20 @@ class SettingsActivity : Activity() {
         findViewById<View>(R.id.bubble_setup).visibility = if (bubble) View.GONE else View.VISIBLE
         val ime = imeEnabled()
         findViewById<TextView>(R.id.ime_state).apply {
-            text = "✓ " + getString(R.string.ime_ok)
-            visibility = if (ime) View.VISIBLE else View.GONE
+            text = if (ime) "✓ " + getString(R.string.ime_ok) else getString(R.string.ime_off)
+            setTextColor(getColor(if (ime) R.color.accent else R.color.error))
         }
         findViewById<View>(R.id.ime_enable).visibility = if (ime) View.GONE else View.VISIBLE
+        // Before Android 12, there is no way to know which one is chosen.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val manager = getSystemService(android.view.textservice.TextServicesManager::class.java)
+            val on = manager.isSpellCheckerEnabled && manager.currentSpellCheckerInfo?.packageName == packageName
+            findViewById<TextView>(R.id.spell_state).apply {
+                text = "✓ " + getString(R.string.spell_on)
+                visibility = if (on) View.VISIBLE else View.GONE
+            }
+            findViewById<View>(R.id.spell_setup).visibility = if (ime && !on) View.VISIBLE else View.GONE
+        }
     }
 
     private fun imeEnabled() =
@@ -872,12 +1089,13 @@ class SettingsActivity : Activity() {
             job?.cancel()
             val key = cleanKey(field.text.toString())
             if (key.isEmpty() || checked[provider] == key) {
-                if (key.isEmpty()) state.text = ""
+                if (key.isEmpty()) state.visibility = View.GONE
                 return@doAfterTextChanged
             }
             job = scope.launch {
                 delay(700)
                 state.setTextColor(getColor(R.color.muted))
+                state.visibility = View.VISIBLE
                 state.setText(R.string.key_checking)
                 try {
                     checkKey(provider, key)
@@ -902,6 +1120,7 @@ class SettingsActivity : Activity() {
         val key = cleanKey(azure.text.toString())
         if (key.isEmpty()) return
         azureStatus.setTextColor(getColor(R.color.muted))
+        azureStatus.visibility = View.VISIBLE
         azureStatus.text = getString(R.string.azure_searching)
         scope.launch {
             try {
@@ -931,7 +1150,7 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setBackgroundResource(R.drawable.entry_bg)
                 setPadding(dp(12), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             }
             row.addView(TextView(this).apply {
                 text = getString(R.string.azure_region, k.region) + "   ••••" + k.key.takeLast(4)
@@ -964,6 +1183,8 @@ class SettingsActivity : Activity() {
 
     private fun spinner(id: Int, labels: Int, values: List<String>, current: String, set: (String) -> Unit) {
         findViewById<Spinner>(id).apply {
+            // Android would put back the choice shown before a rotation or the dark theme, over one made on the keyboard since.
+            isSaveEnabled = false
             adapter = ArrayAdapter.createFromResource(this@SettingsActivity, labels, R.layout.spinner_item)
             setSelection(values.indexOf(current).coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -975,8 +1196,8 @@ class SettingsActivity : Activity() {
 
     private fun check(id: Int, current: Boolean, set: (Boolean) -> Unit) {
         findViewById<CheckBox>(id).apply {
+            isSaveEnabled = false
             isChecked = current
-            buttonTintList = ColorStateList.valueOf(getColor(R.color.accent))
             setOnCheckedChangeListener { _, on -> set(on) }
         }
     }
@@ -1103,11 +1324,12 @@ class SettingsActivity : Activity() {
             isChecked = prefs.clipsSend
             setOnCheckedChangeListener { _, on ->
                 prefs.clipsSend = on
-                findViewById<View>(R.id.clips_secret).isEnabled = on
+                findViewById<View>(R.id.clips_secret).apply { isEnabled = on; alpha = if (on) 1f else 0.45f }
             }
         }
         findViewById<CheckBox>(R.id.clips_secret).apply {
             isEnabled = prefs.clipsSend
+            alpha = if (isEnabled) 1f else 0.45f
             isChecked = prefs.clipsSecret
             setOnCheckedChangeListener { _, on -> prefs.clipsSecret = on }
         }
@@ -1204,6 +1426,10 @@ class SettingsActivity : Activity() {
     }
 
     private companion object {
+        /** The pages with the search above them. */
+        val SEARCHED = setOf(R.id.nav_keyboard, R.id.nav_settings)
+        /** Where the list of sections of a page is. */
+        val HUBS = listOf(R.id.nav_keyboard to R.id.hub_keyboard, R.id.nav_dictionary to R.id.hub_dictionary, R.id.nav_settings to R.id.hub_settings)
         const val REQ_DRIVE_JOIN = 20
         const val REQ_DRIVE_SYNC = 21
         const val REQ_DRIVE_CLIPS_JOIN = 22

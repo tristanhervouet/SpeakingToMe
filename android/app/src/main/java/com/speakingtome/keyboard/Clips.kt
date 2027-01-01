@@ -9,6 +9,7 @@ import com.speakingtome.core.ClipBook
 import com.speakingtome.core.DictationException
 import com.speakingtome.core.clipsAct
 import com.speakingtome.core.clipsCopied
+import com.speakingtome.core.clipsImage
 import com.speakingtome.core.clipsJoin
 import com.speakingtome.core.clipsOutbox
 import kotlinx.coroutines.Dispatchers
@@ -70,6 +71,7 @@ object Clips {
         Prefs(context).apply {
             clipsKey = null
             clipsFolder = ""
+            clipsBlobs = ""
             clipsLast = 0
             clipsFile = ""
             clipsSent = ""
@@ -142,6 +144,55 @@ object Clips {
         }
     }
 
+    // --- The images -----------------------------------------------------------------
+
+    private val imageLock = Mutex()
+
+    private fun images(context: Context) = File(dir(context), "images")
+
+    /**
+     * An image of the history (`name`: its file in `blobs`), as a PNG. Those
+     * seen stay on the phone, sealed. On a mobile connection, null unless the
+     * user asked for it (`asked`). Throws `Sync.Failed` or `Sync.NeedsConsent`.
+     */
+    suspend fun image(context: Context, name: String, asked: Boolean): ByteArray? = withContext(Dispatchers.IO) {
+        val file = File(images(context), name)
+        try {
+            if (!file.exists()) {
+                if (!asked && context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return@withContext null
+                imageLock.withLock { if (!file.exists()) fetchImage(context, file) }
+            }
+            file.setLastModified(System.currentTimeMillis())
+            clipsImage(Prefs(context).clipsKey ?: throw Sync.Failed("E:sync_off"), file.readBytes())
+        } catch (e: IOException) {
+            throw Sync.Failed("E:image_network")
+        } catch (e: DictationException.Failed) {
+            file.delete()
+            throw Sync.Failed(e.code)
+        }
+    }
+
+    private fun fetchImage(context: Context, file: File) {
+        val prefs = Prefs(context)
+        val drive = Sync.Drive(Sync.token(context))
+        if (prefs.clipsBlobs.isEmpty()) {
+            // Beside `devices`, which is all a version before this one kept.
+            val root = drive.parent(prefs.clipsFolder) ?: throw Sync.Failed("E:no_image")
+            prefs.clipsBlobs = drive.list("'$root' in parents and name = 'blobs' and trashed = false").firstOrNull()?.id ?: throw Sync.Failed("E:no_image")
+        }
+        // Not sent yet by the computer, or removed since.
+        val found = drive.list("'${prefs.clipsBlobs}' in parents and name = '${file.name}' and trashed = false").firstOrNull() ?: throw Sync.Failed("E:no_image")
+        file.parentFile!!.mkdirs()
+        write(file, drive.download(found.id))
+        var kept = 0L
+        file.parentFile!!.listFiles().orEmpty().sortedByDescending { it.lastModified() }.forEach {
+            kept += it.length()
+            if (kept > IMAGES_MAX && it != file) it.delete()
+        }
+    }
+
+    private const val IMAGES_MAX = 150_000_000L
+
     private fun waiting(context: Context) = own(context).takeIf { it.exists() }?.readBytes() ?: ByteArray(0)
 
     private fun send(context: Context, drive: Sync.Drive) {
@@ -202,7 +253,7 @@ object Clips {
             write(local, drive.download(file.id))
             book = null
         }
-        dir.listFiles()?.filter { it.name !in wanted && it != own(context) }?.forEach {
+        dir.listFiles()?.filter { it.isFile && it.name !in wanted && it != own(context) }?.forEach {
             it.delete()
             book = null
         }

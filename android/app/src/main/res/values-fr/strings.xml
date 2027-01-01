@@ -1,12 +1,11 @@
 <resources>
     <string name="subtype_keyboard">Clavier</string>
-    <string name="subtype_voice">Saisie vocale</string>
 
     <string name="hint_idle">Maintenir pour parler · toucher pour mains libres</string>
     <string name="listening">J\'écoute…</string>
     <string name="processing">Écriture…</string>
     <string name="cancelled">Annulé</string>
-    <string name="need_mic">Autorisez le micro : touchez ici</string>
+    <string name="need_mic">Autoriser le micro</string>
     <string name="field_changed">Un autre champ a pris le focus : le texte est dans le presse-papiers</string>
     <string name="key_switch">Changer de clavier</string>
     <string name="key_backspace">Effacer</string>
@@ -23,26 +22,24 @@
     <string name="e_service">Le service vocal est indisponible</string>
     <string name="e_other">La dictée a échoué</string>
 
-    <string name="setup">Mise en route</string>
-    <string name="mic_ok">✓ Micro autorisé</string>
+    <string name="mic_ok">✓ Autorisé</string>
     <string name="mic_allow">Autoriser le micro</string>
     <string name="ime_ok">Clavier activé</string>
     <string name="ime_enable">Activer le clavier</string>
     <string name="ime_pick">Choisir le clavier</string>
     <string name="keys">Clés API</string>
     <string name="keys_note">Chiffrées avec le Keystore Android, sur ce téléphone seulement.</string>
-    <string name="key_mistral">Clé Mistral (Voxtral et Mistral Medium)</string>
-    <string name="key_gemini">Clé Gemini (secours)</string>
+    <string name="key_mistral">Mistral</string>
+    <string name="key_gemini">Gemini</string>
     <string name="key_azure">Collez une clé Azure Speech</string>
     <string name="azure_region">Région : %1$s</string>
     <string name="azure_searching">Recherche de la région…</string>
-    <string name="dictation">Dictée</string>
     <string name="language">Langue parlée</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Commandes vocales (« à la ligne », « virgule »…, et dites seules « efface ça », « envoie », « corrige »)</string>
-    <string name="use_field">Enchaîner avec le texte déjà écrit (le texte du champ est envoyé avec la dictée)</string>
-    <string name="auto_return">Revenir au clavier précédent après une dictée</string>
+    <string name="voice_commands">Commandes vocales</string>
+    <string name="use_field">Enchaîner avec le texte déjà écrit</string>
+    <string name="auto_return">Revenir au clavier précédent</string>
     <string name="dictionary">Dictionnaire</string>
     <string name="dictionary_hint">Un terme par ligne, un remplacement : stp -&gt; s\'il te plaît, ou un raccourci : ma signature =&gt; Tristan\\nSpeaking To Me</string>
     <string name="instructions">Vos instructions</string>
@@ -74,18 +71,17 @@
         <item>中文</item>
         <item>العربية</item>
     </string-array>
-    <string name="azure_title">MAI-Transcribe (Azure Speech) : une clé par région</string>
-    <string name="azure_note">La région de chaque clé est trouvée toute seule. Avec deux régions, la plus rapide répond et l\'autre prend le relais.</string>
+    <string name="azure_title">Azure Speech</string>
+    <string name="azure_note">Pour MAI-Transcribe, une clé par région. La région de chaque clé est trouvée toute seule. Avec deux régions, la plus rapide répond et l\'autre prend le relais.</string>
     <string name="azure_add">Ajouter</string>
     <string name="azure_remove">Retirer</string>
     <string name="azure_added">Clé ajoutée (%1$s)</string>
     <string name="bubble">Micro flottant</string>
     <string name="bubble_label">Micro Speaking To Me</string>
     <string name="bubble_description">Affiche une bulle micro par-dessus vos apps pendant que vous écrivez, et écrit votre dictée au curseur. Votre clavier habituel reste. Le texte d\'un champ n\'est lu que si vous l\'autorisez dans Speaking To Me, et jamais dans un champ de mot de passe.</string>
-    <string name="bubble_note">Une bulle apparaît quand un champ de texte est actif, avec votre clavier habituel. Maintenez-la pour parler, ou touchez-la pour les mains libres et retouchez pour finir. Faites-la glisser pour la déplacer.</string>
+    <string name="bubble_note">Une bulle apparaît quand un champ de texte est actif, avec votre clavier habituel. Maintenez-la pour parler, ou touchez-la pour les mains libres et retouchez pour finir. Faites-la glisser pour la déplacer.\n\nSi Android dit que le paramètre est restreint : ouvrez Infos de l\'appli, menu ⋮, « Autoriser les paramètres restreints », puis réessayez.</string>
     <string name="bubble_on">Bulle activée</string>
     <string name="bubble_enable">Activer la bulle</string>
-    <string name="bubble_restricted">Si Android dit que le paramètre est restreint : ouvrez Infos de l\'appli, menu ⋮, « Autoriser les paramètres restreints », puis réessayez.</string>
     <string name="app_info">Infos de l\'appli</string>
     <string name="copied">Aucun champ où écrire : le texte est dans le presse-papiers</string>
     <string name="need_mic_app">Autorisez le micro dans Speaking To Me</string>
@@ -120,7 +116,7 @@
     <string name="words">%1$d mots</string>
     <string name="suggest_words">Ajouter au dictionnaire ?</string>
     <string name="dict_word_added">« %1$s » ajouté au dictionnaire</string>
-    <string name="history_keep">Garder l\'historique des dictées</string>
+    <string name="history_keep">Garder mes dictées</string>
     <string name="history_note">Seulement le texte, sur ce téléphone et vos appareils synchronisés. Les statistiques restent quand il est effacé.</string>
     <string name="history_clear">Effacer l\'historique</string>
     <string name="history_clear_confirm">Effacer tous les textes dictés ? Les statistiques sont conservées.</string>
@@ -131,8 +127,7 @@
     <string name="cat_ai">Prompts d\'IA et code</string>
     <string name="cat_document">Documents</string>
     <string name="cat_other">Tout le reste</string>
-    <string name="dict_intro">Les mots que le service vocal doit reconnaître et écrire à votre façon (noms, marques, jargon), et les remplacements automatiques.</string>
-    <string name="dictionary_note">Un par ligne. Un remplacement s\'écrit « dit -&gt; écrit ». Un raccourci s\'écrit « dit =&gt; texte » (\\n pour aller à la ligne) : dites-le seul pour écrire son texte.</string>
+    <string name="dict_intro">Les mots que le service vocal doit reconnaître et écrire à votre façon (noms, marques, jargon), et les remplacements automatiques.\n\nUn par ligne. Un remplacement s\'écrit « dit -&gt; écrit ». Un raccourci s\'écrit « dit =&gt; texte » (\\n pour aller à la ligne) : dites-le seul pour écrire son texte.</string>
     <string name="instructions_note">Ajoutées à chaque réécriture, par exemple comment signer ou le ton à prendre.</string>
     <string name="keyboard">Clavier</string>
     <string name="keyboard_note">Un clavier complet, avec le micro au-dessus des touches. Il n\'utilise pas l\'accessibilité.</string>
@@ -146,7 +141,7 @@
     <string name="lang_badge">Langue de dictée : %1$s. Touchez pour changer.</string>
     <string name="sync_title">Synchronisation avec Windows</string>
     <string name="sync_note">Le téléphone rejoint le dossier que l\'app Windows garde dans Google Drive : dictionnaire, historique et statistiques, chiffrés avec votre phrase secrète. Les clés API restent sur chaque appareil.</string>
-    <string name="sync_pass">Phrase secrète de synchro (celle choisie sur Windows)</string>
+    <string name="sync_pass">Phrase secrète</string>
     <string name="sync_pass_hint">8 caractères au moins</string>
     <string name="sync_join">Connecter Google Drive et rejoindre</string>
     <string name="sync_now">Synchroniser</string>
@@ -166,7 +161,7 @@
     <string name="sync_e_drive_403">Google Drive a refusé (403) : l\'API Drive n\'est peut-être pas activée dans le projet Google Cloud.</string>
     <string name="sync_e_other">La synchro a échoué (%1$s).</string>
     <string name="pill_handsfree">Mains libres</string>
-    <string name="lang_badge_show">Afficher la langue sur la bulle (un appui la change)</string>
+    <string name="lang_badge_show">Langue affichée sur la bulle</string>
     <string name="fav_languages">Langues du changement rapide</string>
     <string name="fav_languages_note">Les langues que parcourt un appui sur le badge de la bulle (ou sur l\'étiquette du clavier).</string>
     <string name="category_pick">Style pour</string>
@@ -198,9 +193,11 @@
     <string name="no_mistake">Aucune faute trouvée.</string>
     <string name="text_changed">Le texte a changé entre-temps : rien n’a été corrigé.</string>
     <string name="key_correct">Corriger le texte</string>
+    <string name="correct_apply">Corriger : %1$s</string>
+    <string name="correct_stop">Abandonner la correction</string>
     <plurals name="corrected">
-        <item quantity="one">1 correction : %2$s</item>
-        <item quantity="other">%1$d corrections : %2$s</item>
+        <item quantity="one">1 correction faite : %2$s</item>
+        <item quantity="other">%1$d corrections faites : %2$s</item>
     </plurals>
     <string name="stats_title">Statistiques</string>
     <string name="stats_days">Mots par jour, les 14 derniers jours</string>
@@ -219,8 +216,8 @@
     <string name="cost_avg">En moyenne : %1$s chacune</string>
     <string name="cost_split">Azure %1$s · Mistral %2$s · Gemini %3$s</string>
     <string name="cost_note">Estimé d’après ce que ce téléphone a envoyé, aux prix publics de l’app Windows : les fournisseurs ne montrent pas la facture à une clé d’API.</string>
-    <string name="dictation_sounds">Jouer un son au début et à la fin de la dictée</string>
-    <string name="insert_effect">Faire briller le texte quand il est écrit (bulle)</string>
+    <string name="dictation_sounds">Sons de début et de fin</string>
+    <string name="insert_effect">Faire briller le texte écrit</string>
     <string name="update_channel">Nouvelles versions</string>
     <string name="update_title">Speaking To Me %1$s est disponible</string>
     <string name="update_text">Touchez pour la télécharger, puis ouvrez le fichier pour l’installer.</string>
@@ -236,7 +233,7 @@
     <string name="update_download">Télécharger la version %1$s</string>
     <string name="update_none">Vous avez la dernière version (%1$s).</string>
     <string name="update_failed">GitHub ne répond pas : vérifiez la connexion et réessayez.</string>
-    <string name="learn_words">Proposer d\'apprendre les noms que je corrige à la main</string>
+    <string name="learn_words">Apprendre les noms que je corrige</string>
     <string name="learn_words_hint">Quand vous corrigez un nom juste après une dictée (« Ervouet » → « Hervouet »), une bulle propose de l\'ajouter au dictionnaire pendant 10 secondes. Sans votre accord, rien n\'est ajouté. Seulement dans les champs dont la lecture est autorisée.</string>
     <string name="words_offer_yes">Ajouter au dictionnaire</string>
     <string name="words_offer_no">Ne pas ajouter</string>
@@ -246,28 +243,28 @@
     <string name="ready_keyboard">Touchez un champ de texte et choisissez le clavier Speaking To Me. Maintenez le micro pour parler, ou touchez-le pour les mains libres et retouchez pour finir.</string>
     <string name="bubble_banks">La bulle a besoin de l\'accessibilité. Certaines applications bancaires refusent de s\'ouvrir tant qu\'elle est activée : utilisez alors le clavier.</string>
     <string name="kb_size">Taille des touches</string>
-    <string name="kb_number_row">Afficher la rangée de chiffres</string>
+    <string name="kb_number_row">Rangée de chiffres</string>
     <string name="kb_vibration">Vibrer à chaque touche</string>
     <string-array name="kb_sizes">
         <item>Petite</item>
         <item>Normale</item>
         <item>Grande</item>
     </string-array>
-    <string name="kb_suggestions">Proposer des mots (français et anglais)</string>
-    <string name="kb_correct">Corriger les fautes de frappe à l\'espace</string>
-    <string name="kb_words_note">Effacez juste après une correction pour retrouver ce que vous aviez tapé : elle ne sera plus refaite. Le clavier apprend vos mots fréquents et ceux qui se suivent, sur ce téléphone seulement, jamais dans les mots de passe.</string>
+    <string name="kb_suggestions">Proposer des mots</string>
+    <string name="kb_correct">Corriger à l\'espace</string>
+    <string name="kb_words_note">Le clavier apprend vos mots fréquents et ceux qui se suivent, sur ce téléphone seulement, jamais dans les mots de passe.</string>
     <string name="kb_forget">Oublier les mots appris</string>
     <string name="kb_forgotten">Mots oubliés</string>
-    <string name="credits">Suggestions : listes de mots du projet Android Open Source (Apache 2.0) et phrases de Tatoeba, tatoeba.org (CC BY 2.0 FR). Dictée hors ligne : TinyASR de Telegram (Apache 2.0).</string>
+    <string name="credits">Suggestions : listes de mots du projet Android Open Source (Apache 2.0) et phrases de Tatoeba, tatoeba.org (CC BY 2.0 FR). Noms des emojis : Unicode CLDR (licence Unicode v3). Dictée hors ligne : TinyASR de Telegram (Apache 2.0).</string>
     <string name="voice_release">Relâchez pour écrire</string>
     <string name="kb_try">Essayez le clavier ici</string>
     <string name="kb_layouts_title">Dispositions des touches</string>
-    <string name="kb_layouts_note">Cochez celles que vous utilisez. S\'il y en a plusieurs, glissez le doigt sur la barre d\'espace pour passer de l\'une à l\'autre. Pour déplacer le curseur, maintenez la barre d\'espace, puis glissez.</string>
+    <string name="kb_layouts_note">Activez celles que vous utilisez. S\'il y en a plusieurs, glissez le doigt sur la barre d\'espace pour passer de l\'une à l\'autre. Pour déplacer le curseur, maintenez la barre d\'espace, puis glissez.</string>
     <string name="kb_azerty">AZERTY (français)</string>
     <string name="kb_qwerty">QWERTY (anglais)</string>
     <string name="kb_qwertz">QWERTZ (allemand)</string>
     <string name="kb_one_layout">Gardez au moins une disposition</string>
-    <string name="kb_keys_title">Taille et vibration</string>
+    <string name="kb_keys_title">Touches</string>
     <string name="kb_words_title">Suggestions et correction</string>
     <string name="find_hint">Rechercher un réglage</string>
     <string name="find_clear">Effacer la recherche</string>
@@ -283,19 +280,19 @@
     <string name="find_sounds">bip audio bruit</string>
     <string name="find_about">version mise à jour licence</string>
     <string name="clips_title">Presse-papiers WinPaste</string>
-    <string name="clips_about">Retrouvez sur le clavier les textes copiés sur vos PC : récents, épinglés et dossiers. Le téléphone lit le dossier de synchro de WinPaste dans Google Drive, et ce que vous y changez se retrouve sur vos PC. Le bouton est masqué dans les champs de mot de passe. Les images viendront plus tard.</string>
-    <string name="clips_pass">Phrase secrète de synchro de WinPaste</string>
+    <string name="clips_about">Retrouvez sur le clavier les textes et les images copiés sur vos PC : récents, épinglés et dossiers. Le téléphone lit le dossier de synchro de WinPaste dans Google Drive, et ce que vous y changez se retrouve sur vos PC. Le bouton est masqué dans les champs de mot de passe.</string>
+    <string name="clips_pass">Phrase secrète</string>
     <string name="clips_join">Connecter Google Drive</string>
     <string name="clips_now">Actualiser</string>
     <string name="clips_leave">Déconnecter</string>
     <string name="clips_joining">Recherche du dossier WinPaste…</string>
-    <string name="clips_state">✓ %1$d textes, lus %2$s</string>
+    <string name="clips_state">✓ %1$d éléments, lus %2$s</string>
     <string name="clips_recent">Récents</string>
     <string name="clips_pinned">Épinglés</string>
     <string name="clips_search">Rechercher</string>
     <string name="clips_loading">Chargement…</string>
-    <string name="clips_empty">Aucun texte ici</string>
-    <string name="clips_no_match">Aucun texte ne correspond</string>
+    <string name="clips_empty">Rien ici</string>
+    <string name="clips_no_match">Rien ne correspond</string>
     <string name="clips_refreshing">Mise à jour…</string>
     <string name="clips_consent">Ouvrez Speaking To Me, page Clavier, pour reconnecter Google Drive.</string>
     <string name="clips_too_long">Ce texte est trop long pour être collé d\'ici</string>
@@ -304,8 +301,8 @@
     <string name="clips_e_network">Hors ligne : voici la dernière copie.</string>
     <string name="find_clips">copier coller historique clipboard PC Windows Google Drive</string>
     <string name="pass_show">Afficher la phrase</string>
-    <string name="clips_send">Ajouter aussi les textes copiés sur le téléphone</string>
-    <string name="clips_send_hint">Quand ce clavier est celui utilisé.</string>
+    <string name="clips_send">Ajouter les copies du téléphone</string>
+    <string name="clips_send_hint">Les textes copiés ici rejoignent l\'historique, quand ce clavier est celui utilisé.</string>
     <string name="clips_leave_hint">Déconnecter efface l\'historique de ce téléphone, pas de vos PC.</string>
     <string name="kb_bar_title">Boutons à côté du micro</string>
     <string name="kb_show_switch">Changer de clavier</string>
@@ -313,8 +310,8 @@
     <string name="kb_bar_note">Sans ces boutons : maintenez la barre d\'espace pour changer de clavier, et choisissez la langue de dictée dans les Réglages.</string>
     <string name="find_switch">afficher masquer bouton bascule clavier</string>
     <string name="find_language">afficher masquer bouton langue auto</string>
-    <string name="clips_secret">Y compris les textes confidentiels (mots de passe…)</string>
-    <string name="clips_secret_hint">Ils seront alors visibles dans l\'historique du téléphone et de tous vos PC. Les fichiers restent chiffrés dans Google Drive.</string>
+    <string name="clips_secret">Même les textes confidentiels</string>
+    <string name="clips_secret_hint">Mots de passe compris : ils seront visibles dans l\'historique du téléphone et de tous vos PC. Les fichiers restent chiffrés dans Google Drive.</string>
     <string name="find_secret">sensible mot de passe copie</string>
     <string name="clips_menu">Actions</string>
     <string name="clips_open">Ouvrir en grand</string>
@@ -330,7 +327,7 @@
     <string name="clips_delete">Supprimer</string>
     <string name="clips_no_folder">Créez d\'abord un dossier dans WinPaste, sur le PC.</string>
     <string name="clips_deleted">Supprimé, sur vos PC aussi. Toucher ici pour annuler.</string>
-    <string name="clips_copied">Copié : le texte est en tête.</string>
+    <string name="clips_copied">Copié, et remis en tête.</string>
     <string name="clips_edit_title">Modifier l\'élément</string>
     <string name="clips_title_label">Titre</string>
     <string name="clips_title_hint">Facultatif</string>
@@ -355,4 +352,81 @@
         <item>Gris foncé</item>
         <item>Noir</item>
     </string-array>
+    <string name="emoji_search">Rechercher un emoji</string>
+    <string name="kb_hand">Clavier à une main</string>
+    <string name="kb_hand_note">Maintenez la touche Entrée pour passer du clavier entier au clavier à une main, et inversement.</string>
+    <string-array name="kb_hands"><item>Non</item><item>À droite</item><item>À gauche</item></string-array>
+    <string name="find_hand">pouce gauche droite réduire petit</string>
+    <string name="hand_to_left">Passer à gauche</string>
+    <string name="hand_to_right">Passer à droite</string>
+    <string name="hand_off">Clavier entier</string>
+    <string name="clips_image">Image %1$s</string>
+    <string name="clips_e_no_image">Cette image n\'est pas dans Google Drive : le PC ne l\'a peut-être pas encore envoyée.</string>
+    <string name="clips_e_image_network">Image indisponible hors ligne.</string>
+    <string name="image_share">Cette application ne prend pas les images ici. Toucher pour la partager.</string>
+    <string name="image_refused">L\'application n\'a pas pris l\'image.</string>
+    <string name="gif_title">GIF</string>
+    <string name="gif_about">Le bouton GIF, à gauche du micro et dans les emojis, montre les GIF du moment et une recherche. Ils viennent de KLIPY : ce que vous cherchez lui est envoyé, sans identifiant de votre téléphone. Les contenus pour adultes sont filtrés.</string>
+    <string name="find_gif">klipy tenor giphy image animée emoji</string>
+    <string name="gif_from_text">Chercher d\'après mon texte</string>
+    <string name="gif_from_text_note">Si vous avez commencé à écrire, les GIF s\'ouvrent sur une recherche : au plus quatre mots de votre phrase sont envoyés à KLIPY. Jamais dans les mots de passe, la navigation privée ni les applications de mots de passe.</string>
+    <string name="gif_see">Ranger le clavier et voir les GIF</string>
+    <string name="gif_letters">Revenir aux lettres</string>
+    <string name="gif_none">Aucun GIF trouvé</string>
+    <string name="gif_link">Cette application ne prend pas les GIF ici : un appui écrit le lien.</string>
+    <string name="gif_sending">Envoi du GIF…</string>
+    <string name="gif_e_key">KLIPY refuse la clé de l\'application.</string>
+    <string name="gif_e_limit">Trop de demandes de GIF pour le moment. Réessayez dans une heure.</string>
+    <string name="gif_e_network">Pas de connexion à KLIPY.</string>
+    <string name="gif_e_other">KLIPY n\'a pas répondu correctement (%1$s).</string>
+    <string name="spell_setup">Dernière étape : choisissez notre correcteur, pour que les fautes soient soulignées en français et en anglais. Android demande que vous le fassiez vous-même.</string>
+    <string name="spell_service">Correcteur Speaking To Me</string>
+    <string name="spell_both">Français et anglais</string>
+    <string name="spell_title">Mots soulignés en rouge</string>
+    <string name="spell_on">Android utilise notre correcteur.</string>
+    <string name="spell_note">C\'est le correcteur d\'Android qui souligne les mots, pas le clavier. Celui du téléphone suit la langue du système : sur un téléphone en anglais, il souligne le français. Le nôtre lit le français et l\'anglais à la fois, sans rien envoyer. Pour l\'utiliser : « Correcteur par défaut », puis « Correcteur Speaking To Me ».</string>
+    <string name="spell_pick">Choisir le correcteur</string>
+    <string name="find_spell">orthographe correcteur souligné rouge dictionnaire langue faute</string>
+    <string name="clips_see">Ranger le clavier et voir les éléments</string>
+    <string name="more_about">En savoir plus</string>
+    <string name="back">Retour</string>
+    <string name="page_setup">Micro et bulle flottante</string>
+    <string name="mic_title">Micro</string>
+    <string name="page_language">Langue et dictée</string>
+    <string name="page_style">Style des textes</string>
+    <string name="dictation_options">Pendant la dictée</string>
+    <string name="voice_commands_note">« à la ligne », « virgule »… pendant la dictée, et « efface ça », « envoie », « corrige » dites seules. La liste complète est à la page Dictionnaire.</string>
+    <string name="use_field_note">Le texte du champ est envoyé avec la dictée, pour garder les majuscules, la ponctuation et le sens. Jamais dans un champ de mot de passe.</string>
+    <string name="auto_return_note">Après une dictée, votre clavier habituel revient tout seul.</string>
+    <string name="insert_effect_note">Avec la bulle : un reflet passe sur le champ quand le texte y est écrit.</string>
+    <string name="lang_badge_note">Un appui sur ce badge passe à la langue suivante.</string>
+    <string name="key_mistral_note">Une seule clé pour la transcription (Voxtral) et la mise en forme (Mistral Medium).</string>
+    <string name="key_gemini_note">Facultative : elle prend le relais quand les autres services ne répondent pas.</string>
+    <string name="sync_pass_note">Celle que vous avez choisie dans Speaking To Me sur Windows.</string>
+    <string name="clips_pass_note">Celle de la synchro, choisie dans WinPaste sur le PC.</string>
+    <string name="kb_suggestions_note">En français et en anglais, au-dessus des touches.</string>
+    <string name="kb_correct_note">La faute de frappe est corrigée quand vous tapez une espace. Effacez juste après pour retrouver ce que vous aviez tapé : elle ne sera plus refaite.</string>
+    <string name="after_dictation">Après une dictée</string>
+    <string name="credits_title">Crédits</string>
+    <string name="sum_mic_ok">Micro autorisé</string>
+    <string name="sum_mic_no">Micro à autoriser</string>
+    <string name="sum_bubble_on">bulle activée</string>
+    <string name="sum_bubble_off">bulle désactivée</string>
+    <string name="sum_no_key">Aucune clé</string>
+    <string name="sum_style">Ton et correction, selon l\'application</string>
+    <string name="sum_offline_none">Aucune langue téléchargée</string>
+    <string name="sum_drive_on">Google Drive connecté</string>
+    <string name="sum_drive_off">Non connecté</string>
+    <string name="sum_problem">À vérifier</string>
+    <string name="sum_off">Désactivé</string>
+    <string name="sum_none">Aucun</string>
+    <string name="sum_suggest">Mots proposés</string>
+    <string name="sum_correct">Correction</string>
+    <string name="sum_gif_text">D\'après le texte en cours</string>
+    <string name="sum_gif_now">GIF du moment</string>
+    <string name="sum_kept">Conservé</string>
+    <string name="sum_not_kept">Non conservé</string>
+    <string name="sum_commands">Ponctuation, réécriture, traduction…</string>
+    <string name="kb_named">Clavier Speaking To Me</string>
+    <string name="ime_off">Clavier à activer</string>
 </resources>

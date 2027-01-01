@@ -71,7 +71,7 @@ struct Snapshot {
     folders: Vec<Dir>,
 }
 
-/// A text copied on a computer.
+/// A text or an image copied on a computer.
 pub struct Clip {
     pub id: String,
     pub title: String,
@@ -79,6 +79,10 @@ pub struct Clip {
     pub pinned: bool,
     /// With a formatting that only the computers show.
     pub rich: bool,
+    /// The name of its file in `blobs`, if it is an image (`text` is then empty).
+    pub image: Option<String>,
+    /// "1920 × 1080" for an image.
+    pub size: String,
     pub created_at: i64,
     folder: Option<String>,
     /// Title and text without capitals or accents, for the search.
@@ -131,18 +135,20 @@ impl Clips {
         let mut live: Vec<Item> = all.items.into_values().filter(Item::shown).collect();
         live.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
         // The same text copied on two devices, or with and without its formatting: once, unless it was filed.
-        let kept: HashSet<String> = live.iter().filter(|i| i.filed()).map(|i| i.text.clone()).collect();
+        let kept: HashSet<String> = live.iter().filter(|i| i.filed()).map(|i| i.content().to_string()).collect();
         let mut seen = HashSet::new();
-        live.retain(|i| i.filed() || (!kept.contains(&i.text) && seen.insert(i.text.clone())));
+        live.retain(|i| i.filed() || (!kept.contains(i.content()) && seen.insert(i.content().to_string())));
         let clips = live
             .into_iter()
             .map(|i| Clip {
-                plain: plain(&format!("{} {}", i.title, i.text)),
+                plain: plain(&format!("{} {}{}", i.title, i.text, if i.kind == "image" { "image" } else { "" })),
                 id: i.id,
                 title: i.title,
                 text: i.text,
                 pinned: i.pinned,
                 rich: !i.html.is_empty(),
+                size: if i.kind == "image" { i.meta } else { String::new() },
+                image: (i.kind == "image").then(|| format!("{}.png.enc", i.hash)),
                 created_at: i.created_at,
                 folder: i.folder_id,
             })
@@ -199,9 +205,20 @@ impl Clips {
 }
 
 impl Item {
-    /// Images and files cannot be written in a text field.
+    /// Files cannot be written in a field.
     fn shown(&self) -> bool {
-        !self.deleted && self.kind != "image" && self.kind != "files" && !self.text.trim().is_empty()
+        !self.deleted
+            && match self.kind.as_str() {
+                // Its hash is the name of a file to fetch: never a path.
+                "image" => !self.hash.is_empty() && self.hash.bytes().all(|b| b.is_ascii_alphanumeric()),
+                "files" => false,
+                _ => !self.text.trim().is_empty(),
+            }
+    }
+
+    /// What makes two items the same one.
+    fn content(&self) -> &str {
+        if self.kind == "image" { &self.hash } else { &self.text }
     }
 
     fn filed(&self) -> bool {
@@ -347,7 +364,7 @@ impl Change {
         if let Some(t) = &self.title {
             i.title = t.clone();
         }
-        if let Some(t) = &self.text {
+        if let Some(t) = self.text.as_ref().filter(|_| i.kind != "image") {
             i.write(t.clone());
         }
         if let Some(d) = self.deleted {
@@ -578,12 +595,27 @@ mod tests {
     }
 
     #[test]
-    fn same_text_once_and_no_images() {
-        let a = snap(2, vec![item("1", "pareil", 10), with(item("9", "", 99), json!({"kind": "image", "hash": "png"}))], vec![]);
+    fn same_text_once() {
+        let a = snap(2, vec![item("1", "pareil", 10), with(item("9", "C:\\\\a.pdf", 99), json!({"kind": "files"}))], vec![]);
         let b = snap(2, vec![item("2", "pareil", 20), with(item("3", "pareil", 5), json!({"pinned": true}))], vec![]);
         let c = open(&[a, b]);
         assert_eq!(c.len(), 1);
         assert!(c.list("", Scope::Recent, 9)[0].pinned);
+    }
+
+    #[test]
+    fn images_are_listed_and_can_be_changed() {
+        let image = |id: &str, hash: &str, at: i64| with(item(id, "", at), json!({"kind": "image", "hash": hash, "meta": "640 × 480"}));
+        let pc = snap(2, vec![image("1", "aa11", 10), image("2", "aa11", 20), image("3", "bb22", 15), image("4", "../x", 30)], vec![]);
+        let c = open(std::slice::from_ref(&pc));
+        let found = c.list("image", Scope::Recent, 9);
+        assert_eq!(found.iter().map(|c| c.image.clone().unwrap()).collect::<Vec<_>>(), ["aa11.png.enc", "bb22.png.enc"]);
+        assert_eq!(found[0].size, "640 × 480");
+        // A title, and never a text in place of the image.
+        let own = act(&KEY, &[], &[sealed(&pc)], "3", Action::Edit("Plan".into(), Some("x".into())), 100).unwrap();
+        let own = act(&KEY, &own, &[sealed(&pc)], "3", Action::Pin(true), 101).unwrap();
+        let i = &sent(&outbox(&KEY, &own, "tel", &[sealed(&pc)], 110).unwrap())[0];
+        assert_eq!((i.kind.as_str(), i.hash.as_str(), i.meta.as_str(), i.title.as_str(), i.pinned), ("image", "bb22", "640 × 480", "Plan", true));
     }
 
     #[test]

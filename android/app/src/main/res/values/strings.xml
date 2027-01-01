@@ -1,14 +1,13 @@
 <resources>
     <string name="app_name">Speaking To Me</string>
     <string name="subtype_keyboard">Keyboard</string>
-    <string name="subtype_voice">Voice input</string>
 
     <!-- Keyboard -->
     <string name="hint_idle">Hold to talk · tap for hands-free</string>
     <string name="listening">Listening…</string>
     <string name="processing">Writing…</string>
     <string name="cancelled">Cancelled</string>
-    <string name="need_mic">Allow the microphone: tap here</string>
+    <string name="need_mic">Allow the mic</string>
     <string name="field_changed">Another field took the focus: the text is in the clipboard</string>
     <string name="key_switch">Switch keyboard</string>
     <string name="key_backspace">Delete</string>
@@ -28,26 +27,24 @@
     <string name="e_other">The dictation failed</string>
 
     <!-- Settings -->
-    <string name="setup">Setup</string>
-    <string name="mic_ok">✓ Microphone allowed</string>
+    <string name="mic_ok">✓ Allowed</string>
     <string name="mic_allow">Allow the microphone</string>
     <string name="ime_ok">Keyboard turned on</string>
     <string name="ime_enable">Turn on the keyboard</string>
     <string name="ime_pick">Choose the keyboard</string>
     <string name="keys">API keys</string>
     <string name="keys_note">Stored encrypted with the Android Keystore, on this phone only.</string>
-    <string name="key_mistral">Mistral key (Voxtral and Mistral Medium)</string>
-    <string name="key_gemini">Gemini key (backup)</string>
+    <string name="key_mistral">Mistral</string>
+    <string name="key_gemini">Gemini</string>
     <string name="key_azure">Paste an Azure Speech key</string>
     <string name="azure_region">Region: %1$s</string>
     <string name="azure_searching">Looking for the region…</string>
-    <string name="dictation">Dictation</string>
     <string name="language">Language spoken</string>
     <string name="style">Style</string>
     <string name="level">Correction</string>
-    <string name="voice_commands">Voice commands (\"new line\", \"comma\"…, and said alone \"scratch that\", \"send\", \"correct\")</string>
-    <string name="use_field">Follow on from the text already written (the field\'s text is sent with the dictation)</string>
-    <string name="auto_return">Go back to the previous keyboard after a dictation</string>
+    <string name="voice_commands">Spoken commands</string>
+    <string name="use_field">Follow on from the text already there</string>
+    <string name="auto_return">Go back to the previous keyboard</string>
     <string name="dictionary">Dictionary</string>
     <string name="dictionary_hint">One term per line, a replacement: btw -&gt; by the way, or a shortcut: my signature =&gt; Tristan\\nSpeaking To Me</string>
     <string name="instructions">Your own instructions</string>
@@ -79,18 +76,17 @@
         <item>中文</item>
         <item>العربية</item>
     </string-array>
-    <string name="azure_title">MAI-Transcribe (Azure Speech): one key per region</string>
-    <string name="azure_note">The region of each key is found on its own. With two regions, the faster one answers and the other takes over if it fails.</string>
+    <string name="azure_title">Azure Speech</string>
+    <string name="azure_note">For MAI-Transcribe, one key per region. The region of each key is found by itself. With two regions, the fastest answers and the other takes over.</string>
     <string name="azure_add">Add</string>
     <string name="azure_remove">Remove</string>
     <string name="azure_added">Key added (%1$s)</string>
     <string name="bubble">Floating microphone</string>
     <string name="bubble_label">Speaking To Me microphone</string>
     <string name="bubble_description">Shows a microphone bubble over your apps while you type, and writes your dictation at the cursor. Your own keyboard stays. The text of a field is read only if you allow it in Speaking To Me, and never in password fields.</string>
-    <string name="bubble_note">A bubble appears while a text field is active, with your usual keyboard. Hold it to talk, or tap it for hands-free and tap again to finish. Drag it to move it.</string>
+    <string name="bubble_note">A bubble appears while a text field is active, with your usual keyboard. Hold it to talk, or tap it for hands-free and tap again to finish. Drag it to move it.\n\nIf Android says the setting is restricted: open App info, menu ⋮, “Allow restricted settings”, then try again.</string>
     <string name="bubble_on">Bubble turned on</string>
     <string name="bubble_enable">Turn on the bubble</string>
-    <string name="bubble_restricted">If Android says the setting is restricted: open App info, menu ⋮, “Allow restricted settings”, then try again.</string>
     <string name="app_info">App info</string>
     <string name="copied">No field to write in: the text is in the clipboard</string>
     <string name="need_mic_app">Allow the microphone in Speaking To Me</string>
@@ -125,7 +121,7 @@
     <string name="words">%1$d words</string>
     <string name="suggest_words">Add to the dictionary?</string>
     <string name="dict_word_added">“%1$s” added to the dictionary</string>
-    <string name="history_keep">Keep the history of dictations</string>
+    <string name="history_keep">Keep my dictations</string>
     <string name="history_note">Only the text, on this phone and on your synced devices. Statistics stay when it is erased.</string>
     <string name="history_clear">Erase the history</string>
     <string name="history_clear_confirm">Erase every dictated text? Statistics are kept.</string>
@@ -136,8 +132,7 @@
     <string name="cat_ai">AI prompts and code</string>
     <string name="cat_document">Documents</string>
     <string name="cat_other">Everything else</string>
-    <string name="dict_intro">Words the voice service must recognise and spell your way (names, brands, jargon), and automatic replacements.</string>
-    <string name="dictionary_note">One per line. A replacement is written “said -&gt; written”. A shortcut is written “said =&gt; text” (\\n for a line break): say it alone to write its text.</string>
+    <string name="dict_intro">Words the voice service must recognise and spell your way (names, brands, jargon), and automatic replacements.\n\nOne per line. A replacement is written “said -&gt; written”. A shortcut is written “said =&gt; text” (\\n for a line break): say it alone to write its text.</string>
     <string name="instructions_note">Added to every rewrite, for example how to sign or the tone to use.</string>
     <string name="keyboard">Keyboard</string>
     <string name="keyboard_note">A full keyboard with the microphone above the keys. It does not use accessibility.</string>
@@ -151,7 +146,7 @@
     <string name="lang_badge">Dictation language: %1$s. Tap to change.</string>
     <string name="sync_title">Sync with Windows</string>
     <string name="sync_note">The phone joins the folder the Windows app keeps in Google Drive: dictionary, history and statistics, encrypted with your passphrase. API keys stay on each device.</string>
-    <string name="sync_pass">Sync passphrase (the one set on Windows)</string>
+    <string name="sync_pass">Passphrase</string>
     <string name="sync_pass_hint">At least 8 characters</string>
     <string name="sync_join">Connect Google Drive and join</string>
     <string name="sync_now">Sync now</string>
@@ -171,7 +166,7 @@
     <string name="sync_e_drive_403">Google Drive refused (403): the Drive API may not be turned on in the Google Cloud project.</string>
     <string name="sync_e_other">Sync failed (%1$s).</string>
     <string name="pill_handsfree">Hands-free</string>
-    <string name="lang_badge_show">Show the language on the bubble (a tap changes it)</string>
+    <string name="lang_badge_show">Language shown on the bubble</string>
     <string name="fav_languages">Quick switch languages</string>
     <string name="fav_languages_note">The languages a tap on the bubble\'s badge (or the keyboard\'s label) goes through.</string>
     <string name="category_pick">Style for</string>
@@ -203,9 +198,11 @@
     <string name="no_mistake">No mistake found.</string>
     <string name="text_changed">The text changed in the meantime: nothing was corrected.</string>
     <string name="key_correct">Correct the text</string>
+    <string name="correct_apply">Correct: %1$s</string>
+    <string name="correct_stop">Drop the correction</string>
     <plurals name="corrected">
-        <item quantity="one">1 correction: %2$s</item>
-        <item quantity="other">%1$d corrections: %2$s</item>
+        <item quantity="one">1 correction made: %2$s</item>
+        <item quantity="other">%1$d corrections made: %2$s</item>
     </plurals>
     <string name="stats_title">Statistics</string>
     <string name="stats_days">Words per day, the last 14 days</string>
@@ -224,8 +221,8 @@
     <string name="cost_avg">On average: %1$s each</string>
     <string name="cost_split">Azure %1$s · Mistral %2$s · Gemini %3$s</string>
     <string name="cost_note">Estimated from what this phone sent, at the list prices of the Windows app: the providers do not show the bill to an API key.</string>
-    <string name="dictation_sounds">Play a sound when the dictation starts and ends</string>
-    <string name="insert_effect">Make the text glow when it is written (bubble)</string>
+    <string name="dictation_sounds">Start and end sounds</string>
+    <string name="insert_effect">Make the written text glow</string>
     <string name="update_channel">New versions</string>
     <string name="update_title">Speaking To Me %1$s is out</string>
     <string name="update_text">Tap to download it, then open the file to install it.</string>
@@ -241,7 +238,7 @@
     <string name="update_download">Download version %1$s</string>
     <string name="update_none">You have the latest version (%1$s).</string>
     <string name="update_failed">Could not reach GitHub: check the connection and try again.</string>
-    <string name="learn_words">Offer to learn the names I fix by hand</string>
+    <string name="learn_words">Learn the names I fix</string>
     <string name="learn_words_hint">When you correct a name right after a dictation (“Ervouet” → “Hervouet”), a bubble offers to add it to the dictionary for 10 seconds. Without your OK, nothing is added. Only in fields that may be read.</string>
     <string name="words_offer_yes">Add to the dictionary</string>
     <string name="words_offer_no">Don\'t add</string>
@@ -251,28 +248,28 @@
     <string name="ready_keyboard">Tap a text field and choose the Speaking To Me keyboard. Hold the microphone to talk, or tap it for hands-free and tap again to finish.</string>
     <string name="bubble_banks">The bubble needs accessibility. Some banking apps refuse to open while it is on: use the keyboard instead.</string>
     <string name="kb_size">Size of the keys</string>
-    <string name="kb_number_row">Show the row of digits</string>
+    <string name="kb_number_row">Number row</string>
     <string name="kb_vibration">Vibrate on each key</string>
     <string-array name="kb_sizes">
         <item>Small</item>
         <item>Normal</item>
         <item>Large</item>
     </string-array>
-    <string name="kb_suggestions">Suggest words (French and English)</string>
-    <string name="kb_correct">Fix typos on the space bar</string>
-    <string name="kb_words_note">Erase right after a correction to get back what you typed: it will not be done again. The keyboard learns the words you use often and those that follow each other, on this phone only, never in passwords.</string>
+    <string name="kb_suggestions">Suggest words</string>
+    <string name="kb_correct">Correct on space</string>
+    <string name="kb_words_note">The keyboard learns your frequent words and those that follow each other, on this phone only, never in passwords.</string>
     <string name="kb_forget">Forget the words learnt</string>
     <string name="kb_forgotten">Words forgotten</string>
-    <string name="credits">Suggestions: word lists of the Android Open Source Project (Apache 2.0) and sentences of Tatoeba, tatoeba.org (CC BY 2.0 FR). Offline dictation: TinyASR by Telegram (Apache 2.0).</string>
+    <string name="credits">Suggestions: word lists of the Android Open Source Project (Apache 2.0) and sentences of Tatoeba, tatoeba.org (CC BY 2.0 FR). Names of the emojis: Unicode CLDR (Unicode License v3). Offline dictation: TinyASR by Telegram (Apache 2.0).</string>
     <string name="voice_release">Release to write</string>
     <string name="kb_try">Try the keyboard here</string>
     <string name="kb_layouts_title">Key layouts</string>
-    <string name="kb_layouts_note">Tick the ones you use. With several, slide your finger on the space bar to go from one to the other. To move the cursor, hold the space bar, then slide.</string>
+    <string name="kb_layouts_note">Turn on the ones you use. With several, slide your finger on the space bar to go from one to the other. To move the cursor, hold the space bar, then slide.</string>
     <string name="kb_azerty">AZERTY (French)</string>
     <string name="kb_qwerty">QWERTY (English)</string>
     <string name="kb_qwertz">QWERTZ (German)</string>
     <string name="kb_one_layout">Keep at least one layout</string>
-    <string name="kb_keys_title">Size and vibration</string>
+    <string name="kb_keys_title">Keys</string>
     <string name="kb_words_title">Suggestions and correction</string>
     <string name="find_hint">Search the settings</string>
     <string name="find_clear">Clear the search</string>
@@ -288,19 +285,19 @@
     <string name="find_sounds">beep audio noise</string>
     <string name="find_about">version update license</string>
     <string name="clips_title">WinPaste clipboard</string>
-    <string name="clips_about">Find on the keyboard the texts copied on your PCs: recent, pinned and folders. The phone reads the sync folder of WinPaste in Google Drive and what you change there is found on your PCs. The button is hidden in password fields. Images will come later.</string>
-    <string name="clips_pass">WinPaste sync passphrase</string>
+    <string name="clips_about">Find on the keyboard the texts and images copied on your PCs: recent, pinned and folders. The phone reads the sync folder of WinPaste in Google Drive and what you change there is found on your PCs. The button is hidden in password fields.</string>
+    <string name="clips_pass">Passphrase</string>
     <string name="clips_join">Connect Google Drive</string>
     <string name="clips_now">Refresh</string>
     <string name="clips_leave">Disconnect</string>
     <string name="clips_joining">Looking for the WinPaste folder…</string>
-    <string name="clips_state">✓ %1$d texts, read %2$s</string>
+    <string name="clips_state">✓ %1$d items, read %2$s</string>
     <string name="clips_recent">Recent</string>
     <string name="clips_pinned">Pinned</string>
     <string name="clips_search">Search</string>
     <string name="clips_loading">Loading…</string>
-    <string name="clips_empty">No text here</string>
-    <string name="clips_no_match">No text matches</string>
+    <string name="clips_empty">Nothing here</string>
+    <string name="clips_no_match">Nothing matches</string>
     <string name="clips_refreshing">Updating…</string>
     <string name="clips_consent">Open Speaking To Me, Keyboard page, to reconnect Google Drive.</string>
     <string name="clips_too_long">This text is too long to paste from here</string>
@@ -309,17 +306,17 @@
     <string name="clips_e_network">Offline: this is the last copy.</string>
     <string name="find_clips">copy paste history PC Windows Google Drive</string>
     <string name="pass_show">Show the passphrase</string>
-    <string name="clips_send">Also add the texts copied on the phone</string>
-    <string name="clips_send_hint">While this keyboard is the one in use.</string>
+    <string name="clips_send">Add what I copy on the phone</string>
+    <string name="clips_send_hint">Texts copied here join the history, when this keyboard is the one in use.</string>
     <string name="clips_leave_hint">Disconnecting erases the history from this phone, not from your PCs.</string>
     <string name="kb_bar_title">Buttons beside the microphone</string>
     <string name="kb_show_switch">Switch keyboard</string>
     <string name="kb_show_language">Dictation language (Auto, EN…)</string>
-    <string name="kb_bar_note">Without these buttons: hold the space bar to switch keyboard, and choose the dictation language in Settings.</string>
+    <string name="kb_bar_note">Without these buttons: hold the space bar to change keyboard, and choose the dictation language in the Settings.</string>
     <string name="find_switch">show hide switch keyboard button</string>
     <string name="find_language">show hide language auto button</string>
-    <string name="clips_secret">Including confidential texts (passwords…)</string>
-    <string name="clips_secret_hint">They will then be visible in the history of the phone and of all your PCs. The files stay encrypted in Google Drive.</string>
+    <string name="clips_secret">Even confidential texts</string>
+    <string name="clips_secret_hint">Passwords included: they will show in the history of the phone and of all your PCs. The files stay encrypted in Google Drive.</string>
     <string name="find_secret">sensitive password copy</string>
     <string name="clips_menu">Actions</string>
     <string name="clips_open">Open in full</string>
@@ -335,7 +332,7 @@
     <string name="clips_delete">Delete</string>
     <string name="clips_no_folder">First create a folder in WinPaste, on the PC.</string>
     <string name="clips_deleted">Deleted, on your PCs too. Tap here to undo.</string>
-    <string name="clips_copied">Copied: the text is at the top.</string>
+    <string name="clips_copied">Copied, now at the top.</string>
     <string name="clips_edit_title">Edit item</string>
     <string name="clips_title_label">Title</string>
     <string name="clips_title_hint">Optional</string>
@@ -360,4 +357,81 @@
         <item>Dark grey</item>
         <item>Black</item>
     </string-array>
+    <string name="emoji_search">Search emojis</string>
+    <string name="kb_hand">One-handed keyboard</string>
+    <string name="kb_hand_note">Hold the Enter key to switch between the full and the one-handed keyboard.</string>
+    <string-array name="kb_hands"><item>No</item><item>On the right</item><item>On the left</item></string-array>
+    <string name="find_hand">thumb left right small</string>
+    <string name="hand_to_left">Move to the left</string>
+    <string name="hand_to_right">Move to the right</string>
+    <string name="hand_off">Full keyboard</string>
+    <string name="clips_image">Image %1$s</string>
+    <string name="clips_e_no_image">This image is not in Google Drive: the PC may not have sent it yet.</string>
+    <string name="clips_e_image_network">Image not available offline.</string>
+    <string name="image_share">This app takes no images here. Tap to share it.</string>
+    <string name="image_refused">The app did not take the image.</string>
+    <string name="gif_title">GIFs</string>
+    <string name="gif_about">The GIF button, left of the microphone and in the emojis, shows the GIFs of the moment and a search. They come from KLIPY: what you look for is sent there, without any identifier of your phone. Adult content is filtered.</string>
+    <string name="find_gif">klipy tenor giphy animated picture emoji</string>
+    <string name="gif_from_text">Search from my text</string>
+    <string name="gif_from_text_note">If you have started to write, the GIFs open on a search: at most four words of your sentence are sent to KLIPY. Never in passwords, private browsing or password managers.</string>
+    <string name="gif_see">Put the keys away and see the GIFs</string>
+    <string name="gif_letters">Back to the letters</string>
+    <string name="gif_none">No GIF found</string>
+    <string name="gif_link">This app takes no GIFs here: a tap writes the link.</string>
+    <string name="gif_sending">Sending the GIF…</string>
+    <string name="gif_e_key">KLIPY refuses the key of the app.</string>
+    <string name="gif_e_limit">Too many GIF requests for now. Try again in an hour.</string>
+    <string name="gif_e_network">No connection to KLIPY.</string>
+    <string name="gif_e_other">KLIPY did not answer properly (%1$s).</string>
+    <string name="spell_setup">Last step: choose our spell checker, so that mistakes are underlined in French and in English. Android asks you to do it yourself.</string>
+    <string name="spell_service">Speaking To Me spell checker</string>
+    <string name="spell_both">French and English</string>
+    <string name="spell_title">Words underlined in red</string>
+    <string name="spell_on">Android uses our spell checker.</string>
+    <string name="spell_note">The spell checker of Android underlines the words, not the keyboard. The one of the phone follows the language of the system: on a phone in English, it underlines French. Ours reads French and English at once, and sends nothing. To use it: “Default spell checker”, then “Speaking To Me spell checker”.</string>
+    <string name="spell_pick">Choose the spell checker</string>
+    <string name="find_spell">spelling checker underlined red dictionary language typo</string>
+    <string name="clips_see">Put the keyboard away and see the items</string>
+    <string name="more_about">Learn more</string>
+    <string name="back">Back</string>
+    <string name="page_setup">Microphone and floating bubble</string>
+    <string name="mic_title">Microphone</string>
+    <string name="page_language">Language and dictation</string>
+    <string name="page_style">Writing style</string>
+    <string name="dictation_options">While dictating</string>
+    <string name="voice_commands_note">\"new line\", \"comma\"… while dictating, and \"scratch that\", \"send\", \"correct\" said alone. The full list is on the Dictionary page.</string>
+    <string name="use_field_note">The text of the field is sent with the dictation, to keep capitals, punctuation and meaning right. Never in a password field.</string>
+    <string name="auto_return_note">After a dictation, your usual keyboard comes back by itself.</string>
+    <string name="insert_effect_note">With the bubble: a light passes over the field when the text is written.</string>
+    <string name="lang_badge_note">A tap on this badge goes to the next language.</string>
+    <string name="key_mistral_note">One key for the transcription (Voxtral) and the clean-up (Mistral Medium).</string>
+    <string name="key_gemini_note">Optional: it takes over when the other services do not answer.</string>
+    <string name="sync_pass_note">The one you chose in Speaking To Me on Windows.</string>
+    <string name="clips_pass_note">The sync passphrase chosen in WinPaste on the PC.</string>
+    <string name="kb_suggestions_note">In French and English, above the keys.</string>
+    <string name="kb_correct_note">A typo is fixed when you type a space. Delete right after to get back what you had typed: it will not be fixed again.</string>
+    <string name="after_dictation">After a dictation</string>
+    <string name="credits_title">Credits</string>
+    <string name="sum_mic_ok">Microphone allowed</string>
+    <string name="sum_mic_no">Microphone to allow</string>
+    <string name="sum_bubble_on">bubble on</string>
+    <string name="sum_bubble_off">bubble off</string>
+    <string name="sum_no_key">No key</string>
+    <string name="sum_style">Tone and clean-up, by app</string>
+    <string name="sum_offline_none">No language downloaded</string>
+    <string name="sum_drive_on">Google Drive connected</string>
+    <string name="sum_drive_off">Not connected</string>
+    <string name="sum_problem">Needs attention</string>
+    <string name="sum_off">Off</string>
+    <string name="sum_none">None</string>
+    <string name="sum_suggest">Words suggested</string>
+    <string name="sum_correct">Correction</string>
+    <string name="sum_gif_text">From the text being written</string>
+    <string name="sum_gif_now">GIFs of the moment</string>
+    <string name="sum_kept">Kept</string>
+    <string name="sum_not_kept">Not kept</string>
+    <string name="sum_commands">Punctuation, rewriting, translation…</string>
+    <string name="kb_named">Speaking To Me keyboard</string>
+    <string name="ime_off">Keyboard to turn on</string>
 </resources>

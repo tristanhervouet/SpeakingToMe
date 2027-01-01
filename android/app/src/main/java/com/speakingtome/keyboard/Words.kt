@@ -50,30 +50,17 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
                     if (personal == null || forgotten) {
                         forgotten = false
                         changed = false
-                        e.loadHabits(habits(), today())
+                        e.loadHabits(habits(prefs), today())
                     }
                     if (prefs.dictionary != personal) {
                         personal = prefs.dictionary
-                        e.setPersonal(own())
+                        e.setPersonal(own(prefs))
                     }
+                    live = e
                 }.onFailure { Log.w("SpeakingToMe", "suggestions not ready", it) }
             }
             last = null
         }
-    }
-
-    /** The words of the dictation dictionary. */
-    private fun own(): List<String> = prefs.dictionary.lines().flatMap { line ->
-        val text = if ("=>" in line) "" else line.substringAfter("->")
-        text.split(' ', '\t').filter { w -> w.length >= 2 && w.all { it.isLetter() || it == '\'' || it == '-' } }
-    }.distinct()
-
-    /** What was kept last time; before 0.13, only a count of the unknown words. */
-    private fun habits(): String {
-        val file = file(prefs.appContext)
-        if (file.exists()) return file.readText()
-        val old = runCatching { JSONObject(prefs.typedWords) }.getOrDefault(JSONObject())
-        return old.keys().asSequence().joinToString("\n") { "w\t$it\t${old.optInt(it)}\t${today()}\t${if (old.optInt(it) >= 2) 1 else 0}" }
     }
 
     /** Answers on the main thread, unless a newer question replaces this one. */
@@ -138,6 +125,7 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
         job?.cancel()
         val e = engine
         engine = null
+        live = null
         // Not while the dictionaries are being read.
         if (loading?.isActive != true) e?.close()
     }
@@ -149,6 +137,30 @@ class Words(private val prefs: Prefs, private val scope: CoroutineScope) {
         @Volatile private var forgotten = false
 
         private fun file(context: Context) = File(context.noBackupFilesDir, "habits.txt")
+        /** The engine of the keyboard while it runs, which the spell checker shares. */
+        @Volatile var live: WordEngine? = null
+            private set
+
+        /** One for the spell checker alone, when another keyboard is used. */
+        fun load(prefs: Prefs) = WordEngine(LANGUAGES.map { l -> prefs.appContext.assets.open("$l.dict").use { it.readBytes() } }, Layouts.lettersOf(prefs.keyLayout)).apply {
+            loadHabits(habits(prefs), today())
+            setPersonal(own(prefs))
+        }
+
+        /** The words of the dictation dictionary. */
+        private fun own(prefs: Prefs): List<String> = prefs.dictionary.lines().flatMap { line ->
+            val text = if ("=>" in line) "" else line.substringAfter("->")
+            text.split(' ', '\t').filter { w -> w.length >= 2 && w.all { it.isLetter() || it == '\'' || it == '-' } }
+        }.distinct()
+
+        /** What was kept last time; before 0.13, only a count of the unknown words. */
+        private fun habits(prefs: Prefs): String {
+            val file = file(prefs.appContext)
+            if (file.exists()) return file.readText()
+            val old = runCatching { JSONObject(prefs.typedWords) }.getOrDefault(JSONObject())
+            return old.keys().asSequence().joinToString("\n") { "w\t$it\t${old.optInt(it)}\t${today()}\t${if (old.optInt(it) >= 2) 1 else 0}" }
+        }
+
         private fun today() = (System.currentTimeMillis() / 86_400_000).toUInt()
 
         fun forget(prefs: Prefs) {

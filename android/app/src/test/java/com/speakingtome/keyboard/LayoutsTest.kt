@@ -82,5 +82,8 @@ class LayoutsTest {
         assertEquals(6, Typing.wordLength("bonjour monde "))
         assertEquals(3, Typing.wordLength("oui..."))
         assertEquals(0, Typing.wordLength(""))
+        assertEquals(0, Typing.wordsLength("un deux trois", 0))
+        assertEquals(10, Typing.wordsLength("un deux trois", 2))
+        assertEquals(13, Typing.wordsLength("un deux trois", 9))
     }
 }

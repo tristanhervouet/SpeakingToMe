@@ -6,8 +6,11 @@
     <color name="accent_soft">#293FD0BD</color>
     <color name="card">#12FFFFFF</color>
     <color name="card_strong">#F01E2636</color>
-    <color name="glass_line">#1FFFFFFF</color>
+    <color name="glass_line">#29FFFFFF</color>
     <color name="field">#14FFFFFF</color>
+    <color name="field_line">#FF6B778C</color>
+    <color name="row_line">#17FFFFFF</color>
+    <color name="popup">#FF1E2636</color>
     <color name="row_on">#1FFFFFFF</color>
     <color name="base">#FF0E121B</color>
     <color name="halo_1">#FF7A3B3A</color>

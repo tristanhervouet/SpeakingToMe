@@ -336,3 +336,65 @@ fn measures_habits() {
         }
     });
 }
+
+fn wrong(s: &Suggester, text: &str) -> Vec<(String, Vec<String>)> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    s.check(text).into_iter().filter(|w| !w.instead.is_empty())
+        .map(|w| (String::from_utf16(&units[w.start as usize..(w.start + w.length) as usize]).unwrap(), w.instead)).collect()
+}
+
+/// The spell checker: what is right is not underlined, in French, in English, or in both.
+#[test]
+fn spelling_leaves_right_words_alone() {
+    let s = engine();
+    for text in [
+        "Est-ce que tu as besoin de mon aide ?",
+        "Je n'arrive pas à me déconnecter, c'est trop compliqué et je dois sortir au jardin , je verrai ça plus tard",
+        "Tu m’appelleras en visio avec la caméra et tu me montreras.",
+        "Aujourd'hui, l'ordinateur de Camille est chez Ngozi. Dis-moi s'il redémarre.",
+        "I don't know if we should meet tomorrow, it's Marie's birthday.",
+        "On fait un meeting demain, I will send the link.",
+        "Écrivez à camille.durandt@exemplle.com ou voir www.exemplle.fr/pagge et fichierr.txt, réf AB12cde",
+        "La SNCF et l'URSSAF",
+        "",
+    ] {
+        assert_eq!(wrong(&s, text), [], "{text}");
+    }
+    let (mut words, mut flagged) = (0, Vec::new());
+    for t in sentences("fr").iter().chain(&sentences("en")) {
+        words += s.check(t).len();
+        flagged.extend(wrong(&s, t));
+    }
+    println!("right words underlined: {} of {words}: {flagged:?}", flagged.len());
+    assert!(flagged.len() * 200 <= words);
+}
+
+#[test]
+fn spelling_finds_typos() {
+    let s = engine();
+    for (text, word, meant) in [
+        ("Tu as besion de moi", "besion", "besoin"),
+        ("👍 Je suis en retart ce soir", "retart", "retard"),
+        ("C'est vraiement bien", "vraiement", "vraiment"),
+        ("I will recieve it", "recieve", "receive"),
+        ("On se voit demian", "demian", "demain"),
+    ] {
+        let w = wrong(&s, text);
+        assert!(w.len() == 1 && w[0].0 == word && w[0].1[0] == meant, "{text}: {w:?}");
+    }
+    let mut d = Dice(7);
+    let (mut slips, mut seen, mut meant) = (0, 0, 0);
+    for t in sentences("fr") {
+        for w in t.split(' ').filter(|w| w.chars().count() > 4 && w.chars().all(char::is_lowercase)) {
+            let typo = slip(w, &mut d);
+            if s.knows(&typo) { continue }
+            slips += 1;
+            if let Some(f) = wrong(&s, &t.replacen(w, &typo, 1)).iter().find(|f| f.0 == typo) {
+                seen += 1;
+                meant += f.1.contains(&w.to_string()) as usize;
+            }
+        }
+    }
+    println!("typos: {slips}, underlined {seen}, the right word offered {meant}");
+    assert!(seen * 10 >= slips * 8 && meant * 10 >= seen * 9);
+}

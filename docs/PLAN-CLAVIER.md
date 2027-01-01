@@ -106,9 +106,23 @@ Sources : listes de mots d'AOSP (Apache 2.0) et phrases de Tatoeba (CC BY 2.0 FR
 
 ### Phase 3 : confort et finition
 
-- Glisser vers la gauche depuis ⌫ pour sélectionner et effacer des mots.
-- Recherche d'emojis, couleurs de peau.
-- Mode à une main, et tablette ou paysage (clavier séparé en deux).
+Fait dans la version 0.15.0 :
+
+- **Glisser vers la gauche depuis ⌫** sélectionne des mots, effacés quand le doigt se lève ; revenir sur la touche annule. Un appui bref n'efface donc qu'en relevant le doigt, ou après 0,17 seconde.
+- **Recherche d'emojis**, en français et en anglais à la fois. Noms d'Unicode CLDR (licence Unicode v3), préparés par `tools/emoji/build.py`.
+- **Couleurs de peau** : appui long sur un emoji ; la couleur choisie sert ensuite partout.
+- **Mode à une main** : maintenir Entrée, ou dans les réglages ; à gauche ou à droite.
+- **Corriger (Aa✓)** : la correction s'affiche sur le grand bouton, un appui l'applique ; ✕ à la place de Aa✓ l'abandonne. Le nombre de mots corrigés n'est plus limité : seule une réponse qui n'est plus le même texte est refusée (plus de 60 % des lettres changées).
+- **Suggestions adaptatives** : cinq mots s'ils sont courts, sinon trois, en lettres de 17 à 13 points selon la place ; micro et Aa✓ plus petits à côté.
+- **GIF** : recherche au-dessus, trois lignes sans le clavier ; la flèche de retour range les touches et garde la recherche. Ouverts pendant l'écriture, ils cherchent d'après la phrase (quatre mots au plus, réglable ; jamais dans les champs protégés).
+- **Presse-papiers** : la même barre de recherche que les GIF, en haut ; la flèche range les touches et garde ce qui est trouvé.
+- **Réglages refaits** : chaque page est une liste de sections (icône, nom, état actuel), ouvertes une par une. Les explications sont derrière un « i », dans une bulle. Interrupteurs à droite, contours visibles dans le thème clair. La recherche lit aussi les sections fermées et les bulles.
+- **Une seule entrée** dans le choix du clavier : l'entrée « saisie vocale », que d'autres claviers pouvaient ouvrir par leur micro, est retirée.
+- **Correcteur orthographique d'Android** (`SpellService`), en français et en anglais à la fois. Celui du téléphone suit la langue du système, sans regarder le clavier : sur un téléphone en anglais, il souligne le français. L'utilisateur choisit le nôtre dans les réglages d'Android. Sur nos textes d'essai : 11 mots justes soulignés sur 8 298, et 97 % des fautes trouvées.
+
+À faire :
+
+- Tablette et paysage : clavier séparé en deux.
 - Lecture d'écran TalkBack : chaque touche annoncée.
 - Autres dispositions : espagnol, italien, portugais, polonais, néerlandais. Japonais, chinois et arabe restent en dictée seulement.
 - Vitesse d'ouverture et mémoire mesurées sur votre téléphone.
@@ -138,7 +152,7 @@ Votre compte développeur, le paiement et l'envoi final restent entre vos mains.
 1. **Lire** : un bouton presse-papiers ouvre un panneau avec les derniers éléments, les épinglés, les dossiers et la recherche. Toucher un élément l'écrit dans le champ.
 2. **Écrire** : ce qui est copié sur le téléphone rejoint WinPaste, sauf si vous le décochez. Le fichier du téléphone est une boîte d'envoi : un texte en sort dès qu'un PC l'a pris, ou après 20 jours.
 3. **Actions**, les mêmes que sur le PC : ouvrir en grand, copier, partager, épingler, ranger, modifier, supprimer. Faites dans la version 0.13.0. Créer ou renommer un dossier se fait encore sur le PC.
-4. **Images**, dans les applications qui les acceptent.
+4. **Images** : affichées, collées, copiées, partagées, épinglées et rangées depuis la version 0.15.0. L'application les reçoit par `commitContent` ; si elle n'en prend pas, le clavier propose de partager. Une image vue reste sur le téléphone, chiffrée (150 Mo au plus). En connexion mobile, elle n'est chargée que si on la touche. Les images copiées **sur le téléphone** ne partent pas encore vers les PC.
 
 **Précautions**
 - WinPaste garde parfois des données sensibles : panneau masqué dans les champs de mot de passe, base chiffrée sur le téléphone, désactivé par défaut.
@@ -149,13 +163,13 @@ Votre compte développeur, le paiement et l'envoi final restent entre vos mains.
 
 ### Phase 6 : les GIF
 
-Une touche GIF à côté des emojis ouvre une recherche et des GIF du moment ; un appui envoie l'image dans la conversation.
+Écrite dans la version 0.15.0. Essayée avec la clé de test de KLIPY : GIF du moment, recherche, envoi du lien.
 
-- **Insertion.** Android prévoit l'envoi d'images par le clavier (`commitContent`). Chaque application dit si elle accepte les GIF : sinon, la touche est grisée ou propose de copier le lien. C'est le même mécanisme que pour les images de WinPaste : à faire ensemble.
-- **Source.** L'API de Tenor (Google) a fermé le 30 juin 2026. Restent surtout **Klipy** et **Giphy**. À vérifier avant de choisir : prix, limites, mention obligatoire du logo, conditions pour un clavier.
-- **Clé.** Le dépôt est public : la clé ne doit pas y être. Soit chacun met la sienne, soit elle est ajoutée au moment de la compilation.
-- **Vie privée.** Ce qu'on cherche part chez le fournisseur : le dire dans les réglages, touche désactivée par défaut, filtre de contenu actif.
-- **Recherche.** Réutiliser celle du presse-papiers : résultats au-dessus des touches.
+- **Source : KLIPY.** L'API de Tenor a fermé le 30 juin 2026. Giphy fait payer sa clé de production, à un prix non publié. KLIPY donne une clé de test (100 demandes par heure), puis une clé de production sans limite, sur demande. Ses pages n'indiquent pas de prix : à confirmer avec eux.
+- **Insertion.** Le GIF part dans la conversation par `commitContent`. Si l'application n'en prend pas, un appui écrit le lien.
+- **Clé.** Une seule pour toute l'application, comme KLIPY le prévoit : `KLIPY_KEY` dans `~/.gradle/gradle.properties`, jamais dans le dépôt, ajoutée à la compilation. Sans elle, pas de GIF. La clé de test (100 demandes par heure) est partagée par tous : il faudra la clé de production avant de publier largement. Aucune source actuelle sans clé ne convient : Openverse permet 10 recherches par jour, GifCities n'a que des GIF des années 90, et lire la page de Google Images serait fragile.
+- **Vie privée.** La recherche part chez KLIPY, sans identifiant du téléphone. Le filtre de contenu est actif.
+- **Règles de KLIPY** : « Search KLIPY » dans la recherche, résultats dans l'ordre reçu, pas de mélange avec un autre fournisseur, aucune copie gardée. Les aperçus restent en mémoire ; le GIF envoyé est un fichier temporaire, effacé à la première ouverture du clavier après une heure. **À leur faire confirmer** en demandant la clé de production : ce fichier temporaire, et le prix.
 
 ### Phase 7 : de meilleures suggestions
 
@@ -219,7 +233,12 @@ La phase 5 ne dépend ni de la 3 ni de la 4 : elle peut passer avant.
 | `Layouts.kt` | Les dispositions : de simples données, testées sans téléphone |
 | `Look.kt` | Le style : clair, gris foncé ou noir |
 | `KeysView.kt` | Dessin des touches et gestes |
-| `EmojiPanel.kt` | Les emojis |
+| `EmojiPanel.kt`, `EmojiSearch.kt` | Les emojis et leur recherche |
+| `Finder.kt` | Ce qu'ont en commun les panneaux où l'on cherche |
+| `Hub.kt`, `Info.kt` | Les sections des réglages et leurs explications |
+| `GifPanel.kt`, `Gifs.kt` | Les GIF de KLIPY |
+| `SpellService.kt` | Le correcteur orthographique d'Android |
+| `Shared.kt` | Les images données aux autres applications |
 | `VoiceKeyboardService.kt` | Le lien avec Android : écrire, majuscules, dictée |
 | `crates/suggest` (phase 2) | Le moteur de suggestions, en Rust |
 | `ClipPanel.kt`, `Clips.kt`, `crates/stm-sync` (phase 5) | WinPaste |

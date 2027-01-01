@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android takes the line of the phone's language; each of them reads both languages. -->
+<spell-checker xmlns:android="http://schemas.android.com/apk/res/android"
+    android:label="@string/spell_service"
+    android:settingsActivity="com.speakingtome.keyboard.SettingsActivity">
+    <subtype android:label="@string/spell_both" android:subtypeLocale="fr" />
+    <subtype android:label="@string/spell_both" android:subtypeLocale="en" />
+</spell-checker>

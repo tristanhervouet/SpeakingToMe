@@ -78,6 +78,7 @@ object Updates {
     /** The newer version found by the last check, if any. */
     fun available(context: Context): Release? =
         Prefs(context).updateAvailable.split("\n").takeIf { it.size == 2 }?.let { Release(it[0], it[1]) }
+            ?.takeIf { newer(it.version, version(context)) } // Found before this version was installed.
 
     private fun latest(): Release? {
         val c = URL(RELEASES).openConnection() as HttpURLConnection

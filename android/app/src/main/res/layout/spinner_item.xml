@@ -6,7 +6,8 @@
     android:ellipsize="end"
     android:fontFamily="@font/jakarta"
     android:maxLines="1"
-    android:paddingHorizontal="14dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="36dp"
     android:paddingVertical="12dp"
     android:textColor="@color/fg"
     android:textSize="15sp" />

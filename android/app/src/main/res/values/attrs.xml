@@ -1,0 +1,6 @@
+<resources>
+    <!-- The explanation shown by a tap on the "i". -->
+    <declare-styleable name="Info">
+        <attr name="about" format="string" />
+    </declare-styleable>
+</resources>
